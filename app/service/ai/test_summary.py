@@ -207,7 +207,7 @@ def test_transcription(tmp):
         f.write(b'ID3')
     session = FakeSession(FakeResponse(200, {'text': ' Hello. ', 'duration': 599.5,
                                              'usage': {'seconds': 600, 'cost': 0.002}}))
-    _assert(transcript.transcribe_piece(session, piece) == ('[0:00] Hello.', 'whisper', 0.002, 600.0),
+    _assert(transcript.transcribe_piece(session, piece)[:4] == ('[0:00] Hello.', 'whisper', 0.002, 600.0),
             "the text with its start, what OpenRouter billed and the seconds it measured")
     url, headers, (files, data) = session.calls[0]
     _assert(data['response_format'] == 'verbose_json' and data['timestamp_granularities[]'] == 'segment',
@@ -286,6 +286,60 @@ def test_speakers(tmp):
         transcript.OVERLAP_SECONDS = saved_overlap
     _assert(transcript.SPEAKER_PIECE_SECONDS >= 30 * 60 and transcript.OVERLAP_SECONDS >= 120,
             "long pieces and a long overlap: few joins, and most speakers heard in each")
+    _speaker_chain(tmp)
+
+
+def _speaker_chain(tmp):
+    """The speaker models are a chain: one that fails gives the episode to the next, the last to Whisper; one
+    OpenRouter has no provider for (404) is skipped for an hour."""
+    os.makedirs(os.path.join(tmp, 'records'), exist_ok=True)
+    tried = []
+
+    def with_speakers(session, path, pieces_dir, model, progress):
+        tried.append(model)
+        if model == 'gone/stt':
+            raise openrouter.OpenRouterError('audio/transcriptions 404: {"error":{"message":"No endpoints found"}}')
+        if model == 'slow/stt':
+            raise openrouter.OpenRouterError('audio/transcriptions 502: provider timed out')
+        return transcript.Transcript('[0:00] Speaker 1: Hi.', transcript.SPEAKERS, 0.01, 60.0, model)
+    saved = (transcript._with_speakers, transcript.speech_language, transcript.split_audio,
+             transcript.transcribe_piece, transcript.work_dir, dict(transcript._gone))
+    transcript._with_speakers = with_speakers
+    transcript.speech_language = lambda session, path, out_dir, feed='': (None, 0.0)
+    transcript.split_audio = lambda path, out_dir: []
+    transcript.transcribe_piece = lambda *args: None
+    transcript.work_dir = tmp
+    transcript._gone.clear()
+    try:
+        found = transcript.from_file(None, 'episode.mp3', speakers_model=('gone/stt', 'slow/stt', 'good/stt'))
+        _assert((found.source, found.model, tried) == ('speakers', 'good/stt', ['gone/stt', 'slow/stt', 'good/stt']),
+                "a model that fails gives the episode to the next one; the transcript names the one that made it")
+        tried.clear()
+        found = transcript.from_file(None, 'episode.mp3', speakers_model=('gone/stt', 'slow/stt', 'good/stt'))
+        _assert(tried == ['slow/stt', 'good/stt'], "a model with no provider (404) is not asked again for now")
+        transcript._gone['gone/stt'] = time.time() - 1
+        _assert(transcript.speaker_chain(('gone/stt', 'good/stt')) == ['gone/stt', 'good/stt'],
+                "an hour later it is asked again")
+        _assert(transcript.speaker_chain('one/stt') == ['one/stt'] and transcript.speaker_chain(None) == [],
+                "one id is a chain of one; none, no chain")
+        tried.clear()
+        try:
+            transcript.from_file(None, 'episode.mp3', speakers_model=('slow/stt',))
+            _assert(False, "every speaker model failing falls to Whisper")
+        except transcript.TranscriptUnavailable:  # Whisper ran (no pieces here: an empty transcript)
+            _assert(tried == ['slow/stt'], "every speaker model failing falls to Whisper")
+    finally:
+        (transcript._with_speakers, transcript.speech_language, transcript.split_audio,
+         transcript.transcribe_piece, transcript.work_dir, gone) = saved
+        transcript._gone.clear()
+        transcript._gone.update(gone)
+
+    _assert(config._model_list('x-ai/grok-stt-1.0') == ('x-ai/grok-stt-1.0',) + config.PAID_TRANSCRIBE_FALLBACKS
+            and config._model_list(' a/b , x-ai/grok-stt-2.0 ')[:2] == ('a/b', 'x-ai/grok-stt-2.0')
+            and config._model_list(['a/b'])[0] == 'a/b'
+            and len(set(config._model_list('x-ai/grok-stt-2.0'))) == len(config._model_list('x-ai/grok-stt-2.0'))
+            and config._model_list('') == () and config._model_list(None) == (),
+            "constants name one model, a comma list or a list; the fallbacks follow, once each; unset: off")
 
 
 def _speakers(tmp):
@@ -1054,10 +1108,10 @@ def test_transcript_requests(db, ai_watcher):
         made.append(speakers_model)
         return transcript.Transcript('[0:00] Speaker 1: Hi.', 'speakers' if speakers_model else 'whisper', 0.02, 600.0)
     saved = (ai_watcher.transcript.from_audio, ai_watcher.transcript.episode_feed, ai.db_path,
-             ai_watcher.paid_models.transcribe_model)
+             ai_watcher.paid_models.speaker_models)
     ai_watcher.transcript.from_audio = from_audio
     ai_watcher.transcript.episode_feed = lambda episode: None
-    ai_watcher.paid_models.transcribe_model = lambda with_speakers: 'x-ai/grok-stt-1.0' if with_speakers else 'w'
+    ai_watcher.paid_models.speaker_models = lambda: ('x-ai/grok-stt-2.0', 'elevenlabs/scribe-v2')
     ai.db_path = db
     try:
         ai.remember_episode('u1', 'https://cdn.example/show/u1.mp3', 9, 'U', 'Show', 600, database=db)
@@ -1066,7 +1120,7 @@ def test_transcript_requests(db, ai_watcher):
         found, was_made = ai_watcher.episode_transcript(episode, None)
         _assert((found.source, was_made, made) == ('whisper', False, []), "without them the cache serves")
         found, was_made = ai_watcher.episode_transcript(episode, None, speakers=True)
-        _assert((found.source, was_made, made) == ('speakers', True, ['x-ai/grok-stt-1.0'])
+        _assert((found.source, was_made, made) == ('speakers', True, [('x-ai/grok-stt-2.0', 'elevenlabs/scribe-v2')])
                 and ai.transcript('u1', db)['source'] == 'speakers',
                 "with them Whisper's is made again with speakers, and cached for everyone")
         found, was_made = ai_watcher.episode_transcript(episode, None, speakers=True)
@@ -1076,7 +1130,7 @@ def test_transcript_requests(db, ai_watcher):
                 "nor the feed's")
     finally:
         (ai_watcher.transcript.from_audio, ai_watcher.transcript.episode_feed, ai.db_path,
-         ai_watcher.paid_models.transcribe_model) = saved
+         ai_watcher.paid_models.speaker_models) = saved
 
     models = []
     saved = (ai_watcher.summary.summarize, ai_watcher.episode_transcript, ai_watcher.paid_models.summary_model,

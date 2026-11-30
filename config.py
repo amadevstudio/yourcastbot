@@ -34,8 +34,21 @@ ai_summary_model = getattr(constants, 'openrouterModel', None) or ''
 # the speech-to-text model (its OpenRouter id) for episodes whose feed has no transcript, same key
 ai_transcribe_model = getattr(constants, 'openrouterTranscribeModel', None) or ''
 # better models for chats that paid (app/service/ai/paid_models.py), each optional, unset: everyone gets the above.
-# The speech-to-text one must label speakers (e.g. x-ai/grok-stt-1.0); the other answers summaries and questions.
-ai_paid_transcribe_model = getattr(constants, 'openrouterPaidTranscribeModel', None) or ''
+# The speech-to-text one must label speakers; the other answers summaries and questions.
+# openrouterPaidTranscribeModel is one id, ids split by commas or a list: tried in order, then the
+# fallbacks below (each labels speakers through OpenRouter, checked 2026-11-30), then Whisper. Unset:
+# no paid model at all. Grok STT 1.0 lost its only provider on OpenRouter in Nov 2026 ("No endpoints").
+PAID_TRANSCRIBE_FALLBACKS = ('x-ai/grok-stt-2.0', 'elevenlabs/scribe-v2', 'deepgram/nova-3')
+
+
+def _model_list(value) -> tuple:
+    named = [str(item).strip() for item in (value.split(',') if isinstance(value, str) else value or ())]
+    named = [item for item in named if item]
+    return tuple(dict.fromkeys(named + list(PAID_TRANSCRIBE_FALLBACKS))) if named else ()
+
+
+ai_paid_transcribe_models = _model_list(getattr(constants, 'openrouterPaidTranscribeModel', None) or '')
+ai_paid_transcribe_model = ai_paid_transcribe_models[0] if ai_paid_transcribe_models else ''
 ai_paid_summary_model = getattr(constants, 'openrouterPaidModel', None) or ''
 # hours of audio summarized per 30 days by plan level; a summary someone already made is free for everyone
 ai_summary_hours_per_month = {1: 5, 2: 15, 3: 30}

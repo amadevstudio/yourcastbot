@@ -1,8 +1,9 @@
 # -*- coding: utf-8 -*-
 """Better AI models for chats that pay, turned on by the payment.
 
-Each model is optional in constants.py (config.ai_paid_transcribe_model,
-config.ai_paid_summary_model); with neither nothing here shows or changes.
+Each model is optional in constants.py (config.ai_paid_transcribe_models: one
+or more, then config's fallbacks, tried in order; config.ai_paid_summary_model);
+with neither nothing here shows or changes.
 The transcription one labels who speaks ("Speaker 2: ..."); the other writes
 summaries and answers questions. The owner's call (2026-11-02): no higher
 cost without paying users, so the free models stay for everyone else.
@@ -25,7 +26,8 @@ cost without paying users, so the free models stay for everyone else.
 """
 from app.i18n.messages import get_message
 from app.service.plan import entitlements
-from config import ai_paid_summary_model, ai_paid_transcribe_model, ai_summary_model, ai_transcribe_model, db_path
+from config import ai_paid_summary_model, ai_paid_transcribe_model, ai_paid_transcribe_models, ai_summary_model, \
+    ai_transcribe_model, db_path
 from lib.tools.logger import logger
 
 FLAG = 'paid_models'  # users.flags: 1 on (a payment sets it), 0 the user turned it off
@@ -92,6 +94,11 @@ def speakers_fit(chat_id, seconds, database=None) -> bool:
 
 def transcribe_model(with_speakers) -> str:
     return ai_paid_transcribe_model if with_speakers and ai_paid_transcribe_model else ai_transcribe_model
+
+
+def speaker_models() -> tuple:
+    """The models that label speakers, tried in order (config.ai_paid_transcribe_models); () when off."""
+    return ai_paid_transcribe_models
 
 
 def summary_model(chat_id, database=None) -> str:
