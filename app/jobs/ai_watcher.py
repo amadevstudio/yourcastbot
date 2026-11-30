@@ -54,7 +54,7 @@ def episode_transcript(episode, session, progress=None, speakers=False) -> tuple
     if episode.get('owner_chat') is not None:
         from app.service.ai import voice
         found = transcript.from_file(session, voice.audio_path(episode['ref']), progress,
-                                     paid_models.transcribe_model(True) if speakers else None)
+                                     paid_models.speaker_models() if speakers else None)
         ai.save_transcript(episode['ref'], found.text, found.source, found.cost_usd, found.seconds)
         voice.remove_audio(episode['ref'])
         return found, True
@@ -68,7 +68,7 @@ def episode_transcript(episode, session, progress=None, speakers=False) -> tuple
     # the feed's <language> helps tell Whisper what it hears (transcript.speech_language)
     found = found or transcript.from_audio(
         requester, session, episode['link'], progress=progress,
-        speakers_model=paid_models.transcribe_model(True) if speakers else None,
+        speakers_model=paid_models.speaker_models() if speakers else None,
         feed_language=transcript.feed_language(root))
     ai.save_transcript(episode['ref'], found.text, found.source, found.cost_usd, found.seconds)
     return found, made
@@ -193,7 +193,7 @@ def process_transcript(request, session, edit=message_editor, send_file=send_tra
             logger.warn('ai_watcher/status delete:', type(e).__name__, e)
     analytics_events.track(request['chat_id'], 'transcript_ready',
                            {'source': found.source, 'made': made, 'seconds': charged,
-                            'model': paid_models.transcribe_model(speakers) if made else None})
+                            'model': (found.model or paid_models.transcribe_model(speakers)) if made else None})
     return charged
 
 

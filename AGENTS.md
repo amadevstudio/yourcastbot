@@ -1529,7 +1529,8 @@ into broken English, and a Persian show's feed says "en" (2026-11-02).
 - Better models for chats that pay (`app/service/ai/paid_models.py`; the
   owner's call, 2026-11-02: no higher cost without paying users). Optional in
   constants.py: `openrouterPaidTranscribeModel` (speech to text that labels
-  speakers; `x-ai/grok-stt-1.0`, ~$0.10/h against Whisper turbo's ~$0.012/h)
+  speakers: one id, ids split by commas or a list; `x-ai/grok-stt-2.0`, ~$0.10/h
+  against Whisper turbo's ~$0.012/h)
   and `openrouterPaidModel` (summaries and answers, the episode's and the
   show's; not set on 2026-11-02, the owner's call: adding the line turns it
   on). With neither, nothing shows or changes. The copy sells the quality of
@@ -1549,8 +1550,17 @@ into broken English, and a Persian show's feed says "en" (2026-11-02).
   a single unmatched known speaker is that one, any other is new
   (`merge_speakers`; 10-minute pieces and 30 s overlaps gave an 80-minute
   Acquired with four people 19 speakers, now 4). The overlap's words come
-  from the piece before and its seconds are not charged twice. A failure
-  there falls back to Whisper on the same download. A turn per
+  from the piece before and its seconds are not charged twice. The speaker
+  models are a chain (`config.ai_paid_transcribe_models`): the constants'
+  ones, then `config.PAID_TRANSCRIBE_FALLBACKS` (Grok STT 2.0, ElevenLabs
+  Scribe v2 $0.22/h, Deepgram Nova-3 $0.26/h; each labelled two hosts on the
+  same sample through OpenRouter, 2026-11-30; AssemblyAI gave no speakers,
+  Voxtral Transcribe 3 refuses word times). A model that fails gives the
+  episode to the next, the last to Whisper on the same download; one
+  OpenRouter has no provider for (404 "No endpoints found": Grok STT 1.0
+  lost its only one in Nov 2026, and every payer quietly got Whisper) is
+  skipped for an hour (`transcript.GONE_SECONDS`). The transcript names the
+  model that made it (`Transcript.model`, `transcript_ready.model`). A turn per
   speaker ("Speaker 2: ..."), marks where a sentence starts, at most every
   30 s; `ai_transcripts.source` `speakers`. Diarization is each provider's
   own option (`SPEAKER_OPTIONS`, OpenRouter forwards the serving one's);

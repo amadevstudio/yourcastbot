@@ -71,7 +71,8 @@ openrouterApiKey = ''
 openrouterModel = ''
 openrouterTranscribeModel = ''
 # better models for chats that paid (app/service/ai/paid_models.py), each optional:
-# speech to text that labels speakers (e.g. 'x-ai/grok-stt-1.0'), and the summary/answer model
+# speech to text that labels speakers (e.g. 'x-ai/grok-stt-2.0'; a comma list or a list is a chain, config's
+# fallbacks follow), and the summary/answer model
 openrouterPaidTranscribeModel = ''
 openrouterPaidModel = ''
 

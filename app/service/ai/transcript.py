@@ -62,6 +62,11 @@ OVERLAP_SECONDS = 3 * 60
 # diarization is each provider's own option; OpenRouter forwards only the serving provider's
 SPEAKER_OPTIONS = {'xai': {'diarize': True}, 'elevenlabs': {'diarize': True}, 'deepgram': {'diarize': True},
                    'azure': {'diarization': {'enabled': True}}}
+# the speaker models are a chain (config.ai_paid_transcribe_models): one that fails gives the episode to the
+# next, the last to Whisper. One OpenRouter has no provider for (404: "No endpoints found", Grok STT 1.0 in
+# Nov 2026) is not asked again for GONE_SECONDS: a 45-minute piece is ~40 MB to upload for nothing
+GONE_SECONDS = 3600
+_gone: dict = {}
 _SENTENCE_END = ('.', '!', '?', '…', '。', '؟')
 LANGUAGE_SAMPLES = (0.3, 0.5, 0.7)  # where the language samples start, as parts of the episode
 SAMPLE_SECONDS = 30
@@ -85,6 +90,7 @@ class Transcript(NamedTuple):
     source: str  # 'feed', WHISPER or SPEAKERS (made with who speaks)
     cost_usd: float  # what making it cost
     seconds: float  # the audio Whisper measured, 0 for the feed's
+    model: str = ''  # the OpenRouter id that made it now, '' for the feed's
 
 
 def transcript_url(channel_root, link) -> str | None:
@@ -439,7 +445,7 @@ def speaker_text(words) -> str:
 def from_audio(requester, session, link, budget: DiskBudget | None = None, progress=None,
                speakers_model=None, feed_language='') -> Transcript:
     """Whisper on the episode's audio, told its language (speech_language, `feed_language` the feed's
-    word for it), or with `speakers_model` (a model that labels speakers, the paid one) the text with who
+    word for it), or with `speakers_model` (models that label speakers, the paid ones, in order) the text with who
     speaks. The file and its pieces are deleted after.
     `progress(stage, done, total)`: 'download', then 'transcribe' before each piece."""
     progress = progress or (lambda *args: None)
@@ -458,12 +464,13 @@ def from_file(session, path, progress=None, speakers_model=None, feed_language='
     """Transcribe a local file; the caller owns the original, temporary pieces are always removed."""
     progress = progress or (lambda *args: None)
     with tempfile.TemporaryDirectory(dir=os.path.join(work_dir, 'records'), prefix='r_ai_') as pieces_dir:
-        if speakers_model:
+        for model in speaker_chain(speakers_model):
             try:
-                return _with_speakers(session, path, os.path.join(pieces_dir, 'speakers'),
-                                      speakers_model, progress)
-            except Exception as e:  # a slow provider, a model gone: Whisper's text rather than none
-                logger.warn('transcript: speakers failed, Whisper instead:', type(e).__name__, str(e)[:200])
+                return _with_speakers(session, path, os.path.join(pieces_dir, 'speakers'), model, progress)
+            except Exception as e:  # a slow provider, a model gone: the next one, at the end Whisper's text
+                if isinstance(e, openrouter.OpenRouterError) and ' 404:' in str(e):
+                    _gone[model] = time.time() + GONE_SECONDS
+                logger.warn('transcript: speakers failed with', model, type(e).__name__, str(e)[:200])
         language, language_cost = speech_language(session, path, pieces_dir, feed_language)
         pieces, offset = [], 0.0
         paths = split_audio(path, pieces_dir)
@@ -476,7 +483,14 @@ def from_file(session, path, progress=None, speakers_model=None, feed_language='
     if not text:
         raise TranscriptUnavailable('empty transcript')
     return Transcript(text, WHISPER, language_cost + sum(piece.cost_usd for piece in pieces),
-                      sum(piece.seconds for piece in pieces))
+                      sum(piece.seconds for piece in pieces), ai_transcribe_model)
+
+
+def speaker_chain(speakers_model) -> list:
+    """The speaker models to try, in order: one id or a sequence of them, less those gone for now."""
+    models = [speakers_model] if isinstance(speakers_model, str) else list(speakers_model or ())
+    now = time.time()
+    return [model for model in models if model and _gone.get(model, 0) <= now]
 
 
 def _with_speakers(session, path, pieces_dir, model, progress) -> Transcript:
@@ -494,4 +508,4 @@ def _with_speakers(session, path, pieces_dir, model, progress) -> Transcript:
     text = speaker_text(merge_speakers(pieces))
     if not text:
         raise TranscriptUnavailable('empty transcript')
-    return Transcript(text, SPEAKERS, cost, seconds)
+    return Transcript(text, SPEAKERS, cost, seconds, model)
