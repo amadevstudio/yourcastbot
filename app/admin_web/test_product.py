@@ -63,7 +63,7 @@ def _setup(path, now):
          (6, PAID_EARLY, None, stamp(40)[:19], None, 1, None),
          (7, PAID_LATE, None, stamp(80)[:19], None, 1, None),
          (8, NEVER_PAID, None, stamp(50)[:19], None, 1, None),
-         # long before any period: marked by the nudge, blocked on day 3 of the week
+         # long before any period: marked by the nudge (its flag stays), blocked on day 3 of the week
          (9, NUDGED_LONG_AGO, stamp(397)[:19], stamp(400)[:19], '{"own_show_nudge": "unsent"}', 1, None),
          # muted the digest, then blocked the bot
          (10, DIGEST_MUTED, stamp(1)[:19], stamp(400)[:19], None, 0, stamp(2)[:19])])
@@ -136,21 +136,6 @@ def main():
         _assert_eq(got['ai_usd'], 0.016, 'AI spend: summaries, questions and transcripts')
         _assert_eq(report['activity'], {'clickers': 1, 'clicks': 1, 'automatic': 2, 'listeners': 2},
                    'who got episodes')
-        _assert_eq(report['nudge'], [
-            {'group': 'control', 'new': 1, 'own_sub': 0, 'got_episode': 0, 'blocked': 0, 'paid': 0,
-             'matured': 1, 'matured_own_sub': 0, 'matured_blocked': 0},
-            {'group': 'sent', 'new': 1, 'own_sub': 0, 'got_episode': 0, 'blocked': 1, 'paid': 0,
-             'matured': 0, 'matured_own_sub': 0, 'matured_blocked': 0},
-            {'group': 'unsent', 'new': 1, 'own_sub': 0, 'got_episode': 0, 'blocked': 1, 'paid': 0,
-             'matured': 1, 'matured_own_sub': 0, 'matured_blocked': 1}],
-            "the own-show nudge's A/B: every marked newcomer whatever the period, the unmarked left out; "
-            "matured: the first week is over, blocked within it")
-        _assert_eq(product.product(days=1, database=path, now=later)['nudge'], report['nudge'],
-                   "the nudge's groups do not depend on the page's period")
-        _assert_eq(report['nudge_read'], {
-            'assigned': {'new': 2, 'matured': 1, 'matured_own_sub': 0, 'matured_blocked': 1},
-            'control': {'new': 1, 'matured': 1, 'matured_own_sub': 0, 'matured_blocked': 0}},
-            "the nudge is read on everyone it was meant for, sent and unsent, against the control")
         _assert_eq(report['digest'], {'last_week': 1, 'muted': 0}, 'digest: last week, a blocked user left out')
         _assert_eq(report['survey'], {'holdout': 0, 'groups': [], 'answers': [], 'texts': []},
                    "the survey: nobody asked yet")

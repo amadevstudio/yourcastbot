@@ -10,13 +10,13 @@ welcome show gets one message: send a name or a link, or an OPML export,
 or tap a popular podcast (the welcome screen's buttons: a tap subscribes,
 state independent).
 
-It was an A/B test (even ids got it, odd ones were the control): of the
-newcomers whose first week was over on 2026-11-24, 5 of 66 meant to get it
-subscribed to a show of their own against 0 of 58 in the control, and 26%
-blocked the bot against 38%. The owner's call (2026-11-24): every newcomer
-gets it now. The chats marked `control` stay marked (`users.flags`
-`own_show_nudge`: sent, unsent, control), so the admin page "Product" still
-reads the test. With the trial waiting for a show of the chat's own
+It was an A/B test (even ids got it, odd ones were the control, newcomers of
+30.10-23.11.2026): of those whose first week was over, 5 of 70 meant to get it
+had a show of their own against 0 of 64 (Fisher p = 0.059), and 27% blocked
+the bot in that week against 39%. No harm, so every newcomer gets it (the
+owner's call, 2026-11-24; read on 2026-11-30). `users.flags`
+`own_show_nudge` is unsent, then sent: once per chat. The chats of the test
+keep their marks (`control` too), read by nothing now. With the trial waiting for a show of the chat's own
 (app/service/plan/trial.py) the nudge says so. Once per chat, never to a
 blocked one, never fails the jobs role.
 Lock: python app/jobs/test_own_show_nudge.py
