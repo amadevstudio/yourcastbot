@@ -27,7 +27,6 @@ from db import ai, payments, usage
 ENDING_HOURS = 72  # a trial "ends soon": the D-3 reminder's window
 MAX_WEEKS = 13
 PAY_DAYS = 30  # "paid within the first N days": the share of newcomers that pay
-NUDGE_WEEK_DAYS = 7  # the own-show nudge's A/B is read on newcomers whose first week is over
 _FMT = '%Y-%m-%d %H:%M:%S'
 
 
@@ -65,37 +64,6 @@ def _newcomers(conn, params) -> tuple[dict, list]:
             week[key] += int(bool(row[key]))
     ordered = [{'week': day.isoformat(), **weeks[day]} for day in sorted(weeks, reverse=True)]
     return total, ordered[:MAX_WEEKS]
-
-
-def _nudge(conn, params) -> list:
-    """The own-show nudge's A/B (app/jobs/own_show_nudge.py): every newcomer it marked (the
-    marks began with it, so the page's period does not apply), by mark (sent, unsent,
-    control), with the funnel of each group. `matured`: those whose first week is over; of
-    them, a show of their own now (subscriptions keep no date) and a block within that week.
-    A block is seen when a send fails, and the nudge is a send: a week of the welcome show's
-    episodes evens that out between the groups."""
-    rows = conn.execute(
-        "SELECT grp, COUNT(*) n, SUM(own) own_sub, SUM(got) got_episode, SUM(gone) blocked, "
-        "SUM(paid) paid, SUM(matured) matured, SUM(matured AND own) matured_own_sub, "
-        "SUM(matured AND gone_in_week) matured_blocked FROM ("
-        "SELECT json_extract(COALESCE(u.flags, '{}'), '$.own_show_nudge') grp, %s own, %s got, "
-        "u.deleted_at IS NOT NULL gone, %s paid, u.created_at <= :week_ago matured, "
-        "u.deleted_at IS NOT NULL AND u.deleted_at < datetime(u.created_at, :week) gone_in_week "
-        "FROM users u WHERE json_extract(COALESCE(u.flags, '{}'), '$.own_show_nudge') IS NOT NULL) "
-        "GROUP BY grp ORDER BY grp"
-        % (_OWN_SUB, _GOT_EPISODE, _PAID), {**params, 'week': '+%d days' % NUDGE_WEEK_DAYS}).fetchall()
-    keys = ('own_sub', 'got_episode', 'blocked', 'paid', 'matured', 'matured_own_sub', 'matured_blocked')
-    return [{'group': row['grp'], 'new': row['n'], **{key: row[key] or 0 for key in keys}} for row in rows]
-
-
-def _nudge_read(groups: list) -> dict:
-    """What the nudge is decided on: everyone it was meant for (sent and unsent: a nudge
-    Telegram did not take is still the nudge's group, else the blocked leave it) against
-    the control."""
-    def total(names):
-        picked = [g for g in groups if g['group'] in names]
-        return {key: sum(g[key] for g in picked) for key in ('new', 'matured', 'matured_own_sub', 'matured_blocked')}
-    return {'assigned': total(('sent', 'unsent')), 'control': total(('control',))}
 
 
 SURVEY_TEXTS = 50
@@ -228,12 +196,11 @@ def product(days: int = 30, database: Optional[str] = None, now: Optional[float]
     usage.connect(database).close()  # the ledger and the AI queue exist even before their first row
     ai.connect(database).close()
     params = {'since': _stamp(since), 'until': _stamp(until), 'creator': int(config.creatorId),
-              'matured': _stamp(until - PAY_DAYS * 86400), 'week_ago': _stamp(until - NUDGE_WEEK_DAYS * 86400),
+              'matured': _stamp(until - PAY_DAYS * 86400),
               'welcome': WELCOME_CHANNEL_ID, 'ending': ENDING_HOURS}
     conn = connect(database)
     try:
         newcomers, weeks = _newcomers(conn, params)
-        nudge = _nudge(conn, params)
         return {
             'days': days,
             'newcomers': newcomers,
@@ -241,8 +208,6 @@ def product(days: int = 30, database: Optional[str] = None, now: Optional[float]
             'plans': _plans(conn, params),
             'payments': _payments(conn, params),
             'paid_first_days': _paid_first_days(conn, params),
-            'nudge': nudge,
-            'nudge_read': _nudge_read(nudge),
             'survey': _survey(conn, params),
             'ai': _ai(conn, since, until),
             'activity': _activity(conn, since, until),

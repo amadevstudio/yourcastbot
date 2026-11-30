@@ -148,8 +148,6 @@ export type ProductFunnel = {
   blocked: number;
 };
 
-export type NudgeRead = { new: number; matured: number; matured_own_sub: number; matured_blocked: number };
-
 export type Product = {
   days: number;
   newcomers: ProductFunnel;
@@ -157,8 +155,6 @@ export type Product = {
   plans: { paid: number; trial: number; trial_ending: number; granted: number };
   payments: { payments: number; payers: number; first_time: number; revenue_usd: number };
   paid_first_days: { days: number; matured: number; paid: number; own_sub: number; own_sub_paid: number };
-  nudge: (NudgeRead & { group: string; own_sub: number; got_episode: number; blocked: number; paid: number })[];
-  nudge_read: { assigned: NudgeRead; control: NudgeRead };
   survey: {
     holdout: number;
     groups: { group: string; sent: number; answered: number; rewarded: number; blocked: number; paid: number }[];

@@ -1116,17 +1116,16 @@ hours after joining (`users.created_at`, UTC), a chat still here with no
 subscription but the welcome show gets one message (`app/jobs/own_show_nudge.py`,
 jobs role, every 10 minutes): send a name or a link, or an OPML export, or
 tap a popular podcast (the welcome screen's buttons, state independent).
-It was an A/B test (even ids got it, odd ones were the control): on
-2026-11-24, of the newcomers whose first week was over, 5 of 66 meant to get
-it had a show of their own against 0 of 58, and 26% blocked the bot against
-38%. Every newcomer gets it since (the owner's call, 2026-11-24). Marks stay
-(`users.flags` `own_show_nudge`: sent, unsent, control; `own_show_nudge
-{group}`), so the page "Product" still reads the test from the chats marked
-then. A chat whose trial waits for a show of its own (Welcome trial) hears
-it under the nudge. Once per chat: a send Telegram did not take is marked
-unsent, not retried.
-Lock: `python app/jobs/test_own_show_nudge.py` (CD gate),
-`python app/admin_web/test_product.py`.
+It was an A/B test (even ids got it, odd ones were the control, newcomers of
+30.10-23.11.2026): of those whose first week was over, 5 of 70 meant to get it
+had a show of their own against 0 of 64 (Fisher p = 0.059), and 27% blocked
+the bot in that week against 39%. No harm, so every newcomer gets it (the
+owner's call, 2026-11-24; read on 2026-11-30). The test's card left the page
+"Product"; the chats of the test keep their marks (`control` too), read by
+nothing. A chat whose trial waits for a show of its own (Welcome trial) hears
+it under the nudge. Once per chat (`users.flags` `own_show_nudge`: unsent,
+then sent): a send Telegram did not take is marked unsent, not retried.
+Lock: `python app/jobs/test_own_show_nudge.py` (CD gate).
 
 ## Welcome trial
 

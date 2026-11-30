@@ -217,46 +217,6 @@ export default function Product() {
           </Card>
 
           <Card className="min-w-0">
-            <h2 className="mb-1 font-semibold">Напоминание "свой подкаст": A/B</h2>
-            <Hint className="mb-4">
-              Новички без своего подкаста через 1–6 ч после /start, все с начала теста (период страницы
-              не влияет). Чётный id – напоминание, нечётный – контроль. Решение 30.11 по пришедшим до
-              23.11: у кого через неделю свой подкаст, "назначено" (получили и не дошло) против контроля.
-            </Hint>
-            {data.nudge.length === 0 ? (
-              <Hint>В группах ещё никого нет.</Hint>
-            ) : (
-              <>
-                <div className="grid gap-4 sm:grid-cols-2">
-                  {(["assigned", "control"] as const).map((key) => {
-                    const g = data.nudge_read[key];
-                    return (
-                      <Metric
-                        key={key}
-                        label={key === "assigned" ? "Назначено" : "Контроль"}
-                        value={g.matured === 0 ? "–" : `${pct(g.matured_own_sub, g.matured)}%`}
-                        hint={`Прошла неделя у ${g.matured} из ${g.new}: свой подкаст у ${g.matured_own_sub}, заблокировали за неделю ${g.matured_blocked}.`}
-                      />
-                    );
-                  })}
-                </div>
-                <div className="mt-4 grid gap-4 sm:grid-cols-3">
-                  {data.nudge.map((g) => (
-                    <Metric
-                      key={g.group}
-                      label={
-                        g.group === "sent" ? "Получили" : g.group === "control" ? "Контроль" : "Не дошло"
-                      }
-                      value={g.new}
-                      hint={`Сейчас: свой подкаст у ${g.own_sub}, эпизод получили ${g.got_episode}, заблокировали ${g.blocked}, заплатили ${g.paid}.`}
-                    />
-                  ))}
-                </div>
-              </>
-            )}
-          </Card>
-
-          <Card className="min-w-0">
             <h2 className="mb-1 font-semibold">Опрос: почему не платят</h2>
             <Hint className="mb-4">
               Один раз каждому до 21.11: без плана и упираются в лимит, или Relay кончился 2+ дня назад.
