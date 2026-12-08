@@ -1661,3 +1661,47 @@ hourly cleanup also removes orphaned uploads. The usage ledger survives content 
 refs must fit 64 bytes with the action and an audio message id. No content goes to analytics.
 Locks: `python db/test_voice.py`, `python tools/botsim/test_voice.py` (bot requirements),
 `python app/service/ai/test_summary.py`.
+
+## Podcasts from a link or a file (studio)
+
+A chat sends a link to an article or a file (PDF, DOCX, EPUB, TXT/MD, HTML) and gets a podcast episode of
+it: two AI hosts talk the text over (`app/service/studio`; the owner's call, 2026-12-08: a paid plan's
+feature, sold where it is wanted). Off until constants.py has `openrouterTtsModel` (an OpenRouter
+text-to-speech id that voices a two-speaker dialogue, Gemini TTS) and the summary model; `openrouterTtsVoices`
+its two voices. Check the provider first on the server: `python -m app.service.studio.tts /tmp/probe.mp3`.
+
+- Where it starts: a document of a type `source.file_type` reads, in a private chat, after the OPML
+  handler (`studio_file`); a link that opened no feed and is no channel we poll (`searchModule.feed_page`
+  marks it, `open_link` asks `screens.open_page`), from search and from the link page. A feed, an Apple or
+  iVoox link, an unreadable page: as before. The link page names it while it is on (`studioHint`).
+- The text is user data: `source.py`. Links through `public_only` (no proxy from the environment, 5
+  redirects, 3 MB, 20 s in all; HTML, plain text, PDF only). Files up to 15 MB. A PDF is parsed in a
+  process of its own that limits its memory and CPU and is niced (`pdf_text.py`; never `preexec_fn`: the
+  bot has threads). DOCX and EPUB entries are checked before anything is unpacked (zip bomb), one XML
+  entry at most 20 MB, parsed without entities, DTDs or the network. At most 100k characters reach the
+  model; under 600 there is nothing to make. Titles are plain text: escaped, never `plain_text`.
+- The card (`screens.card`, buttons `{"tp": "st"}`, outside the route map, state independent, the chat
+  checked on every tap): the title, where it is from, its length, and the lengths that fit the minutes
+  left (`config.studio_lengths`; a text under 1200 words gets the shortest). No plan paid for (none, a
+  trial, a grant): what each plan gives and every plan's invoice (`free_limit.plans_offer`). Too few
+  minutes: the Stars page and change-plan, the top plan when they come back.
+- Minutes: the profile's `studio_minutes` in any 30 days (`config.studio_minutes_per_month`: Bronze 10,
+  Silver 20, Relay 45; trial, none and grants 0; the admin's "Tariffs" edits it). A tap reserves the
+  length in the transaction that checks what is left (`db/studio.start`: two taps reserve once, one
+  podcast at a time per chat); done is charged what it lasts, never more than reserved; a failure
+  nothing. The plan's AI budget (`quota.budget`) stops it too; its cost goes to the usage ledger (kind
+  `studio`, in the AI spend: the script as billed, the voices at `config.studio_tts_usd_minute`), and the
+  worst month on "Economics" counts every minute. Plans' descriptions name the minutes.
+- The worker (`app/jobs/studio_watcher.py`, jobs role, a thread of its own: the summaries' queue never
+  waits behind it): the script (`script.py`, the summary model or the paid one, "A:/B:" lines, the text is
+  data, the summaries' language setting), the voices a part at a time (`tts.py`: a dialogue per request,
+  a turn at a time where the model refuses one; WAV from Gemini, MP3 from others, one MP3 by ffmpeg
+  through DiskBudget), the audio replying to the text, the card edited as it goes. Two attempts, then
+  "could not, no minutes charged".
+- Kept: the text until the row ends (done, failed, cancelled, a draft after a day; a chat keeps 5
+  drafts), the title and link or file name a week more. Amplitude gets `studio_card {kind, words,
+  allowed}`, `studio_requested {kind, minutes, allowed}`, `studio_ready {kind, minutes, seconds, words,
+  parts, model}`, `studio_failed {kind, error}`: never the text, the title or the link.
+Locks: `python db/test_studio.py`, `python app/service/studio/test_source.py`,
+`python app/service/studio/test_studio_pipeline.py` (CD gates; the MP3 part needs ffmpeg, the card part
+the bot's requirements), `python tools/botsim/test_studio.py` (bot requirements and ffmpeg).

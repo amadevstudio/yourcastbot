@@ -161,6 +161,9 @@ def ai_plans(conn, database, since: float, until: float, spent: dict) -> dict[st
     def capped(value, cap):
         return value if value is None or cap is None else min(value, cap)
 
+    def plus(value, extra):
+        return None if value is None else value + extra
+
     def plan(key, level, price, paid):
         rights = features.profile(features.level_key(level) if paid else features.TRIAL)
         hours = float(rights['ai_hours'] or 0) if rights['ai'] else 0.0
@@ -168,6 +171,8 @@ def ai_plans(conn, database, since: float, until: float, spent: dict) -> dict[st
         month = questions * quota.QUOTA_DAYS
         month = min(month, int(rights['ai_questions_month'] or 0) or month)
         paid_hours = float(rights['ai_paid_hours'] or 0) if rights['ai'] else 0.0
+        # podcasts made from a link or a file (app/service/studio): every minute of the plan's
+        studio = float(rights.get('studio_minutes') or 0) * config.studio_tts_usd_minute
         net = price * config.payout_share.get(STARS, 1.0)
         cap = net * config.ai_budget_share if rights['ai_budget'] else None
         chats = [tg for tg, (paid_for, lvl) in running.items() if paid_for == paid and (not paid or lvl == level)]
@@ -175,8 +180,9 @@ def ai_plans(conn, database, since: float, until: float, spent: dict) -> dict[st
         return {'key': key, 'level': level, 'price_usd': price, 'net_usd': net, 'cap_usd': cap, 'hours': hours,
                 'questions_per_day': questions, 'questions_per_month': month,
                 'paid_hours': paid_hours if paid and paid_model else 0.0,
-                'worst_whisper_usd': capped(_worst(hours, rates, month), cap),
-                'worst_paid_usd': capped(_worst(hours, rates, month, paid_hours), cap)
+                'studio_minutes': int(rights.get('studio_minutes') or 0),
+                'worst_whisper_usd': capped(plus(_worst(hours, rates, month), studio), cap),
+                'worst_paid_usd': capped(plus(_worst(hours, rates, month, paid_hours), studio), cap)
                 if paid and paid_model else None,
                 'chats': len(chats), 'ai_chats': sum(1 for h in used if h > 0),
                 'hours_used': sum(used), 'max_hours': max(used, default=0.0),

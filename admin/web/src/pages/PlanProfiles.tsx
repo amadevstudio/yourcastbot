@@ -20,6 +20,7 @@ const FEATURE_NAMES: Record<string, string> = {
   ai_questions_day: "Вопросов за 24 ч",
   ai_questions_month: "Вопросов за 30 дней",
   ai_budget: "Бюджет от цены",
+  studio_minutes: "Минут подкастов из ссылок и файлов за 30 дней",
   clicks: "Выпусков по клику (пусто: без лимита)",
   clicks_hours: "Окно кликов, часов",
 };

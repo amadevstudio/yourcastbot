@@ -75,6 +75,20 @@ ai_budget_share = 0.7
 ai_transcribe_usd_hour = 0.02
 ai_paid_transcribe_usd_hour = 0.12
 ai_call_usd = 0.01
+# A podcast made from a link or a file (app/service/studio): off until openrouterTtsModel (an OpenRouter
+# text-to-speech id that voices a two-speaker dialogue in one request, e.g. Gemini TTS) and the summary
+# model are set. Two voices (openrouterTtsVoices: two ids of that model, commas), the script by the
+# summary model (the paid one when set). Minutes of audio made in any 30 days, by plan level (a plan paid
+# for only: no trial, no grant); the plan's AI budget above stops it too.
+studio_tts_model = getattr(constants, 'openrouterTtsModel', None) or ''
+studio_voices = tuple(item.strip() for item in str(getattr(constants, 'openrouterTtsVoices', None) or 'Kore,Puck')
+                      .split(',') if item.strip())[:2]
+studio_minutes_per_month = {1: 10, 2: 20, 3: 45}
+# the lengths offered, minutes (a short text gets the first only, studio.screens.lengths)
+studio_lengths = (5, 10)
+# what a minute of the podcast is reckoned to cost, USD (Gemini 3.8 Flash TTS on 2026-12-08: $9 per 1M audio
+# tokens at ~25 tokens a second, $0.0135; plus the script's call)
+studio_tts_usd_minute = 0.015
 # agentId = creatorId
 botId = constants.botId
 donate_link = constants.donate_link

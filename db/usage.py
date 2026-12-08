@@ -9,6 +9,7 @@ the free weekly limit:
 - 'ai': an AI summary, cost_usd what the APIs charged for it
 - 'transcript': an episode's transcript sent as a file, cost_usd what making it
   cost (0: it was made before, or the feed publishes it)
+- 'studio': a podcast made from a link or a file (app/service/studio), cost_usd its script and voices
 
 Revenue is not here: payment_history has it. Rows older than a year go.
 """
@@ -109,6 +110,17 @@ def record_transcript(chat_id, ref, cost_usd, database=None, at=None):
         c.close()
 
 
+def record_studio(chat_id, ref, cost_usd, database=None, at=None):
+    """A podcast made from a link or a file (kind 'studio'), its cost in the AI spend."""
+    c = connect(database)
+    try:
+        with c:
+            c.execute('INSERT INTO usage_events (at,user_id,kind,ref,cost_usd) VALUES (?,?,?,?,?)',
+                      (time.time() if at is None else at, chat_key(chat_id), 'studio', ref, float(cost_usd)))
+    finally:
+        c.close()
+
+
 def count_since(chat_id, kind, since, database=None) -> int:
     c = connect(database)
     try:
@@ -119,11 +131,11 @@ def count_since(chat_id, kind, since, database=None) -> int:
 
 
 def ai_spent_since(chat_id, since, database=None) -> float:
-    """What this chat's AI cost since `since` (epoch): summaries, transcripts, questions."""
+    """What this chat's AI cost since `since` (epoch): summaries, transcripts, questions, podcasts made."""
     c = connect(database)
     try:
         return float(c.execute("SELECT COALESCE(SUM(cost_usd), 0) FROM usage_events WHERE user_id=? "
-                               "AND kind IN ('ai', 'transcript', 'ask') AND at>=?",
+                               "AND kind IN ('ai', 'transcript', 'ask', 'studio') AND at>=?",
                                (chat_key(chat_id), since)).fetchone()[0])
     finally:
         c.close()

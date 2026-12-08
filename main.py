@@ -221,6 +221,14 @@ def run_jobs():
         t_ai_watcher.start()
         watched.append(t_ai_watcher)
 
+    # podcasts made from a link or a file (app/service/studio): a thread of its own, one at a time
+    from app.service.studio.screens import enabled as studio_enabled
+    if studio_enabled():
+        from app.jobs.studio_watcher import studio_watcher
+        t_studio_watcher = threading.Thread(target=studio_watcher, name="Studio", daemon=True)
+        t_studio_watcher.start()
+        watched.append(t_studio_watcher)
+
     # what a payment sets off once credited (db/payment_effects.py): better AI models on...
     from app.jobs.payment_effects import effects_watcher
     t_payment_effects = threading.Thread(target=effects_watcher, name="Payment effects", daemon=True)

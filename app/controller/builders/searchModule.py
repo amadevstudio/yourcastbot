@@ -43,6 +43,7 @@ PER_PAGE = 5
 
 APPLE_PODCAST_LINK = re.compile(r'https?://(?:podcasts|itunes)\.apple\.com/\S*?/id(\d+)')
 FEED_LINK = re.compile(r'https?://\S+', re.I)
+NOT_A_FEED = 'notFeed'  # feed_page: the link opened no feed (popped before the page is drawn)
 
 
 def apple_podcast_id(text) -> int | None:
@@ -67,7 +68,10 @@ def feed_page(url: str, ivoox_show: str = None) -> dict:
     title = '' if root is False else next(
         (str(child.text or '').strip() for child in root if child.tag == 'title'), '')
     channel_id, service_id, service_name = opml.resolve(opml.Feed(title or url, url), known)
-    return {'id': channel_id} if channel_id is not None else {'sId': service_id, 'sName': service_name}
+    page = {'id': channel_id} if channel_id is not None else {'sId': service_id, 'sName': service_name}
+    if channel_id is None and service_name == 'rss' and not title:
+        page[NOT_A_FEED] = True  # no feed answered and we poll nothing there: maybe a page to read
+    return page
 
 
 def open_link(data: ControllerParams, text) -> bool:
@@ -86,6 +90,13 @@ def open_link(data: ControllerParams, text) -> bool:
         return False
     elif FEED_LINK.fullmatch(text):
         page = feed_page(text)
+        # no podcast there: a page to make a podcast of (app/service/studio), else the page as before
+        if page.pop(NOT_A_FEED, False):
+            from app.service.studio import screens as studio_screens
+            if studio_screens.open_page(data, text):
+                if storage.get_user_curr_state(data['chat_id']) == 'addBRss':
+                    storage.del_user_curr_state(data['chat_id'])
+                return True
     else:
         return False
 
@@ -238,9 +249,14 @@ def open_adding_by_rss_page(data: ControllerParams):
 
 
 def construct_adding_by_rss_page(language_code):
-    # subscriptions from another app: an OPML file sent to the bot (opmlModule)
+    # subscriptions from another app: an OPML file sent to the bot (opmlModule); a page or a file to make
+    # a podcast of (app/service/studio), while it is on
+    from app.service.studio import screens as studio_screens
+    message = get_message("addingByRssMessage", language_code) + "\n\n" + get_message("opmlHint", language_code)
+    if studio_screens.enabled():
+        message += "\n\n" + get_message("studioHint", language_code)
     return {
-        "message": get_message("addingByRssMessage", language_code) + "\n\n" + get_message("opmlHint", language_code),
+        "message": message,
         "markup": go_back_inline_markup(language_code)
     }
 

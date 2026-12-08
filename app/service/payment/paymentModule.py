@@ -245,6 +245,9 @@ def ai_plan_text(level, language_code) -> str:
     paid = min(rights['ai_paid_hours'] or 0, hours)
     if paid and paid_models.transcribe_model(True) != paid_models.transcribe_model(False):
         text += ' ' + get_message('trf_descr_ai_paid', language_code).format(paid=paid)
+    from app.service.studio import screens
+    if rights.get('studio_minutes') and screens.enabled():
+        text += "\n" + get_message('trf_descr_studio', language_code).format(minutes=rights['studio_minutes'])
     return text
 
 
