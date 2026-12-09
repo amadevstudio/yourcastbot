@@ -62,7 +62,8 @@ def main():
         studio.finish(claimed['id'], 9999, 0.12, database=db, now=NOW + 100)
         done = studio.job(ref, database=db)
         _assert(done['status'] == studio.DONE and done['charged'] == 600, "charged what was made, never above the reserve")
-        _assert(done['text'] is None, "the text goes once the podcast is made")
+        _assert(studio.readable(ref, CHAT, db) is not None and studio.readable(ref, OTHER, db) is None,
+                "the text stays for the card's summary and full text, the chat's own only")
 
         _assert(studio.start(second, CHAT, 10, LIMIT, database=db, now=NOW + 200) == studio.STARTED,
                 "the next one starts once the first is done")
@@ -73,18 +74,19 @@ def main():
         claimed = studio.claim(database=db, now=NOW + 400)
         _assert(studio.retry_or_fail(claimed, 0.02, database=db) is True, "the second failure is final")
         failed = studio.job(second, database=db)
-        _assert(failed['status'] == studio.FAILED and failed['text'] is None and abs(failed['cost_usd'] - 0.03) < 1e-9,
-                "failed: no text, what it cost is kept")
+        _assert(failed['status'] == studio.FAILED and abs(failed['cost_usd'] - 0.03) < 1e-9,
+                "failed: what it cost is kept")
         _assert(studio.used_seconds(CHAT, NOW + 400, db) == 600, "a failed podcast is charged nothing")
         _assert(studio.used_seconds(CHAT, NOW + studio.QUOTA_DAYS * 86400 + 101, db) == 0,
                 "the minutes come back after 30 days")
 
         _assert(studio.cancel(third, OTHER, database=db) is False, "another chat cannot cancel the draft")
-        _assert(studio.cancel(third, CHAT, database=db) is True and studio.job(third, database=db)['text'] is None,
-                "cancelled: the text goes")
+        _assert(studio.cancel(third, CHAT, database=db) is True and studio.readable(third, CHAT, db) is None,
+                "cancelled: no summary or text from it")
 
         old = _draft(db, at=NOW - studio.DRAFT_SECONDS - 1)
         _assert(studio.cleanup(database=db, now=NOW) == 1, "a draft older than a day expires")
+        _assert(studio.job(third, database=db)['text'] is None, "a cancelled draft's text goes at the next cleanup")
         expired = studio.job(old, database=db)
         _assert(expired['status'] == studio.EXPIRED and expired['text'] is None, "expired: the text goes")
         _assert(studio.start(old, CHAT, 5, LIMIT, database=db, now=NOW) == studio.GONE, "an expired draft starts nothing")
@@ -96,6 +98,22 @@ def main():
         forgotten = studio.job(ref, database=db)
         _assert(forgotten['title'] == '' and forgotten['origin'] == 'file' and forgotten['charged'] == 600,
                 "a week after it ended the title and the file name are forgotten, the numbers stay")
+        digest = studio.job(refs[-1], database=db)['text_hash']
+        _assert(digest == studio.text_hash('word ' * 500) and studio.job(refs[-2], database=db)['text_hash'] == digest,
+                "the same text has the same hash, whoever sent it")
+        studio.remember(digest, studio.SUMMARY, 'original', 'In short: words.', 0.002, database=db, now=NOW)
+        _assert(studio.cached(digest, studio.SUMMARY, 'original', db) == 'In short: words.'
+                and studio.cached(digest, studio.SUMMARY, 'ru', db) is None, "a summary is cached per language")
+        fresh = _draft(db, chat=OTHER, at=NOW + studio.FORGET_SECONDS + 600)
+        later = NOW + studio.FORGET_SECONDS + 700
+        _assert(studio.served(fresh, OTHER, db, now=later) and studio.used_seconds(OTHER, later, db) == 0
+                and studio.served(fresh, OTHER, db, now=later) is False, "a podcast from the cache: done once, no minutes")
+        _assert(studio.readable(fresh, OTHER, db) is not None, "its text still serves the card")
+        studio.cleanup(database=db, now=later + studio.TEXT_SECONDS)
+        _assert(studio.job(fresh, database=db)['text'] is None, "a day after it was sent the text goes")
+        _assert(studio.cached(digest, studio.SUMMARY, 'original', db) is not None, "the cache keeps what was made")
+        studio.cleanup(database=db, now=NOW + studio.CACHE_DAYS * 86400 + studio.FORGET_SECONDS)
+        _assert(studio.cached(digest, studio.SUMMARY, 'original', db) is None, "and forgets it after CACHE_DAYS")
     print("all studio tests passed")
 
 

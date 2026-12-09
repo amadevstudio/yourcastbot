@@ -7,11 +7,12 @@
 - the voices: parts of whole turns, a dialogue in one request with a voice per turn, one host's part
   as plain text, a model that refuses dialogues gets a turn at a time, WAV read by hand (a streamed
   one's size says 0xFFFFFFFF), one MP3 (where ffmpeg is installed);
-- the worker: made, sent replying to the text, charged what it lasts, its cost in the ledger, the card
-  edited to ready; a failure twice charges no minutes, keeps its cost and says so; a podcast Telegram
+- the worker: made, sent replying to the text, charged what it lasts, its cost in the ledger, its file_id
+  cached, the card edited to ready; a failure twice charges no minutes, keeps its cost and says so; a podcast Telegram
   did not take is not charged;
-- the card: a chat without a paid plan gets the plans; a forged or another chat's button does nothing;
-  a tap reserves once and the card says it is queued.
+- the card: Summary, Full text, Podcast; the full text for anyone; a summary for a chat with AI, cached
+  per text (free again, for anyone with the same text); a podcast for a paid plan (else the plans); a forged
+  or another chat's button does nothing; a tap reserves once; the same text's podcast is sent again at once.
 
 Run from the repo root: python app/service/studio/test_studio_pipeline.py
 """
@@ -158,7 +159,7 @@ def worker_cases(tmp):
 
     def send(job, recording):
         sent.append((job, recording, os.path.exists(recording.path)))
-        return True
+        return 'AUDIO-ID'
 
     if have_ffmpeg:
         ref = studio.create_draft(CHAT, 'link', 'https://example.com/foxes', 'Fox <notes>', TEXT, reply_to=55,
@@ -171,8 +172,10 @@ def worker_cases(tmp):
         job_sent, recording, existed = sent[-1]
         _assert(existed and job_sent['reply_to'] == 55 and job_sent['chat_id'] == CHAT, "sent replying to the text")
         _assert(not os.path.exists(recording.path), "the MP3 is deleted once sent")
-        _assert(made['status'] == studio.DONE and made['charged'] == round(recording.seconds) and made['text'] is None,
-                "charged what it lasts, the text dropped")
+        _assert(made['status'] == studio.DONE and made['charged'] == round(recording.seconds),
+                "charged what it lasts")
+        _assert(studio.cached(made['text_hash'], studio.PODCAST, studio_watcher.screens.podcast_variant(None, 5)) == 'AUDIO-ID',
+                "the audio's file_id is cached for the same text")
         _assert(any('part 1 of' in text for _, text, _ in edits) and 'ready' in edits[-1][1] and edits[-1][2] == 77,
                 "the card says each part, then ready")
         _assert(usage.ai_spent_since(CHAT, 0) > 0.004, "its cost is in the AI spend")
@@ -209,6 +212,7 @@ def card_cases():
     from app.service.record import free_limit
     from app.service.ai import quota
     import app.controller.general.notify as notify_module
+    import app.controller.builders.summaryModule as summary_module
     import lib.telegram.general.message_master as master
     from app.service import analytics_events
 
@@ -216,27 +220,61 @@ def card_cases():
     entitlements.of = lambda chat, database=None: entitlements.for_plan(plans.get(chat, 0), paid=True, price=500)
     free_limit.plans_offer = lambda lang, source=None, free_bronze=False: ('PLANS', [[{'text': 'Relay', 'callback_data': 'x'}]])
     quota.budget = lambda chat, now=None, database=None: None
+    asked = {'left': 1}
+    quota.questions = lambda chat, now=None, database=None: quota.Questions(
+        plans.get(chat, 0) > 0 and asked['left'] > 0, 20 if plans.get(chat, 0) else 0, asked['left'])
     screens.language = lambda chat, lang: 'original'
-    toasts, edits = [], []
+    toasts, edits, sent, files, events = [], [], [], [], []
     notify_module.notify = lambda call, message, text, alert=False, **kw: toasts.append((text, alert))
     master.message_editor = lambda chat, message, message_id: edits.append((chat, message))
-    analytics_events.track = lambda *a, **k: True
+    master.outer_sender = lambda chat, messages, **kw: sent.extend(messages) or [{'id': 500 + len(sent)}]
+    summary_module.send_document = lambda chat, name, body, caption, reply_to=None: files.append((chat, name, body, reply_to)) or True
+    analytics_events.track = lambda chat, event, props=None, **k: events.append((event, props)) or True
     screens.enabled = lambda: True
 
-    ref = studio.create_draft(OTHER, 'file', 'notes.pdf', 'Notes', TEXT, ui_lang='en')
+    ref = studio.create_draft(OTHER, 'file', 'notes.pdf', 'Notes', TEXT, reply_to=41, ui_lang='en')
     offer = screens.card(studio.job(ref), OTHER, 'en')
-    _assert('PLANS' in offer['text'] and '45' in offer['text'] and offer['reply_markup'][0][0]['text'] == 'Relay',
-            "a chat without a paid plan gets the plans and what each gives")
-
-    ref = studio.create_draft(CHAT, 'file', 'notes.pdf', 'Notes', TEXT * 3, ui_lang='en')
-    drawn = screens.card(studio.job(ref), CHAT, 'en')
-    buttons = [b['callback_data'] for b in drawn['reply_markup'][0]]
-    _assert(len(buttons) == 2 and 'Left this month: 45 of 45 min' in drawn['text'], "a paid plan: lengths and minutes left")
+    labels = [[b['text'] for b in row] for row in offer['reply_markup']]
+    _assert(labels[0] == ['📝 Summary', '📄 Full text'] and labels[1] == ['🎙 Podcast'] and '45 on Relay' in offer['text'],
+            "a chat without a paid plan: Summary, Full text, Podcast, and what each plan gives")
 
     def tap(chat, payload):
         call = SimpleNamespace(data=json.dumps({'tp': 'st', 'p': payload}))
         screens.callback({'chat_id': chat, 'language_code': 'en', 'callback': call,
                           'message': SimpleNamespace(message_id=90)})
+
+    tap(OTHER, ref + ':t')
+    _assert(files[-1][0] == OTHER and files[-1][1] == 'Notes.txt' and b'Foxes are small' in files[-1][2]
+            and files[-1][3] == 41, "Full text: the text as a file replying to the source, for anyone")
+    tap(OTHER, ref + ':p')
+    _assert(sent[-1]['text'].startswith('Podcasts from links and files') and 'PLANS' in sent[-1]['text'],
+            "Podcast without a paid plan: the plans and their invoices")
+    tap(OTHER, ref + ':s')
+    _assert('AI summaries come with a plan' in sent[-1]['text'] and events[-1][1]['allowed'] is False,
+            "Summary without AI: the plans")
+
+    calls = []
+
+    def post(path, session=None, **kwargs):
+        calls.append(kwargs['json'])
+        return _completion('Foxes live almost everywhere.\n\n• They eat anything.')
+
+    openrouter.post = post
+    ref = studio.create_draft(CHAT, 'file', 'notes.pdf', 'Notes', TEXT * 3, reply_to=42, ui_lang='en')
+    drawn = screens.card(studio.job(ref), CHAT, 'en')
+    _assert([b['text'] for b in drawn['reply_markup'][1]] == ['🎙 ~5 min', '🎙 ~10 min']
+            and 'Podcast minutes left this month: 45 of 45' in drawn['text'], "a paid plan: lengths and minutes left")
+    tap(CHAT, ref + ':s')
+    _assert(len(calls) == 1 and 'Foxes are small' in calls[-1]['messages'][1]['content']
+            and 'They eat anything' in edits[-1][1]['text'] and sent[-1]['reply_to'] == 42,
+            "Summary: a status line replying to the source, edited into the summary")
+    asked['left'] = 0
+    tap(CHAT, ref + ':s')
+    _assert(len(calls) == 1 and 'They eat anything' in sent[-1]['text'] and events[-1][1]['cached'] is True,
+            "the second tap is the cached summary, free even at the limit")
+    other = studio.create_draft(OTHER, 'link', 'https://example.com/x', 'Notes', TEXT * 3, ui_lang='en')
+    tap(OTHER, other + ':s')
+    _assert(len(calls) == 1 and 'They eat anything' in sent[-1]['text'], "the same text from another chat: the cached summary")
 
     tap(OTHER, ref + ':m5')
     _assert(studio.job(ref)['status'] == studio.DRAFT and toasts[-1][0].startswith('This screen'),
@@ -248,7 +286,17 @@ def card_cases():
     tap(CHAT, ref + ':m10')
     tap(CHAT, ref + ':m10')
     _assert(studio.job(ref)['status'] == studio.PENDING and studio.used_seconds(CHAT) >= 600
-            and 'Queued' in edits[-1][1]['text'], "a tap reserves the minutes once and the card says queued")
+            and 'Queued' in edits[-1][1]['text'] and edits[-1][1]['reply_markup'][0][0]['text'] == '📝 Summary',
+            "a tap reserves the minutes once; the card says queued and keeps Summary and Full text")
+
+    again = studio.create_draft(CHAT, 'file', 'copy.pdf', 'Notes', TEXT * 3, ui_lang='en')
+    studio.remember(studio.job(again)['text_hash'], studio.PODCAST, screens.podcast_variant('original', 5), 'FILE-ID-1')
+    audio = []
+    screens.send_cached_podcast = lambda job, chat, lang, file_id: audio.append(file_id) or True
+    before = studio.used_seconds(CHAT)
+    tap(CHAT, again + ':m5')
+    _assert(audio == ['FILE-ID-1'] and studio.job(again)['status'] == studio.DONE and studio.used_seconds(CHAT) == before
+            and 'ready' in edits[-1][1]['text'], "the same text's podcast made before: sent at once, no minutes")
 
 
 def main():

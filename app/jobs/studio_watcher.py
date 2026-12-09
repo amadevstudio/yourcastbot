@@ -5,7 +5,8 @@ One at a time, in a thread of its own: a podcast takes a model call for the scri
 text-to-speech requests (minutes), and the summaries' queue (ai_watcher) must not wait behind it.
 The card the chat tapped is edited as the work goes (writing the script, recording part n of m) and
 into "ready"; the audio replies to the message the text came in. A podcast that was made and sent
-is charged the minutes it lasts (never more than reserved) and its cost goes to the usage ledger
+is charged the minutes it lasts (never more than reserved), its file_id is cached for the same text
+(db/studio.py `studio_cache`: sent again at once, no minutes), and its cost goes to the usage ledger
 (the script as OpenRouter billed it, the voices reckoned by the minute: config.studio_tts_usd_minute);
 one that failed twice is charged no minutes, what its attempts cost is still booked (the plan's
 budget counts it), and the chat is told. Never fails the jobs role.
@@ -49,8 +50,7 @@ def _edit_card(job, text, edit):
     if not job.get('card_message'):
         return
     try:
-        edit(job['chat_id'], {'type': 'text', 'disable_web_page_preview': True,
-                              'text': screens._head(job, job.get('ui_lang')) + '\n\n' + text}, job['card_message'])
+        edit(job['chat_id'], screens.status_card(job, job.get('ui_lang'), text), job['card_message'])
     except Exception as e:  # deleted, too old, not modified: the work goes on
         logger.warn('studio/card:', type(e).__name__, e)
 
@@ -65,18 +65,19 @@ def caption(job) -> str:
     return '🎙 <b>%s</b>\n%s\n\n%s' % (title, origin, get_message('studioCaption', job.get('ui_lang')))
 
 
-def send_audio(job, recording) -> bool:
-    """The MP3 to the chat, replying to the text it was made from; True if Telegram took it."""
+def send_audio(job, recording) -> str | bool:
+    """The MP3 to the chat, replying to the text it was made from: its file_id (True when Telegram did not
+    say one) if Telegram took it, else False."""
     from agent.bot_telebot import bot
     from lib.telegram.general.errors import bot_blocked_reaction, get_timeout_from_error_bot
     from lib.telegram.telebot.types import ApiException, ApiTelegramException
     try:
         with open(recording.path, 'rb') as audio:
-            bot.send_audio(job['chat_id'], audio, caption=caption(job), parse_mode='HTML',
+            sent = bot.send_audio(job['chat_id'], audio, caption=caption(job), parse_mode='HTML',
                            title=job['title'][:64], performer=PERFORMER,
                            duration=int(recording.seconds), reply_to_message_id=job.get('reply_to'),
                            allow_sending_without_reply=True if job.get('reply_to') else None)
-        return True
+        return getattr(getattr(sent, 'audio', None), 'file_id', None) or True
     except (ApiTelegramException, ApiException) as e:
         if get_timeout_from_error_bot(e) or bot_blocked_reaction(e, job['chat_id']):
             logger.warn('studio: audio not sent:', e)
@@ -111,8 +112,12 @@ def process(job, session, spent, send=send_audio, edit=None) -> float:
                            session, progress)
     spent['usd'] += recording.seconds / 60.0 * config.studio_tts_usd_minute
     try:
-        if not send(job, recording):
+        sent = send(job, recording)
+        if not sent:
             raise Undelivered('Telegram did not take the audio')
+        if isinstance(sent, str):  # the same text, language, length and voices again: this file at once
+            studio.remember(job['text_hash'], studio.PODCAST, screens.podcast_variant(job.get('lang'), job['minutes']),
+                            sent, spent['usd'])
     finally:
         try:
             os.unlink(recording.path)

@@ -1,18 +1,25 @@
-"""A podcast made from a link or a file: the card, its buttons, what the bot says.
+"""A link or a file made into a summary, its full text or a podcast: the card, its buttons, what the bot says.
 
 A file of a type the studio reads (source.file_type), sent in a private chat, or a link that is no
-podcast feed and opens a readable page (searchModule.open_link), becomes a draft (db/studio.py) and
-a card replying to it: the title, where it is from, its length, and the lengths of podcast the chat
-may make with the minutes it has left. A chat without a plan paid for (no plan, a trial, a grant)
-gets the card with what each plan gives and every plan's invoice: the moment it wants one is the
-moment to sell it. A tap on a length reserves the minutes (one transaction: two taps reserve once)
-and queues it for the jobs role (app/jobs/studio_watcher.py), which edits the card as it goes and
-sends the audio replying to the text it was made from.
+podcast feed and opens a readable page or a GitHub repository (searchModule.open_link), becomes a draft
+(db/studio.py) and a card replying to it: the title, where it is from, its length, and three things to
+get (the owner's call, 2026-12-09):
 
-Buttons carry {"tp": "st", "p": "<ref>:<action>"}: state independent, checked against the chat on
-every tap (another chat's or a forged ref does nothing). Outside the route map, so it tells
-Amplitude itself: `studio_card {kind, words, allowed}`, `studio_requested {kind, minutes}`; never the
-text, the title or the link.
+- "Summary": one model call in the incoming worker (brief.py), for a chat with AI (a trial too), one of
+  its questions of the day (usage kind 'ask', ref 'studio:<ref>'); cached per text and language, and a
+  cached one is free for anyone, as an episode's summary is. No AI: what each plan gives and their invoices.
+- "Full text": the text as read, a .txt file, for everyone: it costs nothing.
+- "Podcast": a plan paid for only (`studio_minutes`): the lengths that fit the minutes left; a tap reserves
+  them (one transaction: two taps reserve once) and queues it for the jobs role
+  (app/jobs/studio_watcher.py), which edits the card as it goes and sends the audio replying to the text.
+  The same text's podcast made before (same language, length, model and voices) is sent again by its
+  file_id at once and charges no minutes. Without a paid plan, or with too few minutes, the button says
+  why in a message of its own, with the plans or a bigger one.
+
+The text is kept a day for the card's buttons. Buttons carry {"tp": "st", "p": "<ref>:<action>"}: state
+independent, checked against the chat on every tap (another chat's or a forged ref does nothing). Outside
+the route map, so it tells Amplitude itself: `studio_card {kind, words, allowed}`, `studio_requested {kind,
+output, minutes, allowed, cached}`; never the text, the title or the link.
 Lock: python app/service/studio/test_studio_pipeline.py, python tools/botsim/test_studio.py
 """
 import json
@@ -25,7 +32,7 @@ from lib.markup import telegram_html
 from lib.tools.logger import logger
 
 ACTION = 'st'
-CANCEL = 'x'
+CANCEL, SUMMARY, TEXT, PODCAST = 'x', 's', 't', 'p'
 # a text shorter than this many words gets the shortest length only: a long podcast would pad it
 LONG_TEXT_WORDS = 1200
 
@@ -80,44 +87,160 @@ def plans_text(lang) -> str:
     return tr('studioForPlans', lang).format(bronze=minutes_of(1), silver=minutes_of(2), relay=minutes_of(3))
 
 
+def text_buttons(job, lang) -> list:
+    from app.i18n.messages import get_message as tr
+    return [button(tr('studioSummary', lang), job['ref'], SUMMARY), button(tr('studioText', lang), job['ref'], TEXT)]
+
+
+def status_card(job, lang, status) -> dict:
+    """The card while its podcast is on its way, and after: the head, the status, Summary and Full text."""
+    return {'type': 'text', 'disable_web_page_preview': True, 'text': _head(job, lang) + '\n\n' + status,
+            'reply_markup': [text_buttons(job, lang)] if job.get('text') else []}
+
+
 def card(job, chat_id, lang) -> dict:
-    """The draft's card: lengths that fit what is left, the offer of plans, or what is left is too little."""
+    """The draft's card: Summary, Full text, and the podcast's lengths that fit the minutes left (else one
+    Podcast button that says why not)."""
     from app.i18n.messages import get_message as tr
     from app.service.plan import entitlements
-    text = _head(job, lang) + '\n\n'
-    cancel = [button(tr('studioCancel', lang), job['ref'], CANCEL)]
+    text = _head(job, lang) + '\n\n' + tr('studioOffer', lang) + '\n'
+    limit = int(entitlements.of(chat_id).get('studio_minutes') or 0) * 60
+    podcast = [button(tr('studioPodcast', lang), job['ref'], PODCAST)]
+    if not limit:
+        text += plans_text(lang)
+    else:
+        left = max(limit - studio.used_seconds(chat_id), 0)
+        fit = [minutes for minutes in lengths(len((job.get('text') or '').split())) if minutes * 60 <= left]
+        text += tr('studioLeft', lang).format(left=left // 60, limit=limit // 60)
+        if fit:
+            podcast = [button(tr('studioLength', lang).format(minutes=minutes), job['ref'], 'm%d' % minutes)
+                       for minutes in fit]
+    return {'type': 'text', 'disable_web_page_preview': True,
+            'reply_markup': [text_buttons(job, lang), podcast, [button(tr('studioCancel', lang), job['ref'], CANCEL)]],
+            'text': text}
+
+
+def podcast_refusal(chat_id, lang) -> dict:
+    """Why the Podcast button makes none: no plan paid for (the plans and their invoices), or too few
+    minutes left (a bigger plan: the Stars page and change-plan; the top plan: when they come back)."""
+    from app.i18n.messages import get_message as tr
+    from app.service.plan import entitlements, features
     rights = entitlements.of(chat_id)
     limit = int(rights.get('studio_minutes') or 0) * 60
     if not limit:
         from app.service.record.free_limit import plans_offer
         offer_text, rows = plans_offer(lang)
-        return {'type': 'text', 'disable_web_page_preview': True, 'reply_markup': rows + [cancel],
-                'text': text + plans_text(lang) + '\n\n' + offer_text.strip()}
-    left = max(limit - studio.used_seconds(chat_id), 0)
-    fit = [minutes for minutes in lengths(len((job.get('text') or '').split())) if minutes * 60 <= left]
-    status = tr('studioLeft', lang).format(left=left // 60, limit=limit // 60)
-    if not fit:
-        return quota_message(job, lang, rights, left, limit, head=text)
-    rows = [[button(tr('studioLength', lang).format(minutes=minutes), job['ref'], 'm%d' % minutes)
-             for minutes in fit], cancel]
-    return {'type': 'text', 'disable_web_page_preview': True, 'reply_markup': rows,
-            'text': text + tr('studioOffer', lang) + '\n' + status}
-
-
-def quota_message(job, lang, rights, left, limit, head='') -> dict:
-    """Not enough minutes left for the shortest podcast: a bigger plan (the Stars page and change-plan:
-    an invoice would only top the running plan up), or, on the top plan, when they come back."""
-    from app.i18n.messages import get_message as tr
-    from app.service.plan import features
-    text = head + tr('studioQuota', lang).format(left=left // 60, limit=limit // 60,
-                                                needed=min(config.studio_lengths))
-    rows = [[button(tr('studioCancel', lang), job['ref'], CANCEL)]]
-    if rights.level >= features.top_level():
         return {'type': 'text', 'disable_web_page_preview': True, 'reply_markup': rows,
-                'text': text + ' ' + tr('studioQuotaBack', lang)}
+                'text': plans_text(lang) + '\n\n' + offer_text.strip()}
+    left = max(limit - studio.used_seconds(chat_id), 0)
+    text = tr('studioQuota', lang).format(left=left // 60, limit=limit // 60, needed=min(config.studio_lengths))
+    if rights.level >= features.top_level():
+        return {'type': 'text', 'disable_web_page_preview': True, 'text': text + ' ' + tr('studioQuotaBack', lang)}
     from app.service.payment.storefront import relay_nudge_markup
-    return {'type': 'text', 'disable_web_page_preview': True, 'reply_markup': relay_nudge_markup(lang) + rows,
+    return {'type': 'text', 'disable_web_page_preview': True, 'reply_markup': relay_nudge_markup(lang),
             'text': text + ' ' + tr('summaryBiggerPlan', lang)}
+
+
+def summary_message(job, lang, text) -> dict:
+    from app.i18n.messages import get_message as tr
+    return {'type': 'text', 'disable_web_page_preview': True,
+            'text': '%s\n<i>%s</i>\n\n%s' % (tr('studioSummaryTitle', lang), telegram_html.escape(job['title'][:300]),
+                                             telegram_html.escape(text))}
+
+
+def summary_refusal(lang, questions) -> dict:
+    """No summary now: no AI (the plans and their invoices), the plan's budget, or today's (the 30 days')
+    count, which summaries share with questions."""
+    from app.i18n.messages import get_message as tr
+    if not questions.limit:
+        from app.service.record.free_limit import plans_offer
+        offer_text, rows = plans_offer(lang)
+        return {'type': 'text', 'disable_web_page_preview': True, 'reply_markup': rows,
+                'text': (tr('aiGrantNoAi', lang) + ' ' if questions.grant else '') + tr('studioSummaryForPlans', lang)
+                + '\n\n' + offer_text.strip()}
+    if questions.budget:
+        from app.service.ai.offer import budget_message
+        return budget_message(lang, questions.level)
+    text = tr('studioSummaryLimit', lang).format(limit=questions.month_limit or questions.limit)
+    if not questions.trial:
+        return {'type': 'text', 'text': text}
+    from app.service.payment.storefront import relay_nudge_markup
+    return {'type': 'text', 'disable_web_page_preview': True, 'reply_markup': relay_nudge_markup(lang),
+            'text': text + ' ' + tr('summaryBiggerPlan', lang)}
+
+
+def send_summary(job, chat_id, lang) -> str:
+    """The summary of the card's text replying to it: from the cache, else made now; what came of it
+    ('cached', 'made', 'refused', 'failed')."""
+    from app.i18n.messages import get_message as tr
+    from app.service.ai import paid_models, quota
+    from db import usage
+    from lib.telegram.general.message_master import message_editor, outer_sender
+    language_asked = language(chat_id, lang)
+    reply = {'reply_to': job['reply_to']} if job.get('reply_to') else {}
+    found = studio.cached(job['text_hash'], studio.SUMMARY, language_asked)
+    if found is not None:
+        outer_sender(chat_id, [dict(summary_message(job, lang, found), **reply)])
+        return 'cached'
+    questions = quota.questions(chat_id)
+    if not questions.allowed:
+        outer_sender(chat_id, [summary_refusal(lang, questions)])
+        return 'refused'
+    sent = outer_sender(chat_id, [dict({'type': 'text', 'text': tr('studioSummaryWriting', lang)}, **reply)])
+    status = sent[0].get('id') if sent else None
+
+    def show(message):
+        if status:
+            try:
+                message_editor(chat_id, message, status)
+                return
+            except Exception as e:  # deleted meanwhile: a message of its own
+                logger.warn('studio/summary status:', type(e).__name__, e)
+        outer_sender(chat_id, [dict(message, **reply)])
+
+    from app.service.studio import brief
+    try:
+        text, cost = brief.summarize(job['text'], job['title'], job['kind'], language_asked,
+                                     paid_models.summary_model(chat_id) or config.ai_summary_model)
+    except Exception as e:
+        logger.warn('studio/summary:', job['ref'], type(e).__name__, e)
+        show({'type': 'text', 'text': tr('studioSummaryFailed', lang)})
+        return 'failed'
+    usage.record_ask(chat_id, 'studio:' + job['ref'], cost)
+    studio.remember(job['text_hash'], studio.SUMMARY, language_asked, text, cost)
+    show(summary_message(job, lang, text))
+    return 'made'
+
+
+def send_text(job, chat_id, lang) -> bool:
+    """The text as read, a .txt file replying to the card's source."""
+    import re
+    from app.controller.builders.summaryModule import send_document
+    from app.i18n.messages import get_message as tr
+    name = ' '.join(re.sub(r'[\\/:*?"<>|\x00-\x1f]+', ' ', job['title']).split())[:60].strip(' .') or 'text'
+    origin = job['origin'] if job['kind'] != 'file' else ''
+    body = '\n'.join(part for part in (job['title'], origin) if part) + '\n\n' + job['text'] + '\n'
+    caption = '📄 <b>%s</b>\n%s' % (telegram_html.escape(job['title'][:300]), tr('studioTextCaption', lang))
+    return send_document(chat_id, name + '.txt', body.encode('utf-8'), caption, job.get('reply_to'))
+
+
+def podcast_variant(language_asked, minutes) -> str:
+    """What makes two podcasts of one text the same (studio_cache): language, length, model, voices."""
+    return '%s|%d|%s|%s' % (language_asked, int(minutes), config.studio_tts_model, ','.join(config.studio_voices))
+
+
+def send_cached_podcast(job, chat_id, lang, file_id) -> bool:
+    """The same text's podcast made before, by its file_id; False when Telegram does not take it."""
+    from agent.bot_telebot import bot
+    from app.jobs.studio_watcher import PERFORMER, caption
+    try:
+        bot.send_audio(chat_id, file_id, caption=caption(job), parse_mode='HTML', title=job['title'][:64],
+                       performer=PERFORMER, reply_to_message_id=job.get('reply_to'),
+                       allow_sending_without_reply=True if job.get('reply_to') else None)
+        return True
+    except Exception as e:  # a file_id Telegram no longer knows: made anew
+        logger.warn('studio/cached podcast:', job['ref'], type(e).__name__, e)
+        return False
 
 
 def unreadable_text(reason, lang) -> str:
@@ -191,7 +314,7 @@ def language(chat_id, lang) -> str:
 
 
 def callback(data):
-    """A length (`m<minutes>`) or Cancel under a card."""
+    """Summary, Full text, Podcast (why not), a length (`m<minutes>`) or Cancel under a card."""
     from app.controller.general.notify import notify
     from app.i18n.messages import get_message as tr
     from app.service import analytics_events
@@ -204,39 +327,65 @@ def callback(data):
     except (KeyError, TypeError, ValueError):
         return
     job = studio.job(ref, chat)
-    if job is None or job['status'] != studio.DRAFT:
+    outdated = job is None or (action in (SUMMARY, TEXT) and studio.readable(ref, chat) is None) or \
+        (action not in (SUMMARY, TEXT) and job['status'] != studio.DRAFT)
+    if outdated or not enabled():
         notify(data['callback'], data['message'], tr('screenOutdated', lang))
         return
     message_id = data['message'].message_id
+
+    def track(output, allowed=True, **extra):
+        analytics_events.track(chat, 'studio_requested', dict({'kind': job['kind'], 'output': output,
+                                                               'allowed': bool(allowed)}, **extra))
     if action == CANCEL:
         studio.cancel(ref, chat)
         notify(data['callback'], data['message'], '')
         message_editor(chat, {'type': 'text', 'text': tr('studioCancelled', lang)}, message_id)
         return
-    if not enabled() or not action.startswith('m') or not action[1:].isdigit():
+    if action == SUMMARY:
+        notify(data['callback'], data['message'], '')
+        result = send_summary(job, chat, lang)
+        track('summary', result != 'refused', cached=result == 'cached')
+        return
+    if action == TEXT:
+        notify(data['callback'], data['message'], '')
+        send_text(job, chat, lang)
+        track('text')
+        return
+    if action == PODCAST:
+        notify(data['callback'], data['message'], '')
+        outer_sender(chat, [podcast_refusal(chat, lang)])
+        track('podcast', False)
+        return
+    if not action.startswith('m') or not action[1:].isdigit() or int(action[1:]) not in config.studio_lengths:
         notify(data['callback'], data['message'], tr('screenOutdated', lang))
         return
     minutes = int(action[1:])
-    if minutes not in config.studio_lengths:
-        notify(data['callback'], data['message'], tr('screenOutdated', lang))
-        return
     rights = entitlements.of(chat)
     limit = int(rights.get('studio_minutes') or 0) * 60
+    language_asked = language(chat, lang)
+    file_id = studio.cached(job['text_hash'], studio.PODCAST, podcast_variant(language_asked, minutes)) if limit else None
+    if file_id:
+        notify(data['callback'], data['message'], '')
+        if send_cached_podcast(job, chat, lang, file_id) and studio.served(ref, chat):
+            track('podcast', minutes=minutes, cached=True)
+            message_editor(chat, status_card(job, lang, tr('studioReady', lang)), message_id)
+            return
+        studio.forget(job['text_hash'], studio.PODCAST, podcast_variant(language_asked, minutes))
     spend = quota.budget(chat)
     if limit and spend is not None and not spend.fits(minutes * config.studio_tts_usd_minute):
         notify(data['callback'], data['message'], '')
         outer_sender(chat, [offer.budget_message(lang, rights.level)])
         return
-    result = studio.start(ref, chat, minutes, limit, language(chat, lang)) if limit else studio.QUOTA
-    analytics_events.track(chat, 'studio_requested', {'kind': job['kind'], 'minutes': minutes,
-                                                      'allowed': result == studio.STARTED})
+    result = studio.start(ref, chat, minutes, limit, language_asked) if limit else studio.QUOTA
+    track('podcast', result == studio.STARTED, minutes=minutes, cached=False)
     if result == studio.BUSY:
         notify(data['callback'], data['message'], tr('studioBusy', lang), alert=True)
         return
     notify(data['callback'], data['message'], '')
     if result == studio.STARTED:
-        message_editor(chat, {'type': 'text', 'disable_web_page_preview': True,
-                              'text': _head(job, lang) + '\n\n' + tr('studioQueued', lang)}, message_id)
+        message_editor(chat, status_card(job, lang, tr('studioQueued', lang)), message_id)
         return
-    # the plan or the minutes changed since the card was drawn: drawn again as they are now
+    # the plan or the minutes changed since the card was drawn: why, and the card as it is now
+    outer_sender(chat, [podcast_refusal(chat, lang)])
     message_editor(chat, card(job, chat, lang), message_id)
