@@ -70,6 +70,9 @@ def script_cases():
     _assert(abs(made.cost_usd - 0.004) < 1e-9, "the script's cost as OpenRouter billed it")
     script.write(TEXT, 'Fox notes', 5, 'ru', 'some/model')
     _assert('code "ru"' in calls[-1]['messages'][1]['content'], "the Telegram client's language when chosen")
+    script.write(TEXT, 'acme/foxes', 5, None, 'some/model', truncated=True, kind='repo')
+    _assert(calls[-1]['messages'][0]['content'] == script.REPO_SYSTEM and 'Never read code aloud' in script.REPO_SYSTEM
+            and 'Not every file fits' in calls[-1]['messages'][1]['content'], "a repository is explained, not read aloud")
 
     openrouter.post = lambda path, session=None, **kwargs: _completion(DIALOGUE, finish='length')
     _assert(len(script.write(TEXT, 't', 5, None, 'm').turns) == 5, "a script cut at max_tokens loses its last turn")

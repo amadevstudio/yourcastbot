@@ -57,7 +57,7 @@ def _edit_card(job, text, edit):
 
 def caption(job) -> str:
     title = telegram_html.escape(job['title'][:300])  # plain text already (source.py)
-    if job['kind'] == 'link':
+    if job['kind'] in ('link', 'repo'):
         origin = '<a href="%s">%s</a>' % (telegram_html.href(job['origin']),
                                           telegram_html.escape(screens._origin(job)[:100]))
     else:
@@ -100,7 +100,7 @@ def process(job, session, spent, send=send_audio, edit=None) -> float:
     _edit_card(job, get_message('studioWriting', lang), edit)
     model = paid_models.summary_model(job['chat_id']) or config.ai_summary_model
     script = scripts.write(job['text'], job['title'], job['minutes'], job.get('lang'), model, session,
-                           truncated=bool(job.get('truncated')))
+                           truncated=bool(job.get('truncated')), kind=job['kind'])
     spent['usd'] += script.cost_usd
 
     def progress(done, total):

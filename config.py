@@ -89,6 +89,9 @@ studio_lengths = (5, 10)
 # what a minute of the podcast is reckoned to cost, USD (Gemini 3.8 Flash TTS on 2026-12-08: $9 per 1M audio
 # tokens at ~25 tokens a second, $0.0135; plus the script's call)
 studio_tts_usd_minute = 0.015
+# a GitHub token (optional, constants.py githubToken: read-only public access is enough): a repository link
+# reads the repository through GitHub's API, 60 requests an hour per server without one, two per repository
+github_token = getattr(constants, 'githubToken', None) or ''
 # agentId = creatorId
 botId = constants.botId
 donate_link = constants.donate_link

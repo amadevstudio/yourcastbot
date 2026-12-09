@@ -2,6 +2,8 @@
 
 Everything here is user data from the open internet, so every reader has a limit:
 
+- A GitHub repository (or a folder of it) is walked file by file through GitHub's API (github.py);
+  a link to one file there is its raw text.
 - A link: http(s) only, fetched through lib/net/public_only (a local service or a cloud's metadata
   address is refused on the connected socket, every redirect included; no proxy from the
   environment), at most MAX_REDIRECTS hops, PAGE_DEADLINE seconds in all and MAX_PAGE_BYTES. An HTML
@@ -311,6 +313,12 @@ def from_link(url, session=None) -> Source:
     parts = urlsplit(url)
     if parts.scheme not in ('http', 'https') or not parts.hostname or len(url) > 2000:
         raise Unreadable(UNSUPPORTED, 'not a web link')
+    from app.service.studio import github
+    repo = github.parse(url)
+    if repo is not None and repo.kind == 'blob' and repo.ref and repo.path:
+        url = github.raw_url(repo)  # one file: its raw text
+    elif repo is not None and repo.kind != 'blob':
+        return github.from_repo(repo, (lambda: session) if session is not None else None)
     session = session or public_only.session()
     session.trust_env = False  # a proxy from the environment would be the address checked
     session.max_redirects = MAX_REDIRECTS

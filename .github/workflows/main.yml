@@ -118,6 +118,7 @@ jobs:
           python3 tools/botsim/test_click_pack.py
           python3 db/test_studio.py
           python3 app/service/studio/test_source.py
+          python3 app/service/studio/test_github.py
           python3 app/service/studio/test_studio_pipeline.py
           python3 tools/botsim/test_studio.py
           python3 app/jobs/test_quiet_start.py

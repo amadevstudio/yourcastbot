@@ -56,6 +56,8 @@ def minutes_of(level) -> int:
 
 
 def _origin(job) -> str:
+    if job['kind'] == 'repo':
+        return 'github.com/' + urlsplit(job['origin']).path.strip('/').split('/tree/')[0]
     if job['kind'] == 'link':
         return urlsplit(job['origin']).hostname or job['origin']
     return job['origin']
@@ -64,7 +66,7 @@ def _origin(job) -> str:
 def _head(job, lang) -> str:
     from app.i18n.messages import get_message as tr
     words = len((job.get('text') or '').split())
-    text = tr('studioCardLink' if job['kind'] == 'link' else 'studioCardFile', lang) + '\n'
+    text = tr({'link': 'studioCardLink', 'repo': 'studioCardRepo'}.get(job['kind'], 'studioCardFile'), lang) + '\n'
     # the title is plain text already (source.py decoded it): escaped, never read as markup
     text += '<i>%s</i>\n' % telegram_html.escape(job['title'][:300])
     text += tr('studioWords', lang).format(origin=telegram_html.escape(_origin(job)[:100]), words=words)

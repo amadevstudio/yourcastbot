@@ -102,6 +102,12 @@ def main():
     assert any('A podcast from this page' in m.text for m in page.new) and \
         not any('does not match' in t for t in page.texts), page
     print("ok  a page's card for a link, from search and from the link page")
+    source.from_link = lambda url, session=None: source.Source(
+        'repo', 'https://github.com/acme/foxes', 'acme/foxes: Routes requests', 'def route(): pass\n' * 200)
+    user.send('/menu')
+    repo = ok(user.send('https://github.com/acme/foxes'), "a GitHub repository link")
+    assert any('A podcast about this repository' in m.text and 'github.com/acme/foxes' in m.text for m in repo.new), repo
+    print("ok  a repository's card")
 
     photo = ok(user.send_file('photo.jpg', b'\xff\xd8\xff', 'image/jpeg'), "a photo")
     assert 'studio_file (stop)' not in photo.handlers, photo.handlers

@@ -1680,6 +1680,15 @@ its two voices. Check the provider first on the server: `python -m app.service.s
   bot has threads). DOCX and EPUB entries are checked before anything is unpacked (zip bomb), one XML
   entry at most 20 MB, parsed without entities, DTDs or the network. At most 100k characters reach the
   model; under 600 there is nothing to make. Titles are plain text: escaped, never `plain_text`.
+- A GitHub link (`github.py`; asked for 2026-12-09: "walk the repository, do not download it") is no page:
+  a repository or a folder of it is read through GitHub's API (the repository and its tree, two requests;
+  60 an hour per server without constants.py `githubToken`, which goes to api.github.com only), then the
+  files that tell what it is, from raw.githubusercontent.com, six at a time, 25 s in all: README (25k
+  characters), manifests (8k), docs (20k), then code; vendored and build folders, lock, minified, binary
+  and big files, tests' and translated READMEs never. The text is the layout, then each file under its path,
+  lines and indentation kept (not `clean_text`). A file link (`/blob/`) is its raw text. Its card is
+  "about this repository" and its script explains the project (`script.REPO_SYSTEM`: what it does, how
+  it is built, where to start; never code read aloud). Private, missing, rate limited: unreachable.
 - The card (`screens.card`, buttons `{"tp": "st"}`, outside the route map, state independent, the chat
   checked on every tap): the title, where it is from, its length, and the lengths that fit the minutes
   left (`config.studio_lengths`; a text under 1200 words gets the shortest). No plan paid for (none, a
@@ -1703,5 +1712,5 @@ its two voices. Check the provider first on the server: `python -m app.service.s
   allowed}`, `studio_requested {kind, minutes, allowed}`, `studio_ready {kind, minutes, seconds, words,
   parts, model}`, `studio_failed {kind, error}`: never the text, the title or the link.
 Locks: `python db/test_studio.py`, `python app/service/studio/test_source.py`,
-`python app/service/studio/test_studio_pipeline.py` (CD gates; the MP3 part needs ffmpeg, the card part
+`python app/service/studio/test_github.py`, `python app/service/studio/test_studio_pipeline.py` (CD gates; the MP3 part needs ffmpeg, the card part
 the bot's requirements), `python tools/botsim/test_studio.py` (bot requirements and ffmpeg).
