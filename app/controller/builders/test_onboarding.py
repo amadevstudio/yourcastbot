@@ -76,6 +76,14 @@ def _fake_popular(onboarding):
         FakeDB().select_top(None, language_code, lang_top)
 
 
+def test_intro_icons(onboarding):
+    for language in ('ru', 'en', 'pt-BR', 'es', 'de', 'he', 'fa'):
+        intro = onboarding.intro_message(language)
+        _assert([part.split()[0] for part in intro[0]['text'].split('\n\n')] == ['🎧', '📝', '🎙']
+                and [button['text'].split()[0] for button in _buttons(intro)] == ['⏭', '➡️'],
+                f"the welcome paragraphs and both buttons use their icons in {language}")
+
+
 def test_picker(onboarding):
     onboarding.SQLighter = FakeDB
     top = onboarding.top_podcasts('en')
@@ -252,6 +260,7 @@ def main():
     onboarding = import_builder("onboarding")
     if onboarding is None:
         return
+    test_intro_icons(onboarding)
     test_popular(onboarding)
     _fake_popular(onboarding)
     test_picker(onboarding)
