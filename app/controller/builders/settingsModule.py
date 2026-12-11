@@ -147,6 +147,13 @@ def construct_settings_message(language_code, chat_id) -> list[MessageStructures
                                   else 'settingsVoiceOriginal', language_code),
             'callback_data': {'tp': 'v', 'p': ':lang'},
         }])
+    from app.service.studio import screens as studio
+    if studio.enabled():
+        studio_label = ('summaryLanguageMine' if _stored_summary_language(user, studio.LANGUAGE_FLAG) == 'mine'
+                        else 'studioLanguageOriginal')
+        keyboard.append([{'text': get_message('studioLanguage', language_code) + ' · '
+                           + get_message(studio_label, language_code),
+                          'callback_data': {'tp': studio.ACTION, 'p': ':lang'}}])
     if show_digest_reminder_settings(has_bot_subscription):
         reminders_button: InlineButtonData = {
             'text': get_message("settingsRemindersTitle", language_code) + " · "

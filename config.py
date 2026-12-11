@@ -84,8 +84,8 @@ studio_tts_model = getattr(constants, 'openrouterTtsModel', None) or ''
 studio_voices = tuple(item.strip() for item in str(getattr(constants, 'openrouterTtsVoices', None) or 'Kore,Puck')
                       .split(',') if item.strip())[:2]
 studio_minutes_per_month = {1: 10, 2: 20, 3: 45}
-# the lengths offered, minutes (a short text gets the first only, studio.screens.lengths)
-studio_lengths = (5, 10)
+# Maximum target minutes for the short and detailed versions.
+studio_length_caps = (8, 15)
 # what a minute of the podcast is reckoned to cost, USD (Gemini 3.8 Flash TTS on 2026-12-08: $9 per 1M audio
 # tokens at ~25 tokens a second, $0.0135; plus the script's call)
 studio_tts_usd_minute = 0.015

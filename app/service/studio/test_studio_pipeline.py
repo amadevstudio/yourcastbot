@@ -164,11 +164,11 @@ def worker_cases(tmp):
     if have_ffmpeg:
         ref = studio.create_draft(CHAT, 'link', 'https://example.com/foxes', 'Fox <notes>', TEXT, reply_to=55,
                                   ui_lang='en')
-        studio.set_card(ref, 77)
-        studio.start(ref, CHAT, 5, 20 * 60)
+        _, job_id = studio.start(ref, CHAT, 5, 20 * 60)
+        studio.set_status_message(job_id, 77)
         job = studio.claim()
         _assert(studio_watcher.handle(job, None, send=send, edit=edit), "the podcast is made")
-        made = studio.job(ref)
+        made = studio.job(job['ref'])
         job_sent, recording, existed = sent[-1]
         _assert(existed and job_sent['reply_to'] == 55 and job_sent['chat_id'] == CHAT, "sent replying to the text")
         _assert(not os.path.exists(recording.path), "the MP3 is deleted once sent")
@@ -188,22 +188,26 @@ def worker_cases(tmp):
         print("--  no ffmpeg here: the MP3 part is skipped")
 
     second = studio.create_draft(CHAT, 'file', 'notes.pdf', 'Notes', TEXT, ui_lang='en')
-    studio.set_card(second, 78)
-    studio.start(second, CHAT, 5, 20 * 60)
+    _, job_id = studio.start(second, CHAT, 5, 20 * 60)
+    studio.set_status_message(job_id, 78)
     openrouter.post = lambda path, session=None, **kwargs: _completion('A: only one host here')
     for attempt in (1, 2):
-        studio_watcher.handle(studio.claim(), None, send=send, edit=edit)
-    failed = studio.job(second)
+        job = studio.claim()
+        studio_watcher.handle(job, None, send=send, edit=edit)
+    failed = studio.job(job['ref'])
     _assert(failed['status'] == studio.FAILED and failed['charged'] == 0, "failed twice: no minutes charged")
     _assert('No minutes were charged' in edits[-1][1] and events[-1][0] == 'studio_failed', "the chat is told")
 
     openrouter.post = lambda path, session=None, **kwargs: _completion(DIALOGUE)
     if have_ffmpeg:
         third = studio.create_draft(OTHER, 'file', 'n.txt', 'N', TEXT, ui_lang='en')
-        studio.start(third, OTHER, 5, 20 * 60)
-        studio_watcher.handle(studio.claim(), None, send=lambda job, rec: False, edit=edit)
-        _assert(studio.job(third)['status'] == studio.PENDING and studio.used_seconds(OTHER) == 300,
+        _, job_id = studio.start(third, OTHER, 5, 20 * 60)
+        studio.set_status_message(job_id, 79)
+        job = studio.claim()
+        studio_watcher.handle(job, None, send=lambda job, rec: False, edit=edit)
+        _assert(studio.job(job['ref'])['status'] == studio.PENDING and studio.used_seconds(OTHER) == 300,
                 "a podcast Telegram did not take goes again, its minutes still reserved only")
+        studio_watcher.handle(studio.claim(), None, send=lambda job, rec: False, edit=edit)
 
 
 def card_cases():
@@ -223,7 +227,7 @@ def card_cases():
     asked = {'left': 1}
     quota.questions = lambda chat, now=None, database=None: quota.Questions(
         plans.get(chat, 0) > 0 and asked['left'] > 0, 20 if plans.get(chat, 0) else 0, asked['left'])
-    screens.language = lambda chat, lang: 'original'
+    screens.language_preference = lambda chat, choice=None: choice or 'original'
     toasts, edits, sent, files, events = [], [], [], [], []
     notify_module.notify = lambda call, message, text, alert=False, **kw: toasts.append((text, alert))
     master.message_editor = lambda chat, message, message_id: edits.append((chat, message))
@@ -231,6 +235,11 @@ def card_cases():
     summary_module.send_document = lambda chat, name, body, caption, reply_to=None: files.append((chat, name, body, reply_to)) or True
     analytics_events.track = lambda chat, event, props=None, **k: events.append((event, props)) or True
     screens.enabled = lambda: True
+    _assert(screens.lengths('word ' * 100) == (1,)
+            and screens.lengths('word ' * 700) == (2, 4)
+            and screens.lengths('word ' * 10000) == (8, 15)
+            and screens.lengths('文' * 4800) == (2, 4),
+            "duration follows source size, including scripts without spaces, and is bounded")
 
     ref = studio.create_draft(OTHER, 'file', 'notes.pdf', 'Notes', TEXT, reply_to=41, ui_lang='en')
     offer = screens.card(studio.job(ref), OTHER, 'en')
@@ -262,7 +271,7 @@ def card_cases():
     openrouter.post = post
     ref = studio.create_draft(CHAT, 'file', 'notes.pdf', 'Notes', TEXT * 3, reply_to=42, ui_lang='en')
     drawn = screens.card(studio.job(ref), CHAT, 'en')
-    _assert([b['text'] for b in drawn['reply_markup'][1]] == ['🎙 ~5 min', '🎙 ~10 min']
+    _assert([b['text'] for b in drawn['reply_markup'][1]] == ['🎙 ~4 min', '🎙 ~8 min']
             and 'Podcast minutes left this month: 45 of 45' in drawn['text'], "a paid plan: lengths and minutes left")
     tap(CHAT, ref + ':s')
     _assert(len(calls) == 1 and 'Foxes are small' in calls[-1]['messages'][1]['content']
@@ -278,31 +287,32 @@ def card_cases():
     tap(OTHER, other + ':s')
     _assert(len(calls) == 1 and 'They eat anything' in sent[-1]['text'], "the same text from another chat: the cached summary")
 
-    tap(OTHER, ref + ':m5')
+    tap(OTHER, ref + ':d4')
     _assert(studio.job(ref)['status'] == studio.DRAFT and toasts[-1][0].startswith('This screen'),
             "another chat's tap does nothing")
-    tap(CHAT, '0' * 12 + ':m5')
+    tap(CHAT, '0' * 12 + ':d4')
     _assert(toasts[-1][0].startswith('This screen'), "a forged button does nothing")
-    tap(CHAT, ref + ':m7')
+    tap(CHAT, ref + ':d7')
     _assert(studio.job(ref)['status'] == studio.DRAFT, "a length that is not offered starts nothing")
     short = studio.create_draft(CHAT, 'file', 'short.txt', 'Short', TEXT, ui_lang='en')
-    tap(CHAT, short + ':m10')
+    tap(CHAT, short + ':d8')
     _assert(studio.job(short)['status'] == studio.DRAFT and toasts[-1][0].startswith('This screen'),
-            "ten minutes is refused for a short text")
-    tap(CHAT, ref + ':m10')
-    tap(CHAT, ref + ':m10')
-    _assert(studio.job(ref)['status'] == studio.PENDING and studio.used_seconds(CHAT) >= 600
-            and 'Queued' in edits[-1][1]['text'] and edits[-1][1]['reply_markup'][0][0]['text'] == '📝 Summary',
-            "a tap reserves the minutes once; the card says queued and keeps Summary and Full text")
+            "the detailed length of a longer card is refused for a short text")
+    tap(CHAT, ref + ':d8')
+    tap(CHAT, ref + ':d8')
+    job = studio.claim()
+    _assert(studio.job(ref)['status'] == studio.DRAFT and job['minutes'] == 8
+            and studio.used_seconds(CHAT) >= 480 and 'Queued' in sent[-1]['text'],
+            "the separate queued message reserves the minutes and the card stays reusable")
+    studio.finish(job['id'], 60, 0)
 
     again = studio.create_draft(CHAT, 'file', 'copy.pdf', 'Notes', TEXT * 3, ui_lang='en')
-    studio.remember(studio.job(again)['text_hash'], studio.PODCAST, screens.podcast_variant('original', 5), 'FILE-ID-1')
+    studio.remember(studio.job(again)['text_hash'], studio.PODCAST, screens.podcast_variant('original', 4), 'FILE-ID-1')
     audio = []
     screens.send_cached_podcast = lambda job, chat, lang, file_id: audio.append(file_id) or True
     before = studio.used_seconds(CHAT)
-    tap(CHAT, again + ':m5')
-    _assert(audio == ['FILE-ID-1'] and studio.job(again)['status'] == studio.DONE and studio.used_seconds(CHAT) == before
-            and 'ready' in edits[-1][1]['text'], "the same text's podcast made before: sent at once, no minutes")
+    tap(CHAT, again + ':d4')
+    _assert(audio == ['FILE-ID-1'] and studio.job(again)['status'] == studio.DRAFT and studio.used_seconds(CHAT) == before, "the same text's podcast made before: sent at once, no minutes")
 
 
 def main():
