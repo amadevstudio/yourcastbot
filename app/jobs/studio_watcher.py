@@ -3,7 +3,7 @@
 
 One at a time, in a thread of its own: a podcast takes a model call for the script and several
 text-to-speech requests (minutes), and the summaries' queue (ai_watcher) must not wait behind it.
-The card the chat tapped is edited as the work goes (writing the script, recording part n of m) and
+A separate status message is edited as the work goes (writing the script, recording part n of m) and
 into "ready"; the audio replies to the message the text came in. A podcast that was made and sent
 is charged the minutes it lasts (never more than reserved), its file_id is cached for the same text
 (db/studio.py `studio_cache`: sent again at once, no minutes), and its cost goes to the usage ledger
@@ -46,13 +46,17 @@ def budget():
     return _budget
 
 
-def _edit_card(job, text, edit):
-    if not job.get('card_message'):
-        return
+def _update_status(job, text, edit):
     try:
-        edit(job['chat_id'], screens.status_card(job, job.get('ui_lang'), text), job['card_message'])
-    except Exception as e:  # deleted, too old, not modified: the work goes on
-        logger.warn('studio/card:', type(e).__name__, e)
+        if job.get('status_message'):
+            edit(job['chat_id'], {'type': 'text', 'text': text}, job['status_message'])
+        else:
+            message_id = screens.send_status(job['chat_id'], text, job.get('reply_to'))
+            if message_id:
+                job['status_message'] = message_id
+                studio.set_status_message(job['id'], message_id, working=True)
+    except Exception as e:
+        logger.warn('studio/status:', type(e).__name__, e)
 
 
 def caption(job) -> str:
@@ -98,14 +102,14 @@ def process(job, session, spent, send=send_audio, edit=None) -> float:
     lang = job.get('ui_lang')
     if not job.get('text'):
         raise scripts.ScriptFailed('no text')
-    _edit_card(job, get_message('studioWriting', lang), edit)
+    _update_status(job, get_message('studioWriting', lang), edit)
     model = paid_models.summary_model(job['chat_id']) or config.ai_summary_model
     script = scripts.write(job['text'], job['minutes'], job.get('lang'), model, session,
                            truncated=bool(job.get('truncated')), kind=job['kind'])
     spent['usd'] += script.cost_usd
 
     def progress(done, total):
-        _edit_card(job, get_message('studioRecording', lang).format(done=done, total=total), edit)
+        _update_status(job, get_message('studioRecording', lang).format(done=done, total=total), edit)
 
     progress(0, len(tts.chunks(script.turns)))
     recording = tts.record(script.turns, config.studio_tts_model, config.studio_voices, work_dir(), budget(),
@@ -126,7 +130,7 @@ def process(job, session, spent, send=send_audio, edit=None) -> float:
             os.unlink(recording.path)
         except FileNotFoundError:
             pass
-    _edit_card(job, get_message('studioReady', lang), edit)
+    _update_status(job, get_message('studioReady', lang), edit)
     analytics_events.track(job['chat_id'], 'studio_ready', {
         'kind': job['kind'], 'minutes': job['minutes'], 'seconds': int(recording.seconds),
         'words': script.words, 'parts': recording.parts, 'model': model})
@@ -145,7 +149,7 @@ def handle(job, session, send=send_audio, edit=None):
             analytics_events.track(job['chat_id'], 'studio_failed', {'kind': job['kind'], 'error': type(e).__name__})
             if edit is None:
                 from lib.telegram.general.message_master import message_editor as edit
-            _edit_card(job, get_message('studioFailed', job.get('ui_lang')), edit)
+            _update_status(job, get_message('studioFailed', job.get('ui_lang')), edit)
         return False
     studio.finish(job['id'], round(seconds), spent['usd'])
     usage.record_studio(job['chat_id'], job['ref'], spent['usd'])

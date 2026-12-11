@@ -67,7 +67,9 @@ def main():
 
     text = ok(user.tap('Full text', card), "Full text")
     assert any(m.kind == 'document' and 'Fox notes' in m.text for m in text.new), text
-    summary = ok(user.tap('Summary', card), "Summary without a plan")
+    prompt = ok(user.tap('Summary', card), "first Summary asks for a Studio language")
+    assert 'Choose the language' in prompt.new[-1].text and not prompt.edited, prompt
+    summary = ok(user.tap('In the source language', prompt.new[-1]), "language choice resumes Summary")
     assert any('AI summaries come with a plan' in m.text for m in summary.new), summary
     plans = ok(user.tap('Podcast', card), "Podcast without a plan")
     plans_message = plans.new[-1]
@@ -79,18 +81,22 @@ def main():
 
     again = ok(user.send_file('notes.pdf', pdf, 'application/pdf'), "the same PDF once the plan is paid")
     card = again.new[-1]
-    assert 'Podcast minutes left this month: 45 of 45' in card.text and '🎙 ~5 min' in card.button_texts(), card.text
+    from app.service.studio import screens
+    short_minutes, long_minutes = screens.lengths(source.from_file(pdf, 'notes.pdf').text)
+    short, long = f'~{short_minutes} min', f'~{long_minutes} min'
+    assert 'Podcast minutes left this month: 45 of 45' in card.text and f'🎙 {short}' in card.button_texts(), card.text
     print("ok  a paid plan: the lengths and the minutes left")
     made = ok(user.tap('Summary', card), "Summary on a plan")
     assert any('Line 3 about foxes' in m.text for m in made.edited + made.new), made
     print("ok  the summary replies to the file")
 
-    queued = ok(user.tap('~5 min', card), "a length tapped")
-    assert 'Queued' in queued.edited[-1].text and not queued.unanswered_tap, queued
-    stale = user.tap('~5 min', card)
-    assert any('out of date' in str(getattr(toast, 'text', toast)) for toast in stale.toasts), stale
-    assert studio.used_seconds(USER) == 300, "an old button reserves nothing more"
-    print("ok  the minutes reserved once, an old button does nothing")
+    ok(user.send('/menu'), "leave the original card")
+    queued = ok(user.tap(short, card), "a duration works from another route")
+    assert 'Queued' in queued.new[-1].text and not queued.edited and not queued.unanswered_tap, queued
+    progress_id = queued.new[-1].message_id
+    busy = user.tap(long, card)
+    assert any('being made' in str(getattr(toast, 'text', toast)) for toast in busy.toasts), busy
+    assert studio.used_seconds(USER) == short_minutes * 60, "a second tap reserves nothing more"
 
     def work():
         job = studio.claim()
@@ -99,16 +105,26 @@ def main():
     made = ok(user._observe('studio worker', work), "the jobs role makes it")
     audio = [m for m in made.new if m.kind == 'audio']
     assert audio and 'Fox notes' in audio[0].text and 'Made by AI' in audio[0].text, made
-    assert 'ready' in made.edited[-1].text and 'Summary' in ' '.join(made.edited[-1].button_texts()), made.edited[-1]
+    assert 'ready' in made.edited[-1].text and made.edited[-1].message_id == progress_id != card.message_id, made
     used = studio.used_seconds(USER)
-    assert used < 300, "charged what it lasts"
-    print("ok  the audio replies to the file, the card says ready, charged what it lasts")
+    assert used < short_minutes * 60, "charged what it lasts"
+    print("ok  the audio replies to the file and only the separate status changes")
 
     third = ok(user.send_file('notes-copy.pdf', pdf, 'application/pdf'), "the same file uploaded again")
-    cached = ok(user.tap('~5 min', third.new[-1]), "the same length")
-    assert any(m.kind == 'audio' for m in cached.new) and 'ready' in cached.edited[-1].text, cached
+    cached = ok(user.tap(short, third.new[-1]), "the same length")
+    assert any(m.kind == 'audio' for m in cached.new) and not cached.edited, cached
     assert studio.used_seconds(USER) == used and studio.claim() is None, "no minutes, nothing queued"
     print("ok  the same text's podcast again: at once, no minutes")
+
+    settings = ok(user.send('/settings'), "Studio language is available in settings")
+    language_options = ok(user.tap('Studio language', settings.new[-1]), "open Studio language")
+    ok(user.tap('In my Telegram language', language_options.new[-1]), "change only Studio's language")
+    assert screens.language_preference(USER) == 'mine'
+    next_episode = ok(user.tap(long, card), "the same original card can start another length")
+    assert 'Queued' in next_episode.new[-1].text and not next_episode.edited, next_episode
+    job = studio.claim()
+    assert job['lang'] == 'en' and job['minutes'] == long_minutes and job['status_message'] != card.message_id
+    studio.finish(job['id'], 60, 0)
 
     source.from_link = lambda url, session=None: source.Source(
         'link', url, 'An article about foxes', 'Foxes are clever. ' * 200)

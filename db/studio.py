@@ -1,7 +1,7 @@
-"""Podcasts made from a link or a file (app/service/studio): one row per text a chat sent.
+"""Studio source cards and podcast jobs, with a separate row for each generation.
 
-A row is a draft when the text is read (the card is shown), then pending once a
-podcast's length is tapped, working while the jobs role makes it, and done or failed.
+A card stays a draft. A tap creates a job in preparing while its status message is
+sent, then pending, working, and done or failed.
 The text serves the card's summary and full text too (`readable`), so it is kept
 TEXT_SECONDS from when it was sent whatever the podcast did, then dropped (at once when
 cancelled); a draft nobody started expires then, and a chat keeps at most MAX_DRAFTS.
@@ -34,8 +34,9 @@ import time
 from config import db_path
 from db.connection import connect_sqlite
 
-DRAFT, PENDING, WORKING, DONE, FAILED, EXPIRED, CANCELLED = (
-    'draft', 'pending', 'working', 'done', 'failed', 'expired', 'cancelled')
+DRAFT, PREPARING, PENDING, WORKING, DONE, FAILED, EXPIRED, CANCELLED = (
+    'draft', 'preparing', 'pending', 'working', 'done', 'failed', 'expired', 'cancelled')
+ACTIVE = (PREPARING, PENDING, WORKING)
 ENDED = (DONE, FAILED, EXPIRED, CANCELLED)
 QUOTA_DAYS = 30
 DRAFT_SECONDS = TEXT_SECONDS = 24 * 3600
@@ -46,6 +47,7 @@ MAX_DRAFTS = 5
 # the title and the link or file name of a row that ended are forgotten after this (stats keep the rest)
 FORGET_SECONDS = 7 * 86400
 LEASE_SECONDS = 30 * 60
+PREPARE_SECONDS = 60
 MAX_ATTEMPTS = 2
 KEEP_DAYS = 400
 # start(): what came of it
@@ -61,7 +63,7 @@ CREATE TABLE IF NOT EXISTS studio_jobs (
     reserved INTEGER NOT NULL DEFAULT 0, charged INTEGER NOT NULL DEFAULT 0,
     cost_usd REAL NOT NULL DEFAULT 0, attempts INTEGER NOT NULL DEFAULT 0, leased_until REAL,
     created_at REAL NOT NULL, started_at REAL, finished_at REAL,
-    card_message INTEGER, reply_to INTEGER, lang TEXT, ui_lang TEXT, text_hash TEXT
+    card_message INTEGER, reply_to INTEGER, lang TEXT, ui_lang TEXT, text_hash TEXT, status_message INTEGER
 );
 CREATE INDEX IF NOT EXISTS studio_jobs_chat ON studio_jobs(chat_id, status, started_at);
 CREATE INDEX IF NOT EXISTS studio_jobs_status ON studio_jobs(status, id);
@@ -79,6 +81,12 @@ def connect(database=None):
     with _lock:
         if database not in _ready or database == ':memory:':
             c.executescript(SCHEMA)
+            if 'status_message' not in {row[1] for row in c.execute('PRAGMA table_info(studio_jobs)')}:
+                try:
+                    c.execute('ALTER TABLE studio_jobs ADD COLUMN status_message INTEGER')
+                except sqlite3.OperationalError as e:
+                    if 'duplicate column' not in str(e):
+                        raise
             _ready.add(database)
     return c
 
@@ -151,19 +159,6 @@ def readable(ref, chat_id, database=None) -> dict | None:
     return row if row is not None and row.get('text') and row['status'] not in (CANCELLED, EXPIRED) else None
 
 
-def served(ref, chat_id, database=None, now=None) -> bool:
-    """The draft `ref` of `chat_id` was answered from the cache: done, nothing reserved or charged."""
-    c = connect(database)
-    try:
-        with c:
-            return c.execute('UPDATE studio_jobs SET status=?, started_at=?, finished_at=? '
-                             'WHERE ref=? AND chat_id=? AND status=?',
-                             (DONE, time.time() if now is None else now, time.time() if now is None else now,
-                              str(ref), int(chat_id), DRAFT)).rowcount > 0
-    finally:
-        c.close()
-
-
 def job(ref, chat_id=None, database=None) -> dict | None:
     """The row of `ref`, only when it is `chat_id`'s (when given)."""
     c = connect(database)
@@ -176,11 +171,17 @@ def job(ref, chat_id=None, database=None) -> dict | None:
     return dict(row)
 
 
-def set_card(ref, message_id, database=None):
+def set_status_message(job_id, message_id, database=None, *, working=False):
+    """Release a prepared job, or remember a status message recovered by the worker."""
     c = connect(database)
     try:
         with c:
-            c.execute('UPDATE studio_jobs SET card_message=? WHERE ref=?', (message_id, ref))
+            if working:
+                c.execute('UPDATE studio_jobs SET status_message=? WHERE id=? AND status=?',
+                          (message_id, job_id, WORKING))
+            else:
+                c.execute('UPDATE studio_jobs SET status_message=?, status=?, leased_until=NULL '
+                          'WHERE id=? AND status=?', (message_id, PENDING, job_id, PREPARING))
     finally:
         c.close()
 
@@ -188,8 +189,8 @@ def set_card(ref, message_id, database=None):
 def _used(c, chat_id, since) -> int:
     return int(c.execute(
         "SELECT COALESCE(SUM(CASE WHEN status=? THEN charged ELSE reserved END), 0) FROM studio_jobs "
-        "WHERE chat_id=? AND status IN (?,?,?) AND started_at>=?",
-        (DONE, int(chat_id), PENDING, WORKING, DONE, since)).fetchone()[0])
+        "WHERE chat_id=? AND status IN (?,?,?,?) AND started_at>=?",
+        (DONE, int(chat_id), *ACTIVE, DONE, since)).fetchone()[0])
 
 
 def used_seconds(chat_id, now=None, database=None) -> int:
@@ -203,39 +204,48 @@ def used_seconds(chat_id, now=None, database=None) -> int:
         c.close()
 
 
+def _in_flight(c, chat_id) -> bool:
+    return c.execute('SELECT 1 FROM studio_jobs WHERE chat_id=? AND status IN (?,?,?) LIMIT 1',
+                     (int(chat_id), *ACTIVE)).fetchone() is not None
+
+
 def in_flight(chat_id, database=None) -> bool:
     c = connect(database)
     try:
-        return c.execute('SELECT 1 FROM studio_jobs WHERE chat_id=? AND status IN (?,?) LIMIT 1',
-                         (int(chat_id), PENDING, WORKING)).fetchone() is not None
+        return _in_flight(c, chat_id)
     finally:
         c.close()
 
 
-def start(ref, chat_id, minutes, limit_seconds, lang=None, database=None, now=None) -> str:
-    """Queue the draft `ref` of `chat_id` for `minutes`, reserving them within `limit_seconds` of the
-    last 30 days: STARTED, GONE (not this chat's draft any more: started, cancelled, expired, forged),
-    BUSY (another podcast of the chat on its way), QUOTA (not enough left)."""
+def start(ref, chat_id, minutes, limit_seconds, lang=None, database=None, now=None) -> tuple[str, int | None]:
+    """Reserve minutes and prepare a job for a readable card. Return the outcome and new job ID."""
     now = time.time() if now is None else now
     need = int(minutes) * 60
     c = connect(database)
     try:
         _immediate(c)
         try:
-            row = c.execute('SELECT chat_id, status FROM studio_jobs WHERE ref=?', (str(ref),)).fetchone()
-            if row is None or int(row['chat_id']) != int(chat_id) or row['status'] != DRAFT:
+            row = c.execute('SELECT id, text, created_at, status FROM studio_jobs WHERE ref=? AND chat_id=?',
+                            (str(ref), int(chat_id))).fetchone()
+            job_id = None
+            if (row is None or not row['text'] or row['created_at'] < now - TEXT_SECONDS
+                    or row['status'] in (EXPIRED, CANCELLED)):
                 result = GONE
-            elif c.execute('SELECT 1 FROM studio_jobs WHERE chat_id=? AND status IN (?,?) LIMIT 1',
-                           (int(chat_id), PENDING, WORKING)).fetchone() is not None:
+            elif _in_flight(c, chat_id):
                 result = BUSY
             elif need <= 0 or _used(c, chat_id, now - QUOTA_DAYS * 86400) + need > int(limit_seconds):
                 result = QUOTA
             else:
-                c.execute('UPDATE studio_jobs SET status=?, minutes=?, reserved=?, started_at=?, lang=? '
-                          'WHERE ref=? AND status=?', (PENDING, int(minutes), need, now, lang, str(ref), DRAFT))
+                job_id = c.execute(
+                    'INSERT INTO studio_jobs (ref, chat_id, kind, origin, title, text, chars, truncated, '
+                    'status, minutes, reserved, created_at, started_at, lang, ui_lang, reply_to, text_hash, leased_until) '
+                    'SELECT ?, chat_id, kind, origin, title, text, chars, truncated, ?, ?, ?, created_at, ?, ?, '
+                    'ui_lang, reply_to, text_hash, ? FROM studio_jobs WHERE id=?',
+                    (secrets.token_hex(6), PREPARING, int(minutes), need, now, lang,
+                     now + PREPARE_SECONDS, row['id'])).lastrowid
                 result = STARTED
             c.execute('COMMIT')
-            return result
+            return result, job_id
         except Exception:
             c.execute('ROLLBACK')
             raise
@@ -263,8 +273,8 @@ def claim(database=None, now=None) -> dict | None:
     try:
         _immediate(c)
         try:
-            row = c.execute('SELECT * FROM studio_jobs WHERE status=? OR (status=? AND leased_until<?) '
-                            'ORDER BY id LIMIT 1', (PENDING, WORKING, now)).fetchone()
+            row = c.execute('SELECT * FROM studio_jobs WHERE status=? OR (status IN (?,?) AND leased_until<=?) '
+                            'ORDER BY id LIMIT 1', (PENDING, PREPARING, WORKING, now)).fetchone()
             if row is None:
                 c.execute('COMMIT')
                 return None
@@ -325,8 +335,8 @@ def cleanup(database=None, now=None) -> int:
             expired = c.execute('UPDATE studio_jobs SET status=?, text=NULL, finished_at=? '
                                 'WHERE status=? AND created_at<?',
                                 (EXPIRED, now, DRAFT, now - DRAFT_SECONDS)).rowcount
-            c.execute('UPDATE studio_jobs SET text=NULL WHERE text IS NOT NULL AND status NOT IN (?,?) '
-                      'AND (created_at<? OR status=?)', (PENDING, WORKING, now - TEXT_SECONDS, CANCELLED))
+            c.execute('UPDATE studio_jobs SET text=NULL WHERE text IS NOT NULL AND status NOT IN (?,?,?) '
+                      'AND (created_at<? OR status=?)', (*ACTIVE, now - TEXT_SECONDS, CANCELLED))
             c.execute('DELETE FROM studio_cache WHERE created_at<?', (now - CACHE_DAYS * 86400,))
             c.execute("UPDATE studio_jobs SET title='', origin=kind WHERE status IN (?,?,?,?) AND finished_at<? "
                       "AND title!=''", (*ENDED, now - FORGET_SECONDS))

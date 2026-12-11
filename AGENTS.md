@@ -1703,19 +1703,23 @@ its two voices. Check the provider first on the server: `python -m app.service.s
   it is built, where to start; never code read aloud). Private, missing, rate limited: unreachable.
 - The card (`screens.card`, buttons `{"tp": "st"}`, outside the route map, state independent, the chat
   checked on every tap): the title, where it is from, its length, then Summary and Full text, the podcast's
-  lengths that fit the minutes left (`config.studio_lengths`; a text under 1200 words gets the shortest),
-  Cancel. "Full text": the text as read, a .txt file, for anyone (it costs nothing). "Summary"
+  lengths that fit the minutes left. The short and detailed versions use one minute per 350 and
+  175 estimated source words respectively, rounded up and capped at 8 and 15 minutes. A
+  duplicate length appears once. Old cards keep working at the displayed duration. Language and
+  Cancel stay on the card. "Full text": the text as read, a .txt file, for anyone (it costs nothing). "Summary"
   (`brief.py`, one model call in the incoming worker, a status line edited into it): a chat with AI (a
   trial too), one of its questions of the day and of the 30 days (usage kind `ask`, ref `studio:<ref>`;
   at the limit `studioSummaryLimit`), no AI: the plans' invoices. No plan paid for (none, a trial, a
   grant) or too few minutes: one Podcast button that says why in a message of its own (the plans' invoices;
-  the Stars page and change-plan; the top plan: when the minutes come back). A podcast on its way and
-  after keeps Summary and Full text on the card.
+  the Stars page and change-plan; the top plan: when the minutes come back). The first Studio summary
+  or a new podcast duration asks for the source language or the Telegram language, saves it in
+  `users.flags.studio_language`, then starts the requested action. The same choice is available
+  from Settings and from the card.
 - Cache by the text's SHA-256 (`db/studio.py` `studio_cache`, `text_hash`; asked for 2026-12-09, keyed by
   content rather than a file id or a link and its ETag: the same file forwarded or uploaded anew hits, a
   page whose text changed misses, a page whose HTML changed but not its text hits): a summary per language,
   free for anyone after (as an episode's), and a podcast's Telegram file_id per language, length, model
-  and voices, sent again at once to a paid plan, no minutes charged (`studio.served`). Only the source text
+  and voices, sent again at once to a paid plan and charged no minutes. Only the source text
   reaches the model; a sender's title stays on their own card. A file_id Telegram
   refuses is forgotten and the podcast made anew. The cache keeps no source text; 180 days.
 - Minutes: the profile's `studio_minutes` in any 30 days (`config.studio_minutes_per_month`: Bronze 10,
@@ -1727,9 +1731,12 @@ its two voices. Check the provider first on the server: `python -m app.service.s
   worst month on "Economics" counts every minute. Plans' descriptions name the minutes.
 - The worker (`app/jobs/studio_watcher.py`, jobs role, a thread of its own: the summaries' queue never
   waits behind it): the script (`script.py`, the summary model or the paid one, "A:/B:" lines, the text is
-  data, the summaries' language setting), the voices a part at a time (`tts.py`: a dialogue per request,
+  data, the Studio language setting), the voices a part at a time (`tts.py`: a dialogue per request,
   a turn at a time where the model refuses one; WAV from Gemini, MP3 from others, one MP3 by ffmpeg
-  through DiskBudget), the audio replying to the text, the card edited as it goes. Two attempts, then
+  through DiskBudget). The tap reserves the job, sends a separate status message and releases it
+  to the worker. If the tap process disappears before doing so, the worker can claim it after a
+  minute and create a status message. The worker edits the status by its own Telegram id, sends the
+  audio replying to the source, and leaves the card available for another request. Two attempts, then
   "could not, no minutes charged".
 - Kept: the text a day from when it was sent, for the card's buttons (at once dropped when cancelled; a
   chat keeps 5 drafts), the title and link or file name a week after the row ended. Amplitude gets
