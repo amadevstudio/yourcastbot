@@ -15,6 +15,8 @@ messages. Tests use made-up ids; scratch lives outside the repo.
 Build Telegram flows with the existing route map, builders, services and
 storage interfaces. Reuse shared behavior, keep rendering and domain rules
 in their existing layers, and walk the real flow with botsim before deploy.
+Before writing Telegram copy, check related strings in `app/i18n` and
+follow their emoji conventions for message sections and button labels.
 
 A refactor that replaces *how* something works must keep *what* it
 guarantees, unless the task explicitly changes that guarantee.

@@ -2,40 +2,40 @@
 LANGUAGES = ('ru', 'en', 'pt-BR', 'es', 'de', 'he')
 ROWS = {
     'welcomeIntro': (
-        '<b>Добро пожаловать в Yourcast!</b> Подписывайтесь на любимые подкасты и получайте новые выпуски прямо в Telegram.\n\n'
-        'ИИ сделает краткий пересказ выпуска или голосового сообщения, чтобы вы быстро узнали главное.\n\n'
-        'В Студии можно превратить статью с сайта, файл или даже репозиторий GitHub в подкаст с двумя ведущими.',
-        '<b>Welcome to Yourcast!</b> Subscribe to your favorite podcasts and get new episodes right here in Telegram.\n\n'
-        'Use AI to get the key points from a podcast episode or a voice message.\n\n'
-        'In Studio, turn a web article, a file, or even a GitHub repository into a podcast with two hosts.',
-        '<b>Boas-vindas ao Yourcast!</b> Assine seus podcasts favoritos e receba novos episódios aqui no Telegram.\n\n'
-        'Use a IA para obter um resumo de um episódio de podcast ou de uma mensagem de voz.\n\n'
-        'No Estúdio, transforme um artigo da web, um arquivo ou até um repositório do GitHub em um podcast com duas vozes.',
-        '<b>¡Te damos la bienvenida a Yourcast!</b> Suscríbete a tus pódcast favoritos y recibe los nuevos episodios aquí en Telegram.\n\n'
-        'Usa la IA para resumir un episodio de pódcast o un mensaje de voz.\n\n'
-        'En el Estudio, convierte un artículo web, un archivo o incluso un repositorio de GitHub en un pódcast con dos voces.',
-        '<b>Willkommen bei Yourcast!</b> Abonniere deine Lieblingspodcasts und erhalte neue Folgen direkt hier in Telegram.\n\n'
-        'Lass dir Podcastfolgen oder Sprachnachrichten von der KI zusammenfassen.\n\n'
-        'Im Studio machst du aus einem Webartikel, einer Datei oder sogar einem GitHub-Repository einen Podcast mit zwei Stimmen.',
-        '<b>ברוכים הבאים ל־Yourcast!</b> הירשמו לפודקאסטים האהובים עליכם וקבלו פרקים חדשים כאן בטלגרם.\n\n'
-        'אפשר להשתמש בבינה מלאכותית כדי לסכם פרקי פודקאסט או הודעות קוליות.\n\n'
-        'בסטודיו אפשר להפוך כתבה מהאינטרנט, קובץ או אפילו מאגר GitHub לפודקאסט עם שני מנחים.'),
-    'welcomeSkipIntro': ('Пропустить', 'Skip', 'Pular', 'Saltar', 'Überspringen', 'דילוג'),
-    'welcomeNext': ('Далее', 'Next', 'Avançar', 'Siguiente', 'Weiter', 'הבא'),
+        '🎧 <b>Добро пожаловать в Yourcast!</b> Подписывайтесь на любимые подкасты и получайте новые выпуски прямо в Telegram.\n\n'
+        '📝 ИИ сделает краткий пересказ выпуска или голосового сообщения, чтобы вы быстро узнали главное.\n\n'
+        '🎙 В Студии можно превратить статью с сайта, файл или даже репозиторий GitHub в подкаст с двумя ведущими.',
+        '🎧 <b>Welcome to Yourcast!</b> Subscribe to your favorite podcasts and get new episodes right here in Telegram.\n\n'
+        '📝 Use AI to get the key points from a podcast episode or a voice message.\n\n'
+        '🎙 In Studio, turn a web article, a file, or even a GitHub repository into a podcast with two hosts.',
+        '🎧 <b>Boas-vindas ao Yourcast!</b> Assine seus podcasts favoritos e receba novos episódios aqui no Telegram.\n\n'
+        '📝 Use a IA para obter um resumo de um episódio de podcast ou de uma mensagem de voz.\n\n'
+        '🎙 No Estúdio, transforme um artigo da web, um arquivo ou até um repositório do GitHub em um podcast com duas vozes.',
+        '🎧 <b>¡Te damos la bienvenida a Yourcast!</b> Suscríbete a tus pódcast favoritos y recibe los nuevos episodios aquí en Telegram.\n\n'
+        '📝 Usa la IA para resumir un episodio de pódcast o un mensaje de voz.\n\n'
+        '🎙 En el Estudio, convierte un artículo web, un archivo o incluso un repositorio de GitHub en un pódcast con dos voces.',
+        '🎧 <b>Willkommen bei Yourcast!</b> Abonniere deine Lieblingspodcasts und erhalte neue Folgen direkt hier in Telegram.\n\n'
+        '📝 Lass dir Podcastfolgen oder Sprachnachrichten von der KI zusammenfassen.\n\n'
+        '🎙 Im Studio machst du aus einem Webartikel, einer Datei oder sogar einem GitHub-Repository einen Podcast mit zwei Stimmen.',
+        '🎧 <b>ברוכים הבאים ל־Yourcast!</b> הירשמו לפודקאסטים האהובים עליכם וקבלו פרקים חדשים כאן בטלגרם.\n\n'
+        '📝 אפשר להשתמש בבינה מלאכותית כדי לסכם פרקי פודקאסט או הודעות קוליות.\n\n'
+        '🎙 בסטודיו אפשר להפוך כתבה מהאינטרנט, קובץ או אפילו מאגר GitHub לפודקאסט עם שני מנחים.'),
+    'welcomeSkipIntro': ('⏭ Пропустить', '⏭ Skip', '⏭ Pular', '⏭ Saltar', '⏭ Überspringen', '⏭ דילוג'),
+    'welcomeNext': ('➡️ Далее', '➡️ Next', '➡️ Avançar', '➡️ Siguiente', '➡️ Weiter', '➡️ הבא'),
     'welcomePickSearch': (
-        'Найдите свой первый подкаст через поиск.',
-        'Use search to find your first podcast.',
-        'Use a busca para encontrar seu primeiro podcast.',
-        'Usa la búsqueda para encontrar tu primer pódcast.',
-        'Finde deinen ersten Podcast über die Suche.',
-        'השתמשו בחיפוש כדי למצוא את הפודקאסט הראשון שלכם.'),
+        '🔍 Найдите свой первый подкаст через поиск.',
+        '🔍 Use search to find your first podcast.',
+        '🔍 Use a busca para encontrar seu primeiro podcast.',
+        '🔍 Usa la búsqueda para encontrar tu primer pódcast.',
+        '🔍 Finde deinen ersten Podcast über die Suche.',
+        '🔍 השתמשו בחיפוש כדי למצוא את הפודקאסט הראשון שלכם.'),
     'welcomePickHint': (
-        'Выберите интересные вам подкасты. Нажмите, чтобы подписаться, и новые выпуски будут приходить сюда. Нажмите ещё раз, чтобы отписаться.',
-        'Pick some podcasts to follow. Tap to subscribe and get new episodes here. Tap again to unsubscribe.',
-        'Escolha os podcasts que você quer acompanhar. Toque para assinar e receber episódios novos aqui. Toque de novo para cancelar.',
-        'Elige los pódcast que quieras seguir. Toca para suscribirte y recibir episodios nuevos aquí. Toca de nuevo para cancelar.',
-        'Wähle Podcasts aus, die dich interessieren. Tippe zum Abonnieren und erhalte neue Folgen hier. Tippe erneut, um ein Abo zu beenden.',
-        'בחרו פודקאסטים שמעניינים אתכם. הקישו כדי להירשם ולקבל כאן פרקים חדשים. הקישו שוב כדי לבטל את המינוי.'),
+        '🎧 Выберите интересные вам подкасты. Нажмите, чтобы подписаться, и новые выпуски будут приходить сюда. Нажмите ещё раз, чтобы отписаться.',
+        '🎧 Pick some podcasts to follow. Tap to subscribe and get new episodes here. Tap again to unsubscribe.',
+        '🎧 Escolha os podcasts que você quer acompanhar. Toque para assinar e receber episódios novos aqui. Toque de novo para cancelar.',
+        '🎧 Elige los pódcast que quieras seguir. Toca para suscribirte y recibir episodios nuevos aquí. Toca de nuevo para cancelar.',
+        '🎧 Wähle Podcasts aus, die dich interessieren. Tippe zum Abonnieren und erhalte neue Folgen hier. Tippe erneut, um ein Abo zu beenden.',
+        '🎧 בחרו פודקאסטים שמעניינים אתכם. הקישו כדי להירשם ולקבל כאן פרקים חדשים. הקישו שוב כדי לבטל את המינוי.'),
     'ownShowNudge': (
         '🎧 Что вы слушаете? Пришлите название подкаста или ссылку на него, и новые выпуски будут приходить сюда файлом. Слушаете в другом приложении? Пришлите файл экспорта подписок (OPML), перенесём всё сразу. Или нажмите на популярный подкаст ниже:',
         '🎧 What do you listen to? Send a podcast’s name or link, and new episodes will arrive here as files. Using another app? Send its subscriptions export (OPML) and we’ll move them all at once. Or tap a popular one below:',

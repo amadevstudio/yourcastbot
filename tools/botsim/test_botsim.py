@@ -55,7 +55,7 @@ def test_start(user):
             and '14 days of Relay free' in step.new[0].text and 'Welcome to Yourcast!' in step.new[1].text,
             "/start: the welcome text stays, the welcome screen comes under it (it used to be edited into it)")
     intro = step.new[1]
-    _assert(intro.button_texts() == ['Skip', 'Next'] and len(intro.text.split('\n\n')) == 3,
+    _assert(intro.button_texts() == ['⏭ Skip', '➡️ Next'] and len(intro.text.split('\n\n')) == 3,
             "the intro has three paragraphs and exactly two buttons")
     _assert(not step.errors, "no error on the way")
     plan = _db().execute("SELECT ut.tariff_id, ut.time_left FROM user_tariff_cs ut JOIN users u ON u.id = ut.uid "
