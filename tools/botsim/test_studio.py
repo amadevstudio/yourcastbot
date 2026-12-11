@@ -121,6 +121,21 @@ def main():
     assert any('Page' in m.text and 'example.com' in m.text for m in page.new) and \
         not any('does not match' in t for t in page.texts), page
     print("ok  a page's card for a link, from search and from the link page")
+
+    def unreadable(url, session=None):
+        raise source.Unreadable(source.EMPTY if url.endswith('/short') else source.ACCESS_DENIED)
+
+    source.from_link = unreadable
+    user.send('/menu')
+    short = ok(user.send('https://example.com/short'), "a page with too little text")
+    assert len(short.new) == 1 and 'too little readable text' in short.new[0].text, short
+    user.send('/menu')
+    user.tap('Apple Podcasts, RSS')
+    denied = ok(user.send('https://example.com/private'), "an inaccessible page on the link screen")
+    assert len(denied.new) == 1 and 'denied access' in denied.new[0].text, denied
+    again = ok(user.send('https://example.com/short'), "a second link from the same screen")
+    assert len(again.new) == 1 and 'too little readable text' in again.new[0].text, again
+
     source.from_link = lambda url, session=None: source.Source(
         'repo', 'https://github.com/acme/foxes', 'acme/foxes: Routes requests', 'def route(): pass\n' * 200)
     user.send('/menu')

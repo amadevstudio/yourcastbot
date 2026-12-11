@@ -243,9 +243,16 @@ def send_cached_podcast(job, chat_id, lang, file_id) -> bool:
         return False
 
 
-def unreadable_text(reason, lang) -> str:
+def unreadable_text(reason, lang, *, link=False) -> str:
     from app.i18n.messages import get_message as tr
+    if link and reason in (source.EMPTY, source.TOO_BIG, source.UNSUPPORTED):
+        return tr('studioLinkUnreadable_' + reason, lang)
     return tr('studioUnreadable_' + reason, lang).format(mb=source.MAX_FILE_BYTES // (1024 * 1024))
+
+
+def _send_read_error(chat, lang, reason, reply_to, *, link=False):
+    from lib.telegram.general.message_master import outer_sender
+    outer_sender(chat, [{'type': 'text', 'text': unreadable_text(reason, lang, link=link), 'reply_to': reply_to}])
 
 
 def _send_card(chat_id, lang, found: source.Source, reply_to=None) -> bool:
@@ -269,7 +276,6 @@ def _send_card(chat_id, lang, found: source.Source, reply_to=None) -> bool:
 def receive_file(data):
     """A file of a type the studio reads, downloaded by the bot role (`studio_file`: its bytes, None when
     over the limit): the card, or why it cannot be read."""
-    from lib.telegram.general.message_master import outer_sender
     chat, lang = data['chat_id'], data['language_code']
     message = data['message']
     reply_to = getattr(message, 'message_id', None) or getattr(message, 'id', None)
@@ -279,24 +285,25 @@ def receive_file(data):
         found = source.from_file(data['studio_file'], data.get('studio_name') or 'file', data.get('studio_mime'))
     except source.Unreadable as e:
         logger.warn('studio file:', chat, e)
-        outer_sender(chat, [{'type': 'text', 'text': unreadable_text(e.reason, lang), 'reply_to': reply_to}])
+        _send_read_error(chat, lang, e.reason, reply_to)
         return
     _send_card(chat, lang, found, reply_to)
 
 
-def open_page(data, url) -> bool:
-    """A link that is no podcast feed: the card of the page it opens; False when it cannot be read (the
-    link goes on as before)."""
+def open_page(data, url) -> bool | None:
+    """True for a card, False for a read error shown to the user, None when Studio is off."""
     if not enabled():
-        return False
+        return None
+    chat, lang = data['chat_id'], data['language_code']
+    message = data.get('message')
+    reply_to = getattr(message, 'message_id', None) or getattr(message, 'id', None)
     try:
         found = source.from_link(url)
     except source.Unreadable as e:
-        logger.warn('studio link:', data['chat_id'], e.reason)
+        logger.warn('studio link:', chat, e.reason)
+        _send_read_error(chat, lang, e.reason, reply_to, link=True)
         return False
-    message = data.get('message')
-    reply_to = getattr(message, 'message_id', None) or getattr(message, 'id', None)
-    return _send_card(data['chat_id'], data['language_code'], found, reply_to)
+    return _send_card(chat, lang, found, reply_to)
 
 
 def language(chat_id, lang) -> str:

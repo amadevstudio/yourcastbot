@@ -1683,7 +1683,9 @@ its two voices. Check the provider first on the server: `python -m app.service.s
 - Where it starts: a document of a type `source.file_type` reads, in a private chat, after the OPML
   handler (`studio_file`); a link that opened no feed and is no channel we poll (`searchModule.feed_page`
   marks it, `open_link` asks `screens.open_page`), from search and from the link page. A feed, an Apple or
-  iVoox link, an unreadable page: as before. The link page names it while it is on (`studioHint`).
+  iVoox link: as before. An unreadable web page gets Studio's localized reason as a reply
+  to the link. The link page accepts another link after a read error. The link page names
+  Studio while it is on (`studioHint`).
 - The text is user data: `source.py`. Links through `public_only` (no proxy from the environment, 5
   redirects, 3 MB, 20 s in all; HTML, plain text, PDF only). Files up to 15 MB. A PDF is parsed in a
   process of its own that limits its memory and CPU and is niced (`pdf_text.py`; never `preexec_fn`: the

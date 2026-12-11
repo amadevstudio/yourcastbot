@@ -31,6 +31,8 @@ import zipfile
 from typing import NamedTuple
 from urllib.parse import urlsplit
 
+from requests.exceptions import Timeout
+
 MAX_PAGE_BYTES = 3 * 1024 * 1024
 MAX_FILE_BYTES = 15 * 1024 * 1024
 MAX_REDIRECTS = 5
@@ -59,6 +61,9 @@ MIME_TYPES = {'application/pdf': PDF, 'application/epub+zip': EPUB, 'text/plain'
 # Unreadable.reason: what the user hears
 EMPTY, TOO_BIG, UNSUPPORTED, UNREACHABLE, BROKEN, ENCRYPTED = (
     'empty', 'too_big', 'unsupported', 'unreachable', 'broken', 'encrypted')
+ACCESS_DENIED, NOT_FOUND, TIMED_OUT, RATE_LIMITED = (
+    'access_denied', 'not_found', 'timed_out', 'rate_limited')
+HTTP_REASONS = {401: ACCESS_DENIED, 403: ACCESS_DENIED, 404: NOT_FOUND, 410: NOT_FOUND, 429: RATE_LIMITED}
 
 
 class Source(NamedTuple):
@@ -327,7 +332,7 @@ def from_link(url, session=None) -> Source:
         with session.get(url, stream=True, timeout=PAGE_TIMEOUT, allow_redirects=True,
                          headers={'User-Agent': USER_AGENT, 'Accept': 'text/html,text/plain,application/pdf;q=0.9'}) as response:
             if response.status_code != 200:
-                raise Unreadable(UNREACHABLE, 'HTTP %s' % response.status_code)
+                raise Unreadable(HTTP_REASONS.get(response.status_code, UNREACHABLE), 'HTTP %s' % response.status_code)
             content_type = response.headers.get('Content-Type', '').split(';')[0].strip().lower()
             kind = MIME_TYPES.get(content_type)
             if kind not in (HTML, TEXT, PDF):
@@ -341,11 +346,13 @@ def from_link(url, session=None) -> Source:
                 if len(body) > MAX_PAGE_BYTES:
                     raise Unreadable(TOO_BIG, 'over %d bytes' % MAX_PAGE_BYTES)
                 if time.monotonic() - started > PAGE_DEADLINE:
-                    raise Unreadable(UNREACHABLE, 'too slow')
+                    raise Unreadable(TIMED_OUT)
             charset = response.encoding if 'charset' in response.headers.get('Content-Type', '').lower() else None
             final_url = response.url
     except Unreadable:
         raise
+    except Timeout as e:
+        raise Unreadable(TIMED_OUT) from e
     except Exception as e:  # refused (not public), DNS, timeout, too many redirects, a broken stream
         raise Unreadable(UNREACHABLE, type(e).__name__)
     data = bytes(body)

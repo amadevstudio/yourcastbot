@@ -96,8 +96,8 @@ class _Handler(http.server.BaseHTTPRequestHandler):
             self.send_header('Location', '/loop%d' % (len(self.path) + 1))
             self.end_headers()
             return
-        elif self.path == '/missing':
-            self.send_response(404)
+        elif self.path in ('/401', '/403', '/404', '/410', '/429', '/503'):
+            self.send_response(int(self.path[1:]))
             self.end_headers()
             return
         else:
@@ -176,7 +176,12 @@ def link_cases():
         _assert(_reason(lambda: source.from_link(base + '/image')) == source.UNSUPPORTED, "an image is not read")
         _assert(_reason(lambda: source.from_link(base + '/huge')) == source.TOO_BIG, "a page over the limit is not read")
         _assert(_reason(lambda: source.from_link(base + '/loop')) == source.UNREACHABLE, "endless redirects stop")
-        _assert(_reason(lambda: source.from_link(base + '/missing')) == source.UNREACHABLE, "a 404 is unreachable")
+        for status, reason in [(401, source.ACCESS_DENIED), (403, source.ACCESS_DENIED), (404, source.NOT_FOUND),
+                               (410, source.NOT_FOUND), (429, source.RATE_LIMITED)]:
+            _assert(_reason(lambda: source.from_link(f'{base}/{status}')) == reason,
+                    f'a {status} has a specific reason')
+        _assert(_reason(lambda: source.from_link(base + '/503')) == source.UNREACHABLE,
+                "a server failure is unreachable")
         _assert('Fox line 3' in source.from_link(base + '/doc.pdf').text, "a link to a PDF is read as a PDF")
         _assert(_reason(lambda: source.from_link('ftp://example.com/x')) == source.UNSUPPORTED, "only http(s)")
         _assert(_reason(lambda: source.from_link('file:///etc/passwd')) == source.UNSUPPORTED, "never a local file")
