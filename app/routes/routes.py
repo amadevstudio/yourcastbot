@@ -42,6 +42,7 @@ class RouteMap:
             'routes': ['menu', 'search', 'podcast'],
             'actions': {
                 # the welcome checkboxes work from any screen: the first message stays in the chat
+                'wNext': {'method': welcomeModule.show_picker, 'state_independent': True},
                 'wPick': {'method': welcomeModule.toggle_pick, 'state_independent': True},
                 'wSub': {'method': welcomeModule.subscribe_picked, 'state_independent': True},
             },

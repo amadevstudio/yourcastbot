@@ -12,6 +12,10 @@ messages. Tests use made-up ids; scratch lives outside the repo.
 
 ## Do not drop existing behavior
 
+Build Telegram flows with the existing route map, builders, services and
+storage interfaces. Reuse shared behavior, keep rendering and domain rules
+in their existing layers, and walk the real flow with botsim before deploy.
+
 A refactor that replaces *how* something works must keep *what* it
 guarantees, unless the task explicitly changes that guarantee.
 
@@ -1082,7 +1086,10 @@ Lock: `python app/admin_web/test_product.py` (CD gate).
 
 `/start` is a new message (`resending` for a command): a newcomer's welcome
 plan, sent just before it, used to be edited into the screen and never read.
-It shows the podcasts with the most listeners (subscriptions with new episodes
+The first screen introduces subscriptions, AI summaries and Studio in three
+paragraphs. Skip opens the menu. Next (`wNext`) edits the intro into the
+existing podcast picker without creating any subscriptions. The picker shows
+the podcasts with the most listeners (subscriptions with new episodes
 on, the chat's own left out so a tick never moves the list; in Apple's catalog,
 an episode in the last 60 days, 3+ listeners) among users of the user's language
 (then worldwide) as checkboxes, not the "Top" screen's average rating, which put
@@ -1604,7 +1611,7 @@ Lock: `python scripts/test_db_snapshot.py` (CD gate).
 
 `tools/botsim` runs the real bot in one process against a fake Telegram
 (Telethon events in, Bot API responses out) on a fresh or copied database:
-`python tools/botsim/cli.py -c "send /start" -c "tap menu"` prints what the
+`python tools/botsim/cli.py -c "send /start" -c "tap Next"` prints what the
 user would see. Use it to walk a flow end to end before shipping it (it
 found the OPML duplicate channels and the `flush=` TypeError). It needs the
 bot's requirements and `tools/botsim/requirements.txt`; a copy of a real

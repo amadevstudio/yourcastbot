@@ -37,11 +37,11 @@ buttons cut at a phone's width, edits, toasts, lint under each message);
 
 ```sh
 # a fresh database, offline, a scenario on the command line
-python tools/botsim/cli.py --offline --lang ru -c "send /start" -c "tap меню" -c "tap Настройки"
+python tools/botsim/cli.py --offline --lang ru -c "send /start" -c "tap Пропустить" -c "tap Настройки"
 
 # with the network: search, a podcast page, an episode, its summary, a question
 python tools/botsim/cli.py --lang en \
-  -c "send /start" -c "tap search" -c "send Darknet Diaries" -c "tap 0,0" \
+  -c "send /start" -c "tap Next" -c "tap search" -c "send Darknet Diaries" -c "tap 0,0" \
   -c "tap Listen" -c "tap 0,0" -c "deliver" -c "tap Summary" -c "ai" \
   -c "tap Ask" -c "send Who is the guest?" -c "tap Done"
 

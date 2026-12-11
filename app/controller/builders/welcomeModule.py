@@ -32,7 +32,7 @@ def link_source(start_data: str) -> str | None:
 
 
 def start(data: ControllerParams):
-    welcome_message = construct_welcome_message(data['language_code'], data['chat_id'])
+    welcome_message = onboarding.intro_message(data['language_code'])
 
     # a command's screen is a new message: a newcomer's welcome plan (sent just before,
     # referral_processing) would else be edited into this screen and never read
@@ -210,21 +210,20 @@ def _redraw(data: ControllerParams, screen: list[MessageStructuresInterface]):
     render_messages(data['chat_id'], screen)
 
 
-def _fresh(data: ControllerParams, toast: str = ''):
-    """The list changed since it was drawn (or the button is from before): draw it again."""
+def show_picker(data: ControllerParams, toast: str = ''):
+    """Open the picker or redraw it when an older button is out of date."""
     notify(data['callback'], data['message'], toast)
-    top_list, mark, ticked = onboarding.picker(data['language_code'], data['chat_id'])
-    _redraw(data, onboarding.welcome_message(data['language_code'], top_list, ticked, mark))
+    _redraw(data, construct_welcome_message(data['language_code'], data['chat_id']))
 
 
 def toggle_pick(data: ControllerParams):
     # a tap is the subscription (ticks were left unsubscribed): a ticked one again unsubscribes
     index, _, checksum, mark = onboarding.read_tap(data['callback'].data if data['callback'] else None)
     if mark is None:
-        return _fresh(data)
+        return show_picker(data)
     top_list, mark, ticked = onboarding.picker(data['language_code'], data['chat_id'], mark)
     if index is None or index >= len(top_list) or checksum != onboarding.list_checksum(top_list):
-        return _fresh(data)
+        return show_picker(data)
     row, note = top_list[index], None
     if row['id'] in ticked:
         notify(data['callback'], data['message'], '')
@@ -251,7 +250,7 @@ def subscribe_picked(data: ControllerParams):
         # "Done": the ticks are subscribed already, this sums them up
         top_list, mark, ticked = onboarding.picker(data['language_code'], data['chat_id'], mark)
         if checksum != onboarding.list_checksum(top_list):
-            return _fresh(data, get_message("screenOutdated", data['language_code']))
+            return show_picker(data, get_message("screenOutdated", data['language_code']))
         names = [telegram_html.plain_text(row['name']) for row in top_list if row['id'] in ticked]
         if not names:
             notify(data['callback'], data['message'], get_message("welcomePickNothing", data['language_code']))
@@ -262,7 +261,7 @@ def subscribe_picked(data: ControllerParams):
     # a button drawn before: its ticks were never subscribed, subscribe them now
     top_list = onboarding.top_podcasts(data['language_code'], data['chat_id'])
     if checksum != onboarding.list_checksum(top_list):
-        return _fresh(data, get_message("screenOutdated", data['language_code']))
+        return show_picker(data, get_message("screenOutdated", data['language_code']))
     rows = onboarding.picked(top_list, mask)
     if not rows:
         notify(data['callback'], data['message'], get_message("welcomePickNothing", data['language_code']))

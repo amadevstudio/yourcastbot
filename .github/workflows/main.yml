@@ -114,7 +114,6 @@ jobs:
           python3 app/service/podcast/test_opml.py
           python3 db/test_voice.py
           python3 tools/botsim/test_voice.py
-          python3 tools/botsim/test_botsim.py
           python3 tools/botsim/test_click_pack.py
           python3 db/test_studio.py
           python3 app/service/studio/test_source.py
@@ -132,6 +131,7 @@ jobs:
           sudo apt-get install -y --no-install-recommends ffmpeg
           python3 -m pip install -r requirements.txt -r tools/botsim/requirements.txt
           python3 app/service/studio/test_studio_pipeline.py
+          python3 tools/botsim/test_botsim.py
           python3 tools/botsim/test_studio.py
 
   # The server builds the admin after `git reset --hard`: a build that fails
