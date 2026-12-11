@@ -1704,7 +1704,8 @@ its two voices. Check the provider first on the server: `python -m app.service.s
   content rather than a file id or a link and its ETag: the same file forwarded or uploaded anew hits, a
   page whose text changed misses, a page whose HTML changed but not its text hits): a summary per language,
   free for anyone after (as an episode's), and a podcast's Telegram file_id per language, length, model
-  and voices, sent again at once to a paid plan, no minutes charged (`studio.served`); a file_id Telegram
+  and voices, sent again at once to a paid plan, no minutes charged (`studio.served`). Only the source text
+  reaches the model; a sender's title stays on their own card. A file_id Telegram
   refuses is forgotten and the podcast made anew. The cache keeps no source text; 180 days.
 - Minutes: the profile's `studio_minutes` in any 30 days (`config.studio_minutes_per_month`: Bronze 10,
   Silver 20, Relay 45; trial, none and grants 0; the admin's "Tariffs" edits it). A tap reserves the

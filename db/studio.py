@@ -288,7 +288,7 @@ def finish(job_id, seconds, cost_usd, database=None, now=None):
     c = connect(database)
     try:
         with c:
-            c.execute('UPDATE studio_jobs SET status=?, charged=MIN(reserved, ?), cost_usd=?, '
+            c.execute('UPDATE studio_jobs SET status=?, charged=MIN(reserved, ?), cost_usd=cost_usd+?, '
                       'finished_at=?, leased_until=NULL WHERE id=?',
                       (DONE, max(int(seconds), 0), float(cost_usd), time.time() if now is None else now, job_id))
     finally:

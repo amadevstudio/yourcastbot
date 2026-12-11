@@ -114,6 +114,15 @@ def main():
         _assert(studio.cached(digest, studio.SUMMARY, 'original', db) is not None, "the cache keeps what was made")
         studio.cleanup(database=db, now=NOW + studio.CACHE_DAYS * 86400 + studio.FORGET_SECONDS)
         _assert(studio.cached(digest, studio.SUMMARY, 'original', db) is None, "and forgets it after CACHE_DAYS")
+
+        fresh = _draft(db)
+        studio.start(fresh, CHAT, 5, LIMIT, database=db, now=NOW)
+        attempt = studio.claim(database=db, now=NOW)
+        studio.retry_or_fail(attempt, 0.01, database=db)
+        attempt = studio.claim(database=db, now=NOW)
+        studio.finish(attempt['id'], 60, 0.02, database=db, now=NOW)
+        _assert(abs(studio.job(fresh, database=db)['cost_usd'] - 0.03) < 1e-9,
+                "a successful retry keeps the total cost of both attempts")
     print("all studio tests passed")
 
 

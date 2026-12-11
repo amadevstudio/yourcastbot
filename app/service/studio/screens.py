@@ -200,7 +200,7 @@ def send_summary(job, chat_id, lang) -> str:
 
     from app.service.studio import brief
     try:
-        text, cost = brief.summarize(job['text'], job['title'], job['kind'], language_asked,
+        text, cost = brief.summarize(job['text'], job['kind'], language_asked,
                                      paid_models.summary_model(chat_id) or config.ai_summary_model)
     except Exception as e:
         logger.warn('studio/summary:', job['ref'], type(e).__name__, e)
@@ -357,10 +357,11 @@ def callback(data):
         outer_sender(chat, [podcast_refusal(chat, lang)])
         track('podcast', False)
         return
-    if not action.startswith('m') or not action[1:].isdigit() or int(action[1:]) not in config.studio_lengths:
+    offered = {'m%d' % minutes: minutes for minutes in lengths(len((job.get('text') or '').split()))}
+    if action not in offered:
         notify(data['callback'], data['message'], tr('screenOutdated', lang))
         return
-    minutes = int(action[1:])
+    minutes = offered[action]
     rights = entitlements.of(chat)
     limit = int(rights.get('studio_minutes') or 0) * 60
     language_asked = language(chat, lang)

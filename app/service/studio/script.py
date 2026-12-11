@@ -90,7 +90,7 @@ def parse(text) -> list:
     return turns
 
 
-def write(text, title, minutes, language, model, session=None, truncated=False, kind=None) -> Script:
+def write(text, minutes, language, model, session=None, truncated=False, kind=None) -> Script:
     """The script for `minutes` of conversation about `text`; ScriptFailed when there is none."""
     words = int(minutes) * WORDS_PER_MINUTE
     body = openrouter.post('chat/completions', session, timeout=TIMEOUT, json={
@@ -101,9 +101,9 @@ def write(text, title, minutes, language, model, session=None, truncated=False, 
         'reasoning': summary.REASONING,
         'messages': [
             {'role': 'system', 'content': REPO_SYSTEM if kind == 'repo' else SYSTEM},
-            {'role': 'user', 'content': '<title>%s</title>\n<text>\n%s\n</text>\n\n%sAbout %d words in all '
+            {'role': 'user', 'content': '<text>\n%s\n</text>\n\n%sAbout %d words in all '
                                         '(%d minutes spoken). %s' % (
-                                            title, text,
+                                            text,
                                             ('Not every file fits; explain what is given. ' if kind == 'repo' else
                                              'The text was cut at its end; cover the part given. ') if truncated else '',
                                             words, int(minutes), language_instruction(language))},

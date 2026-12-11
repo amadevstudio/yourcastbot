@@ -32,7 +32,7 @@ class BriefFailed(Exception):
     pass
 
 
-def summarize(text, title, kind, language, model, session=None) -> tuple[str, float]:
+def summarize(text, kind, language, model, session=None) -> tuple[str, float]:
     """(summary, USD as OpenRouter billed it) of the text in `language` (summary.summary_language)."""
     body = openrouter.post('chat/completions', session, timeout=TIMEOUT, json={
         'model': model,
@@ -41,8 +41,8 @@ def summarize(text, title, kind, language, model, session=None) -> tuple[str, fl
         'reasoning': summary.REASONING,
         'messages': [
             {'role': 'system', 'content': REPO_SYSTEM if kind == 'repo' else SYSTEM},
-            {'role': 'user', 'content': '<title>%s</title>\n<text>\n%s\n</text>\n\n%s' % (
-                title, text, language_instruction(language).replace('conversation', 'summary'))},
+            {'role': 'user', 'content': '<text>\n%s\n</text>\n\n%s' % (
+                text, language_instruction(language).replace('conversation', 'summary'))},
         ],
     })
     choice = (body.get('choices') or [{}])[0]

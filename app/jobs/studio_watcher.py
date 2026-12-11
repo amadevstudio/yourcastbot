@@ -100,7 +100,7 @@ def process(job, session, spent, send=send_audio, edit=None) -> float:
         raise scripts.ScriptFailed('no text')
     _edit_card(job, get_message('studioWriting', lang), edit)
     model = paid_models.summary_model(job['chat_id']) or config.ai_summary_model
-    script = scripts.write(job['text'], job['title'], job['minutes'], job.get('lang'), model, session,
+    script = scripts.write(job['text'], job['minutes'], job.get('lang'), model, session,
                            truncated=bool(job.get('truncated')), kind=job['kind'])
     spent['usd'] += script.cost_usd
 
@@ -116,8 +116,11 @@ def process(job, session, spent, send=send_audio, edit=None) -> float:
         if not sent:
             raise Undelivered('Telegram did not take the audio')
         if isinstance(sent, str):  # the same text, language, length and voices again: this file at once
-            studio.remember(job['text_hash'], studio.PODCAST, screens.podcast_variant(job.get('lang'), job['minutes']),
-                            sent, spent['usd'])
+            try:
+                studio.remember(job['text_hash'], studio.PODCAST,
+                                screens.podcast_variant(job.get('lang'), job['minutes']), sent, spent['usd'])
+            except Exception as e:
+                logger.warn('studio/cache:', job['id'], type(e).__name__)
     finally:
         try:
             os.unlink(recording.path)

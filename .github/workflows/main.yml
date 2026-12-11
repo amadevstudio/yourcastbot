@@ -119,8 +119,6 @@ jobs:
           python3 db/test_studio.py
           python3 app/service/studio/test_source.py
           python3 app/service/studio/test_github.py
-          python3 app/service/studio/test_studio_pipeline.py
-          python3 tools/botsim/test_studio.py
           python3 app/jobs/test_quiet_start.py
           python3 app/jobs/test_nosub_rule.py
           python3 app/jobs/test_updater_resume.py
@@ -128,6 +126,12 @@ jobs:
           python3 app/core/test_telegram_link.py
           python3 app/jobs/test_circle_pace.py
           python3 app/i18n/test_translations_complete.py
+      - name: Studio pipeline and Telegram flows
+        run: |
+          python3 -m pip install -r requirements.txt -r tools/botsim/requirements.txt
+          ffmpeg -version
+          python3 app/service/studio/test_studio_pipeline.py
+          python3 tools/botsim/test_studio.py
 
   # The server builds the admin after `git reset --hard`: a build that fails
   # there leaves new code on disk and the bot not restarted. Types and lint
