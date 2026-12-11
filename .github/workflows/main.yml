@@ -34,6 +34,8 @@ jobs:
           cp .claude/templates/constant_texts.example.py constant_texts.py
       - name: HTTP client for the loopback download tests
         run: python3 -m pip install requests
+      - name: Parsers of the text a podcast is made from (app/service/studio), as requirements.txt pins them
+        run: python3 -m pip install lxml==6.1.3 pypdf==6.21.4
       - name: Storefront and copy guards
         run: |
           python3 app/service/payment/test_storefront.py
@@ -114,6 +116,9 @@ jobs:
           python3 tools/botsim/test_voice.py
           python3 tools/botsim/test_botsim.py
           python3 tools/botsim/test_click_pack.py
+          python3 db/test_studio.py
+          python3 app/service/studio/test_source.py
+          python3 app/service/studio/test_github.py
           python3 app/jobs/test_quiet_start.py
           python3 app/jobs/test_nosub_rule.py
           python3 app/jobs/test_updater_resume.py
@@ -121,6 +126,13 @@ jobs:
           python3 app/core/test_telegram_link.py
           python3 app/jobs/test_circle_pace.py
           python3 app/i18n/test_translations_complete.py
+      - name: Studio pipeline and Telegram flows
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends ffmpeg
+          python3 -m pip install -r requirements.txt -r tools/botsim/requirements.txt
+          python3 app/service/studio/test_studio_pipeline.py
+          python3 tools/botsim/test_studio.py
 
   # The server builds the admin after `git reset --hard`: a build that fails
   # there leaves new code on disk and the bot not restarted. Types and lint

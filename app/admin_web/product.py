@@ -158,7 +158,7 @@ def _ai(conn, since: float, until: float) -> dict:
         "SELECT COUNT(*) files, COUNT(DISTINCT user_id) chats, COALESCE(SUM(cost_usd > 0), 0) made "
         "FROM usage_events WHERE kind = 'transcript' AND at >= ? AND at < ?", (since, until)).fetchone()
     spend = conn.execute("SELECT COALESCE(SUM(cost_usd), 0) FROM usage_events "
-                         "WHERE kind IN ('ai', 'ask', 'transcript') AND at >= ? AND at < ?",
+                         "WHERE kind IN ('ai', 'ask', 'transcript', 'studio') AND at >= ? AND at < ?",
                          (since, until)).fetchone()[0]
     auto_on = conn.execute(
         "SELECT COUNT(*) FROM users WHERE deleted_at IS NULL "

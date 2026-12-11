@@ -75,6 +75,12 @@ openrouterTranscribeModel = ''
 # fallbacks follow), and the summary/answer model
 openrouterPaidTranscribeModel = ''
 openrouterPaidModel = ''
+# a podcast made from a link or a file (app/service/studio), optional: a text-to-speech id that voices a
+# two-speaker dialogue (e.g. 'google/gemini-3.8-flash-tts') and its two voices, commas
+openrouterTtsModel = ''
+openrouterTtsVoices = 'Kore,Puck'
+# optional: GitHub's API for repository links in the studio (no scopes needed; without it 60 requests an hour)
+githubToken = ''
 
 patreon_creator_access_token = ''
 

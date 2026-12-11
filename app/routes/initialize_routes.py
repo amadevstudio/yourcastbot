@@ -263,6 +263,34 @@ def initialize_routes(t_answer_sender_outer: TelebotBalancer, answer_sender_queu
     thonbot.add_event_handler(opml_file, events.NewMessage(
         incoming=True, func=lambda event: event.is_private and event.message.document is not None))
 
+    # A file to make a podcast of (app/service/studio): a type the studio reads, in a private chat,
+    # after OPML (an .xml of subscriptions is an import); off while the studio is not configured
+    from app.service.studio import screens as studio_screens, source as studio_source
+
+    async def studio_file(event: telethon.events.NewMessage.Event):
+        file = event.file
+        if file is None or not studio_screens.wants_file(file.name, file.mime_type):
+            return
+        message = await get_message(event)
+        method_params = construct_params(None, message, None)
+        method_params.update(studio_name=file.name, studio_mime=file.mime_type, studio_file=None)
+        if (file.size or 0) <= studio_source.MAX_FILE_BYTES:
+            try:
+                method_params['studio_file'] = await event.message.download_media(file=bytes)
+            except Exception as e:
+                logger.warn("studio download:", event.chat_id, type(e).__name__, e)
+                return
+        handle_event_in_thread({'action': studio_screens.receive_file, 'data': method_params})
+        raise events.StopPropagation
+    thonbot.add_event_handler(studio_file, events.NewMessage(
+        incoming=True, func=lambda event: event.is_private and event.message.document is not None))
+
+    async def studio_tap(event):
+        callback, message = await get_call_and_message(event)
+        handle_event_in_thread({'action': studio_screens.callback, 'data': construct_params(callback, message, None)})
+        raise events.StopPropagation
+    thonbot.add_event_handler(studio_tap, events.CallbackQuery(func=lambda call: get_tp(call.data) == studio_screens.ACTION))
+
     # If status is 'empty' and previous waits for text, goback to previously and process
     async def process_empty_state_input(event: telethon.events.NewMessage.Event):
         empty_state_input_state_corrector(event)

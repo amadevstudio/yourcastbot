@@ -1661,3 +1661,69 @@ hourly cleanup also removes orphaned uploads. The usage ledger survives content 
 refs must fit 64 bytes with the action and an audio message id. No content goes to analytics.
 Locks: `python db/test_voice.py`, `python tools/botsim/test_voice.py` (bot requirements),
 `python app/service/ai/test_summary.py`.
+
+## Podcasts, summaries and texts from a link or a file (studio)
+
+A chat sends a link to an article or a GitHub repository, or a file (PDF, DOCX, EPUB, TXT/MD, HTML), and
+gets a card with three things to make of it (`app/service/studio`; the owner's calls, 2026-12-08 and
+2026-12-09): a summary, the full text, or a podcast episode where two AI hosts talk it over (a paid plan's
+feature, sold where it is wanted). Off until constants.py has `openrouterTtsModel` (an OpenRouter
+text-to-speech id that voices a two-speaker dialogue, Gemini TTS) and the summary model; `openrouterTtsVoices`
+its two voices. Check the provider first on the server: `python -m app.service.studio.tts /tmp/probe.mp3`.
+
+- Where it starts: a document of a type `source.file_type` reads, in a private chat, after the OPML
+  handler (`studio_file`); a link that opened no feed and is no channel we poll (`searchModule.feed_page`
+  marks it, `open_link` asks `screens.open_page`), from search and from the link page. A feed, an Apple or
+  iVoox link, an unreadable page: as before. The link page names it while it is on (`studioHint`).
+- The text is user data: `source.py`. Links through `public_only` (no proxy from the environment, 5
+  redirects, 3 MB, 20 s in all; HTML, plain text, PDF only). Files up to 15 MB. A PDF is parsed in a
+  process of its own that limits its memory and CPU and is niced (`pdf_text.py`; never `preexec_fn`: the
+  bot has threads). DOCX and EPUB entries are checked before anything is unpacked (zip bomb), one XML
+  entry at most 20 MB, parsed without entities, DTDs or the network. At most 100k characters reach the
+  model; under 600 there is nothing to make. Titles are plain text: escaped, never `plain_text`.
+- A GitHub link (`github.py`; asked for 2026-12-09: "walk the repository, do not download it") is no page:
+  a repository or a folder of it is read through GitHub's API (the repository and its tree, two requests;
+  60 an hour per server without constants.py `githubToken`, which goes to api.github.com only), then the
+  files that tell what it is, from raw.githubusercontent.com, six at a time, 25 s in all: README (25k
+  characters), manifests (8k), docs (20k), then code; vendored and build folders, lock, minified, binary
+  and big files, tests' and translated READMEs never. The text is the layout, then each file under its path,
+  lines and indentation kept (not `clean_text`). A file link (`/blob/`) is its raw text. Its card is
+  "about this repository" and its script explains the project (`script.REPO_SYSTEM`: what it does, how
+  it is built, where to start; never code read aloud). Private, missing, rate limited: unreachable.
+- The card (`screens.card`, buttons `{"tp": "st"}`, outside the route map, state independent, the chat
+  checked on every tap): the title, where it is from, its length, then Summary and Full text, the podcast's
+  lengths that fit the minutes left (`config.studio_lengths`; a text under 1200 words gets the shortest),
+  Cancel. "Full text": the text as read, a .txt file, for anyone (it costs nothing). "Summary"
+  (`brief.py`, one model call in the incoming worker, a status line edited into it): a chat with AI (a
+  trial too), one of its questions of the day and of the 30 days (usage kind `ask`, ref `studio:<ref>`;
+  at the limit `studioSummaryLimit`), no AI: the plans' invoices. No plan paid for (none, a trial, a
+  grant) or too few minutes: one Podcast button that says why in a message of its own (the plans' invoices;
+  the Stars page and change-plan; the top plan: when the minutes come back). A podcast on its way and
+  after keeps Summary and Full text on the card.
+- Cache by the text's SHA-256 (`db/studio.py` `studio_cache`, `text_hash`; asked for 2026-12-09, keyed by
+  content rather than a file id or a link and its ETag: the same file forwarded or uploaded anew hits, a
+  page whose text changed misses, a page whose HTML changed but not its text hits): a summary per language,
+  free for anyone after (as an episode's), and a podcast's Telegram file_id per language, length, model
+  and voices, sent again at once to a paid plan, no minutes charged (`studio.served`). Only the source text
+  reaches the model; a sender's title stays on their own card. A file_id Telegram
+  refuses is forgotten and the podcast made anew. The cache keeps no source text; 180 days.
+- Minutes: the profile's `studio_minutes` in any 30 days (`config.studio_minutes_per_month`: Bronze 10,
+  Silver 20, Relay 45; trial, none and grants 0; the admin's "Tariffs" edits it). A tap reserves the
+  length in the transaction that checks what is left (`db/studio.start`: two taps reserve once, one
+  podcast at a time per chat); done is charged what it lasts, never more than reserved; a failure
+  nothing. The plan's AI budget (`quota.budget`) stops it too; its cost goes to the usage ledger (kind
+  `studio`, in the AI spend: the script as billed, the voices at `config.studio_tts_usd_minute`), and the
+  worst month on "Economics" counts every minute. Plans' descriptions name the minutes.
+- The worker (`app/jobs/studio_watcher.py`, jobs role, a thread of its own: the summaries' queue never
+  waits behind it): the script (`script.py`, the summary model or the paid one, "A:/B:" lines, the text is
+  data, the summaries' language setting), the voices a part at a time (`tts.py`: a dialogue per request,
+  a turn at a time where the model refuses one; WAV from Gemini, MP3 from others, one MP3 by ffmpeg
+  through DiskBudget), the audio replying to the text, the card edited as it goes. Two attempts, then
+  "could not, no minutes charged".
+- Kept: the text a day from when it was sent, for the card's buttons (at once dropped when cancelled; a
+  chat keeps 5 drafts), the title and link or file name a week after the row ended. Amplitude gets
+  `studio_card {kind, words, allowed}`, `studio_requested {kind, output, minutes, allowed, cached}`, `studio_ready {kind, minutes, seconds, words,
+  parts, model}`, `studio_failed {kind, error}`: never the text, the title or the link.
+Locks: `python db/test_studio.py`, `python app/service/studio/test_source.py`,
+`python app/service/studio/test_github.py`, `python app/service/studio/test_studio_pipeline.py` (CD gates; the MP3 part needs ffmpeg, the card part
+the bot's requirements), `python tools/botsim/test_studio.py` (bot requirements and ffmpeg).

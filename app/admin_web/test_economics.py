@@ -116,11 +116,15 @@ def _ai_plans(path, now):
     hours = config.ai_summary_hours_per_month[3]
     month_of_questions = config.ai_questions_per_month[3] * 0.001
     paid_hours = config.ai_paid_transcribe_hours_per_month[3]
+    studio = config.studio_minutes_per_month[3] * config.studio_tts_usd_minute
     _assert_close(relay['price_usd'], 5.0, "the plan's price")
-    _assert_close(relay['worst_whisper_usd'], min(hours * (0.015 + 0.003) + month_of_questions, relay['cap_usd']),
-                  'worst month: every hour new audio, a summary per hour, every question of the 30 days')
+    _assert_eq(relay['studio_minutes'], config.studio_minutes_per_month[3], "the plan's minutes of podcasts made")
+    _assert_close(relay['worst_whisper_usd'], min(hours * (0.015 + 0.003) + month_of_questions + studio,
+                                                  relay['cap_usd']),
+                  'worst month: every hour new audio, a summary per hour, every question of the 30 days, '
+                  'every minute of podcasts made')
     _assert_close(relay['worst_paid_usd'], min(paid_hours * 0.10 + (hours - paid_hours) * 0.015 + hours * 0.003
-                                               + month_of_questions, relay['cap_usd']),
+                                               + month_of_questions + studio, relay['cap_usd']),
                   'the paid model for its hours, Whisper for the rest, never above the budget')
     _assert_close(relay['cap_usd'], 5.0 * config.ai_budget_share, "the budget: a share of the plan's price")
     _assert_eq(all(p['cap_usd'] <= p['net_usd'] for p in report['plans'] if p['cap_usd'] is not None), True,
