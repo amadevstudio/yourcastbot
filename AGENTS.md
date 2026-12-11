@@ -1082,7 +1082,10 @@ Lock: `python app/admin_web/test_product.py` (CD gate).
 
 `/start` is a new message (`resending` for a command): a newcomer's welcome
 plan, sent just before it, used to be edited into the screen and never read.
-It shows the podcasts with the most listeners (subscriptions with new episodes
+The first screen introduces subscriptions, AI summaries and Studio in three
+paragraphs. Skip opens the menu. Next (`wNext`) edits the intro into the
+existing podcast picker without creating any subscriptions. The picker shows
+the podcasts with the most listeners (subscriptions with new episodes
 on, the chat's own left out so a tick never moves the list; in Apple's catalog,
 an episode in the last 60 days, 3+ listeners) among users of the user's language
 (then worldwide) as checkboxes, not the "Top" screen's average rating, which put

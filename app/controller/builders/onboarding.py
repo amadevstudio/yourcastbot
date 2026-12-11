@@ -125,6 +125,17 @@ def picked(top_list, mask) -> list[dict]:
     return [row for index, row in enumerate(top_list) if int(mask) >> index & 1]
 
 
+def intro_message(language_code) -> list[MessageStructuresInterface]:
+    return [{
+        'type': 'text',
+        'text': get_message('welcomeIntro', language_code),
+        'reply_markup': [[
+            {'text': get_message('welcomeSkipIntro', language_code), 'callback_data': {'tp': 'menu'}},
+            {'text': get_message('welcomeNext', language_code), 'callback_data': {'tp': 'wNext'}},
+        ]],
+    }]
+
+
 def welcome_message(language_code, top_list, ticked=(), mark=0, note=None) -> list[MessageStructuresInterface]:
     """The screen: a button per podcast (ticked: subscribed), "Done", search and skip.
     `note` (plain text already escaped) goes under the hint: what a tap could not do."""
@@ -144,12 +155,7 @@ def welcome_message(language_code, top_list, ticked=(), mark=0, note=None) -> li
         }])
     rows.append([{'text': get_message('goToSearch', language_code), 'callback_data': {'tp': 'search'}}])
     rows.append([{'text': get_message('skipWelcome', language_code), 'callback_data': {'tp': 'menu'}}])
-    text = get_message('welcome', language_code)
-    from app.service.ai import summary
-    if summary.enabled():
-        text += '\n\n' + get_message('voiceWelcome', language_code)
-    if top_list:
-        text += '\n' + get_message('welcomePickHint', language_code)
+    text = get_message('welcomePickHint' if top_list else 'welcomePickSearch', language_code)
     if note:
         text += '\n\n' + note
     return [{'type': 'text', 'text': text, 'reply_markup': rows}]
