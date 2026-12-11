@@ -128,8 +128,9 @@ jobs:
           python3 app/i18n/test_translations_complete.py
       - name: Studio pipeline and Telegram flows
         run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends ffmpeg
           python3 -m pip install -r requirements.txt -r tools/botsim/requirements.txt
-          ffmpeg -version
           python3 app/service/studio/test_studio_pipeline.py
           python3 tools/botsim/test_studio.py
 
