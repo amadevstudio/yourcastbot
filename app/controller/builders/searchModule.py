@@ -93,8 +93,9 @@ def open_link(data: ControllerParams, text) -> bool:
         # no podcast there: a page to make a podcast of (app/service/studio), else the page as before
         if page.pop(NOT_A_FEED, False):
             from app.service.studio import screens as studio_screens
-            if studio_screens.open_page(data, text):
-                if storage.get_user_curr_state(data['chat_id']) == 'addBRss':
+            opened = studio_screens.open_page(data, text)
+            if opened is not None:
+                if opened and storage.get_user_curr_state(data['chat_id']) == 'addBRss':
                     storage.del_user_curr_state(data['chat_id'])
                 return True
     else:
