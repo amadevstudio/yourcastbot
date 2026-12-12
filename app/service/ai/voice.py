@@ -176,19 +176,17 @@ def refresh(ref, chat_id, lang, gap=0.0):
         batches.set_message(ref, sent[0]['id'])
 
 
-def help_screen(chat_id, lang):
+def help_screen(lang):
+    """The menu's voice page: how it works and Back. The summaries' language is in /settings, AI."""
     from app.i18n.messages import get_message as tr
-    choice = 'summaryLanguageMine' if preference(chat_id) == 'mine' else 'voiceLanguageOriginal'
-    language_button = button('voiceLanguage', lang, ':helpLang')
-    language_button['text'] += ' · ' + tr(choice, lang)
-    return {'type': 'text', 'text': tr('voiceHelp', lang), 'reply_markup': [[language_button], [button('voiceBack', lang, ':menu')]]}
+    return {'type': 'text', 'text': tr('voiceHelp', lang), 'reply_markup': [[button('voiceBack', lang, ':menu')]]}
 
 
 def help_message(data):
     from app.service import analytics_events
     from lib.telegram.general.message_master import message_editor, outer_sender
     from lib.tools.logger import logger
-    chat, screen = data['chat_id'], help_screen(data['chat_id'], data['language_code'])
+    chat, screen = data['chat_id'], help_screen(data['language_code'])
     try:
         # the menu's button: the help replaces the menu, as every button of the help screen edits
         message_editor(chat, screen, data['message'].message_id)
@@ -198,21 +196,17 @@ def help_message(data):
     analytics_events.track(chat, 'voice_help')
 
 
-def language_screen(chat_id, lang, ref='', from_help=False):
+def language_screen(chat_id, lang, ref):
+    """The card's language choice, until the first summary (then /settings, AI); Back to the card."""
     from app.i18n.messages import get_message as tr
-    current = preference(chat_id)
+    current = preference(chat_id) or 'original'
     rows = []
     for choice, key in (('original', 'voiceLanguageOriginal'), ('mine', 'summaryLanguageMine')):
-        item = button(key, lang, ref + (':helpLang:' if from_help else ':lang:') + choice)
-        if (current or 'original') == choice:
+        item = button(key, lang, ref + ':lang:' + choice)
+        if current == choice:
             item['text'] = '✅ ' + item['text']
         rows.append([item])
-    if from_help:
-        rows.append([button('voiceBack', lang, ':help')])
-    elif ref:
-        rows.append([button('voiceBack', lang, ref + ':show')])
-    else:
-        rows.append([{'text': tr('voiceBack', lang), 'callback_data': {'tp': 'setts'}}])
+    rows.append([button('voiceBack', lang, ref + ':show')])
     return {'type': 'text', 'text': tr('voiceLanguageHelp', lang), 'reply_markup': rows}
 
 
@@ -260,21 +254,19 @@ def callback(data):
         storage.add_user_state(chat, 'menu')
         message_editor(chat, construct_menu_message(lang, chat)[0], data['message'].message_id)
         return
-    if action == 'help':
+    if action in ('help', 'helpLang'):  # helpLang: the help's language button before it moved to /settings
         if ref:
             batches.set_message(ref, None)
-        message_editor(chat, help_screen(chat, lang), data['message'].message_id)
+        message_editor(chat, help_screen(lang), data['message'].message_id)
         return
-    if action in ('lang', 'helpLang'):
+    if action == 'lang' and not ref:  # the voice line of /settings before the AI page
+        from app.controller.builders.settingsModule import construct_ai_message
+        message_editor(chat, construct_ai_message(lang, chat)[0], data['message'].message_id)
+        return
+    if action == 'lang':
         if len(parts) == 3 and parts[2] in ('original', 'mine'):
-            from config import db_path
-            from db.sqliteAdapter import SQLighter
-            db = SQLighter(db_path)
-            try:
-                db.set_user_flag(chat, LANGUAGE_FLAG, parts[2])
-            finally:
-                db.close()
-        message_editor(chat, language_screen(chat, lang, ref, from_help=action == 'helpLang'), data['message'].message_id)
+            _remember_language(chat, parts[2])
+        message_editor(chat, language_screen(chat, lang, ref), data['message'].message_id)
         return
     if not ref:
         return

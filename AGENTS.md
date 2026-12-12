@@ -84,9 +84,13 @@ emoji). The description used to be cut to ~1000. Now (`app/service/record/text_f
   channels; "Show notes" under it as under brief (2026-11-01: the owner's call).
 - Channels and chats with `description_mode` none are not users here: no
   format lookup, the caption as before. `/settings` is a list of sections (Episode text;
-  Reminders, without a plan only), each a page of its own (`settsText`,
-  `settsRem`) and each button names what is set; the episode text page has
-  five buttons (one per format, brief first, the current marked). The note after the first
+  AI, while AI is on; Reminders, without a plan only), each a page of its own (`settsText`,
+  `settsSum`, `settsRem`) and each button names what is set (AI aside: it holds several); the episode
+  text page has five buttons (one per format, brief first, the current marked). Every AI choice is on
+  the AI page and nowhere else in /settings or the menu (the owner's call, 2026-12-12: the voice
+  language was in the menu's voice page and in /settings at once): the summaries' language of episodes,
+  of voice messages and of links and files (a line each, "kind · value", a tap switches it: `aiLang`,
+  `k`), summaries of new episodes, better models. Every page is the screen edited, never a new message. The note after the first
   rich message has its own action (`episodeFormatHint`) because it also closes
   the note. Lock: `python app/controller/builders/test_settings_screens.py`.
 - A rich message that fails for a reason of its own (not a blocked user, not
@@ -1396,7 +1400,7 @@ into broken English, and a Persian show's feed says "en" (2026-11-02).
   The buttons come from one place (`Sender.episode_buttons`) for the Bot
   API and for the agent's uploads over 50 MB alike.
 - The summary is in the episode's language unless the user picked their
-  Telegram language (/settings, AI summaries; `users.flags`
+  Telegram language (/settings, AI; `users.flags`
   `summary_language`); that language is the cache key with the episode.
   Notices go in the user's interface language (`users.lang`).
 - A summary is made once per episode and language (the Telegram client's
@@ -1520,7 +1524,7 @@ into broken English, and a Persian show's feed says "en" (2026-11-02).
   the limit or without a plan; `question_answered {scope: show}`.
   Lock: `python app/service/ai/test_show_ask.py` (CD gate),
   `python tools/botsim/test_botsim.py`.
-- Summaries of new episodes (opt-in, /settings AI summaries, `users.flags`
+- Summaries of new episodes (opt-in, /settings, AI, `users.flags`
   `auto_summary`, action `sumAuto`; turning it on without a plan says
   they come with one; `app/service/ai/auto.py`): after the
   circle delivers an episode (`Sender._queue_auto_summaries`, circle only,
@@ -1549,7 +1553,7 @@ into broken English, and a Persian show's feed says "en" (2026-11-02).
   English with loops; Grok missed an opening greeting once and sometimes
   counts more speakers than there are. A chat gets them when it
   paid (`tariff_rows.paid_for_days`), has a plan running and the flag is on
-  (a payment's effect, above); /settings (AI summaries) shows such a chat a
+  (a payment's effect, above); /settings (AI) shows such a chat a
   switch and what they do not change, nobody else sees it. A plan that ends
   keeps the flag. With speakers (`transcript.from_audio(speakers_model=)`):
   pieces cut at each 45-minute mark (Grok took ~20 s for one, the provider
@@ -1658,7 +1662,8 @@ recording that cannot be had or is over the limit fails its run, is not charged,
 that never comes is given up after an hour. The card shows the stage ("Downloading n of m", then "n of m
 done"; edits of one card are throttled). Bot downloads; jobs uses `transcript.from_file`, never the bot's
 Telethon session. The voice summary language is its own setting (`voice_summary_language`): the card asks it until
-the first summary is started (then it is stored, and only /settings has it); the model is told to answer in the
+the first summary is started (then it is stored, and only /settings, AI, has it; the menu's voice page
+says so and has Back only); the model is told to answer in the
 speaker's language (the English system prompt made Russian recordings come back in English). One recording has
 nothing to group: its Summary / Text button starts it at once, no each/together step. Existing
 manual-before-automatic FIFO, leases and retries remain.
@@ -1703,18 +1708,19 @@ its two voices. Check the provider first on the server: `python -m app.service.s
   it is built, where to start; never code read aloud). Private, missing, rate limited: unreachable.
 - The card (`screens.card`, buttons `{"tp": "st"}`, outside the route map, state independent, the chat
   checked on every tap): the title, where it is from, its length, then Summary and Full text, the podcast's
-  lengths that fit the minutes left. The short and detailed versions use one minute per 350 and
-  175 estimated source words respectively, rounded up and capped at 8 and 15 minutes. A
-  duplicate length appears once. Old cards keep working at the displayed duration. Language and
-  Cancel stay on the card. "Full text": the text as read, a .txt file, for anyone (it costs nothing). "Summary"
+  lengths that fit the minutes left (`screens.lengths`: a short and a detailed one, a minute per 350 and
+  per 175 words, characters / 8 for scripts without spaces, rounded up, at most
+  `config.studio_length_caps` 8 and 15; the same length once), Cancel. "Full text": the text as read, a .txt file, for anyone (it costs nothing). "Summary"
   (`brief.py`, one model call in the incoming worker, a status line edited into it): a chat with AI (a
   trial too), one of its questions of the day and of the 30 days (usage kind `ask`, ref `studio:<ref>`;
   at the limit `studioSummaryLimit`), no AI: the plans' invoices. No plan paid for (none, a trial, a
   grant) or too few minutes: one Podcast button that says why in a message of its own (the plans' invoices;
-  the Stars page and change-plan; the top plan: when the minutes come back). The first Studio summary
-  or a new podcast duration asks for the source language or the Telegram language, saves it in
-  `users.flags.studio_language`, then starts the requested action. The same choice is available
-  from Settings and from the card.
+  the Stars page and change-plan; the top plan: when the minutes come back). The language
+  (`users.flags` `studio_language`, its own as voice messages' is): until it is chosen the card says it
+  (the source's) and has a Language button, which turns the card into the choice and back; the first
+  summary or podcast given keeps the source's, then it is on the AI page of /settings only. Every
+  screen of the card is the card edited; a message of its own is a result (the summary, the file, the
+  audio) or an offer with invoices.
 - Cache by the text's SHA-256 (`db/studio.py` `studio_cache`, `text_hash`; asked for 2026-12-09, keyed by
   content rather than a file id or a link and its ETag: the same file forwarded or uploaded anew hits, a
   page whose text changed misses, a page whose HTML changed but not its text hits): a summary per language,
@@ -1731,13 +1737,14 @@ its two voices. Check the provider first on the server: `python -m app.service.s
   worst month on "Economics" counts every minute. Plans' descriptions name the minutes.
 - The worker (`app/jobs/studio_watcher.py`, jobs role, a thread of its own: the summaries' queue never
   waits behind it): the script (`script.py`, the summary model or the paid one, "A:/B:" lines, the text is
-  data, the Studio language setting), the voices a part at a time (`tts.py`: a dialogue per request,
+  data, the language of links and files), the voices a part at a time (`tts.py`: a dialogue per request,
   a turn at a time where the model refuses one; WAV from Gemini, MP3 from others, one MP3 by ffmpeg
-  through DiskBudget). The tap reserves the job, sends a separate status message and releases it
-  to the worker. If the tap process disappears before doing so, the worker can claim it after a
-  minute and create a status message. The worker edits the status by its own Telegram id, sends the
-  audio replying to the source, and leaves the card available for another request. Two attempts, then
-  "could not, no minutes charged".
+  through DiskBudget). A length tapped is a row of its own, pending at once, a copy of the card's that
+  carries the card (`card_message`, its buttons the row's ref): the worker edits the card as it goes
+  (queued, writing, recording part n of m, Summary and Full text kept), sends the audio replying to
+  the source, and puts the card back with "ready" over it, so another length can be made. Two
+  attempts, then the card again with "could not, no minutes charged". Cancel drops the text of every
+  row of the chat that holds it, not of one on its way.
 - Kept: the text a day from when it was sent, for the card's buttons (at once dropped when cancelled; a
   chat keeps 5 drafts), the title and link or file name a week after the row ended. Amplitude gets
   `studio_card {kind, words, allowed}`, `studio_requested {kind, output, minutes, allowed, cached}`, `studio_ready {kind, minutes, seconds, words,

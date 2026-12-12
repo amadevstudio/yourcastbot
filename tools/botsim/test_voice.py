@@ -64,19 +64,11 @@ def main():
     ok(menu_user.send('/start'))
     own_show(8105)
     ok(menu_user.send('/menu'))
-    ok(menu_user.tap('🎙 Voice messages'))
-    ok(menu_user.tap('Voice summary language'))
-    ok(menu_user.tap('In my Telegram language'))
-    assert voice.preference(8105) == 'mine'
-    ok(menu_user.tap('Back'))
-    assert '24 hours' in menu_user.last().text
-    assert any('In my Telegram language' in text for text in menu_user.last().button_texts())
-    # The menu entry remains available after the first choice; settings use the same flag.
-    ok(menu_user.tap('Voice summary language'))
-    ok(menu_user.tap('In the recording’s language'))
-    assert voice.preference(8105) == 'original'
-    ok(menu_user.tap('Back'))
-    ok(user.send('/settings'))
+    help_page = ok(menu_user.tap('🎙 Voice messages'))
+    # the language is in /settings, AI, and nowhere else: the help says where, its only button is Back
+    assert help_page.edited[-1].button_texts() == ['⬅️ Back'] and '/settings' in help_page.edited[-1].text
+    old = ok(menu_user.tap_data(json.dumps({'tp': 'v', 'p': ':helpLang'}), message=help_page.edited[-1]))
+    assert not old.new and '24 hours' in menu_user.last().text, "an old help's language button: the help, no message"
 
     events = []
     for index in range(12):
@@ -198,8 +190,12 @@ def main():
     db.set_user_flag(8101, 'summary_language', 'original')
     db.close()
     ok(user.send('/settings'))
-    ok(user.tap('Voice summary language'))
-    ok(user.tap('In my Telegram language'))
+    ai_page = ok(user.tap('🤖 AI'))
+    assert not ai_page.new, 'the AI page is the settings screen edited'
+    switched = ok(user.tap('🎙 Voice messages · original language'))
+    assert not switched.new and '🎙 Voice messages · Telegram language' in switched.edited[-1].button_texts()
+    old = ok(user.tap_data(json.dumps({'tp': 'v', 'p': ':lang'}), message=switched.edited[-1]))
+    assert not old.new and '🤖' in user.last().text, "an old settings line: the AI page, drawn in place"
     assert voice.language(8101, 'ru') == 'ru'
     db = SQLighter(config.db_path)
     assert db.get_user_flag(8101, 'summary_language') == 'original'

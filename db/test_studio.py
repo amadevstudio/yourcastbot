@@ -1,14 +1,14 @@
 # -*- coding: utf-8 -*-
 """Podcasts made from a link or a file (db/studio.py): a start reserves the minutes once, within the
-30 days' quota, one podcast at a time per chat; another chat's or a forged ref starts nothing; done is
-charged what was made, never more than reserved; failed is charged nothing; the text goes when a row
-ends; drafts expire.
+30 days' quota, one podcast at a time per chat, as a row of its own that carries the card; another
+chat's or a forged ref starts nothing; done is charged what was made, never more than reserved; failed
+is charged nothing; the card makes another length after the first; Cancel drops the text of every row
+that holds it; the text goes a day after it was sent; drafts expire.
 
 Run from the repo root: python db/test_studio.py
 """
 import concurrent.futures
 import os
-import sqlite3
 import sys
 import tempfile
 
@@ -34,19 +34,13 @@ def _draft(db, chat=CHAT, at=NOW):
 
 
 def _start(ref, chat, minutes, limit, **kwargs):
-    result, job_id = studio.start(ref, chat, minutes, limit, **kwargs)
-    if job_id is not None:
-        studio.set_status_message(job_id, 77, kwargs['database'])
-    return result
+    return studio.start(ref, chat, minutes, limit, message_id=77, **kwargs)[0]
 
 
 def main():
     with tempfile.TemporaryDirectory() as tmp:
         db = os.path.join(tmp, 'studio.sqlite')
-        with sqlite3.connect(db) as old:
-            old.executescript(studio.SCHEMA.replace(', status_message INTEGER', ''))
         ref = _draft(db)
-        _assert('status_message' in studio.job(ref, database=db), "existing databases gain the separate status field")
         _assert(studio.job(ref, OTHER, database=db) is None, "another chat does not see the draft")
         _assert(_start(ref, OTHER, 5, LIMIT, database=db, now=NOW) == studio.GONE,
                 "another chat's tap starts nothing")
@@ -63,10 +57,11 @@ def main():
         second = _draft(db)
         _assert(_start(second, CHAT, 5, LIMIT, database=db, now=NOW) == studio.BUSY,
                 "one podcast at a time per chat")
-        _assert(studio.job(ref, database=db)['status'] == studio.DRAFT, "the source card stays open while a separate job runs")
+        _assert(studio.job(ref, database=db)['status'] == studio.DRAFT, "the card's draft stays a draft: its podcast is a row of its own")
 
         claimed = studio.claim(database=db, now=NOW)
-        _assert(claimed is not None and claimed['ref'] != ref and claimed['text'] and claimed['status_message'] == 77, "the worker claims it with its text")
+        _assert(claimed is not None and claimed['ref'] != ref and claimed['text'] and claimed['card_message'] == 77,
+                "the worker claims it with its text and the card to edit")
         _assert(studio.claim(database=db, now=NOW + 60) is None, "a leased row is not claimed twice")
         _assert(studio.claim(database=db, now=NOW + studio.LEASE_SECONDS + 1)['attempts'] == 2,
                 "a lease that ran out is claimed again")
@@ -134,16 +129,23 @@ def main():
         _assert(abs(studio.job(attempt['ref'], database=db)['cost_usd'] - 0.03) < 1e-9,
                 "a successful retry keeps the total cost of both attempts")
         card = _draft(db, chat=OTHER)
-        result, preparing = studio.start(card, OTHER, 3, LIMIT, database=db, now=NOW)
-        _assert(result == studio.STARTED and studio.claim(database=db, now=NOW) is None,
-                "the worker waits for the separate status message")
-        _assert(studio.used_seconds(OTHER, NOW, db) == 180, "a preparing job reserves minutes")
-        recovered = studio.claim(database=db, now=NOW + studio.PREPARE_SECONDS)
-        _assert(recovered['id'] == preparing and recovered['status_message'] is None,
-                "a restart before the status was stored still leaves a runnable job")
-        studio.finish(preparing, 170, 0, db, now=NOW + studio.PREPARE_SECONDS)
-        _assert(_start(card, OTHER, 6, LIMIT, database=db, now=NOW + 70) == studio.STARTED,
-                "the same source card can launch another duration after the first")
+        result, made = studio.start(card, OTHER, 3, LIMIT, message_id=88, database=db, now=NOW)
+        _assert(result == studio.STARTED and studio.claim(database=db, now=NOW)['ref'] == made,
+                "a started podcast is the worker's at once")
+        studio.finish(studio.job(made, database=db)['id'], 170, 0, db, now=NOW)
+        _assert(_start(made, OTHER, 6, LIMIT, database=db, now=NOW + 70) == studio.STARTED,
+                "the card, carried by the podcast's row now, makes another length after the first")
+        studio.finish(studio.claim(database=db, now=NOW + 70)['id'], 300, 0, db, now=NOW + 80)
+        _assert(studio.cancel(made, OTHER, database=db) is True, "Cancel on the card")
+        _assert(all(studio.job(r, database=db)['text'] is None for r in (card, made))
+                and studio.job(card, database=db)['status'] == studio.CANCELLED
+                and studio.job(made, database=db)['status'] == studio.DONE,
+                "drops the text of every row that holds it; a podcast made stays done (its minutes count)")
+        _assert(studio.cancel(made, OTHER, database=db) is False, "a second Cancel finds nothing")
+        busy = _draft(db, chat=OTHER, at=NOW + 90)
+        _, running = studio.start(busy, OTHER, 1, LIMIT * 10, message_id=89, database=db, now=NOW + 90)
+        _assert(studio.cancel(running, OTHER, database=db) is False and studio.job(running, database=db)['text'],
+                "the text of a podcast on its way is not dropped: the worker reads it")
     print("all studio tests passed")
 
 

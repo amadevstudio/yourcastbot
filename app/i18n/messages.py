@@ -4962,6 +4962,9 @@ messages.update(_PLAN_GRANTS_TRANSLATIONS)
 from app.i18n.studio import TRANSLATIONS as _STUDIO_TRANSLATIONS
 messages.update(_STUDIO_TRANSLATIONS)
 
+from app.i18n.ai_settings import TRANSLATIONS as _AI_SETTINGS_TRANSLATIONS
+messages.update(_AI_SETTINGS_TRANSLATIONS)
+
 # Persian last: every text of every table above (app/i18n/fa.py)
 from app.i18n.fa import FA_MESSAGES as _FA_MESSAGES, FA_ROUTED as _FA_ROUTED
 for _key, _text in _FA_MESSAGES.items():
