@@ -89,15 +89,21 @@ def open_link(data: ControllerParams, text) -> bool:
     elif ivoox_link is not None:  # an iVoox episode whose page did not say its show
         return False
     elif FEED_LINK.fullmatch(text):
+        from app.service.studio import screens as studio_screens
+        # while Studio is on, a line at once: finding the feed and reading the page take seconds
+        status = None
+        if studio_screens.enabled():
+            status = studio_screens.reading_status(data['chat_id'], data['language_code'], text,
+                                                   getattr(data['message'], 'message_id', None))
         page = feed_page(text)
         # no podcast there: a page to make a podcast of (app/service/studio), else the page as before
         if page.pop(NOT_A_FEED, False):
-            from app.service.studio import screens as studio_screens
-            opened = studio_screens.open_page(data, text)
+            opened = studio_screens.open_page(data, text, status)
             if opened is not None:
                 if opened and storage.get_user_curr_state(data['chat_id']) == 'addBRss':
                     storage.del_user_curr_state(data['chat_id'])
                 return True
+        studio_screens.drop_status(data['chat_id'], status)
     else:
         return False
 

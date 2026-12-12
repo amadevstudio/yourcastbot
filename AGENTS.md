@@ -1735,7 +1735,14 @@ its two voices. Check the provider first on the server: `python -m app.service.s
   (the source's) and has a Language button, which turns the card into the choice and back; the first
   summary or podcast given keeps the source's, then it is on the AI page of /settings only. Every
   screen of the card is the card edited; a message of its own is a result (the summary, the file, the
-  audio) or an offer with invoices.
+  audio) or an offer with invoices. A file or a link is answered at once (the owner's call, 2026-12-12:
+  a PDF or a repository took seconds with nothing on screen): "Reading the file…" from the bot role
+  before the download, "Opening the link…" / "Reading the repository…" before the feed lookup
+  (`screens.reading_status`); the card, or why it cannot be read, is that line edited; a link that is a
+  feed deletes it. A card that leads nowhere (cancelled, unreadable, its text gone; another chat's ref
+  stays a toast) has "Studio" and the menu (`nav_rows`, `p` `:studio` / `:menu`), drawn on it, and that
+  message becomes the chat's screen (`studioModule.show_in_place`: the stack and the message route taps
+  edit), as a voice card's Back does.
 - Cache by the text's SHA-256 (`db/studio.py` `studio_cache`, `text_hash`; asked for 2026-12-09, keyed by
   content rather than a file id or a link and its ETag: the same file forwarded or uploaded anew hits, a
   page whose text changed misses, a page whose HTML changed but not its text hits): a summary per language,

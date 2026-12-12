@@ -23,6 +23,10 @@ the source's or the Telegram client's). Until it is chosen the card says which a
 /settings, AI. Every screen of the card is the card edited, never a message of its own; what comes as a
 message is a result (a summary, a file, the audio) or an offer with invoices.
 
+A link or a file is answered at once with a status line ("Reading the file…", `reading_status`), sent
+before the download or the fetch; the card, or why it cannot be read, is that line edited. A card that
+leads nowhere (cancelled, unreadable, its text gone) has Studio and the menu under it, drawn on it.
+
 The text is kept a day for the card's buttons. Buttons carry {"tp": "st", "p": "<ref>:<action>"}: state
 independent, checked against the chat on every tap (another chat's or a forged ref does nothing). Outside
 the route map, so it tells Amplitude itself: `studio_card {kind, words, allowed}`, `studio_requested {kind,
@@ -40,6 +44,8 @@ from lib.tools.logger import logger
 
 ACTION = 'st'
 CANCEL, SUMMARY, TEXT, PODCAST, SHOW, LANGUAGE = 'x', 's', 't', 'p', 'show', 'lang'
+# a card that leads nowhere has these, with no ref: the menu's Studio page and the menu, drawn on it
+TO_STUDIO, TO_MENU = 'studio', 'menu'
 LANGUAGE_FLAG = 'studio_language'
 # the podcast's lengths: one minute per so many words of the text, at most so many minutes
 LENGTH_WORDS = (350, 175)
@@ -279,25 +285,65 @@ def unreadable_text(reason, lang, *, link=False) -> str:
     return tr('studioUnreadable_' + reason, lang).format(mb=source.MAX_FILE_BYTES // (1024 * 1024))
 
 
-def _send_read_error(chat, lang, reason, reply_to, *, link=False):
-    from lib.telegram.general.message_master import outer_sender
-    outer_sender(chat, [{'type': 'text', 'text': unreadable_text(reason, lang, link=link), 'reply_to': reply_to}])
+def nav_rows(lang) -> list:
+    """Under a card that leads nowhere: the menu's Studio page and the menu."""
+    from app.i18n.messages import get_message as tr
+    return [[button(tr('studioPageButton', lang), '', TO_STUDIO), button(tr('goBackMenu', lang), '', TO_MENU)]]
 
 
-def _send_card(chat_id, lang, found: source.Source, reply_to=None) -> bool:
+def reading_status(chat_id, lang, url=None, reply_to=None) -> int | None:
+    """The line sent at once for a file (`url` None) or a link while it is read; its message id."""
+    from app.i18n.messages import get_message as tr
+    from app.service.studio import github
     from lib.telegram.general.message_master import outer_sender
+    key = ('studioReadingFile' if url is None
+           else 'studioReadingRepo' if github.parse(url) is not None else 'studioOpeningLink')
+    message = {'type': 'text', 'text': tr(key, lang)}
+    if reply_to:
+        message['reply_to'] = reply_to
+    sent = outer_sender(chat_id, [message])
+    return sent[0].get('id') if sent else None
+
+
+def drop_status(chat_id, status):
+    """The status line of a link that turned out to be a podcast's feed: its page comes instead."""
+    from lib.telegram.general.message_master import message_deleter
+    if status:
+        try:
+            message_deleter(chat_id, status)
+        except Exception as e:
+            logger.warn('studio/status delete:', type(e).__name__, e)
+
+
+def _show(chat_id, message, status, reply_to) -> bool:
+    """The status line edited into `message`, else (no line, or it is gone) a message replying to the source."""
+    from lib.telegram.general.message_master import message_editor, outer_sender
+    if status:
+        try:
+            message_editor(chat_id, message, status)
+            return True
+        except Exception as e:
+            logger.warn('studio/status edit:', type(e).__name__, e)
+    if reply_to:
+        message = dict(message, reply_to=reply_to)
+    return bool(outer_sender(chat_id, [message]))
+
+
+def _send_read_error(chat, lang, reason, reply_to, *, link=False, status=None):
+    _show(chat, {'type': 'text', 'text': unreadable_text(reason, lang, link=link), 'reply_markup': nav_rows(lang)},
+          status, reply_to)
+
+
+def _send_card(chat_id, lang, found: source.Source, reply_to=None, status=None) -> bool:
     from app.service import analytics_events
     from app.service.plan import entitlements
     ref = studio.create_draft(chat_id, found.kind, found.origin, found.title, found.text, found.truncated,
                               reply_to, lang)
-    message = card(studio.job(ref), chat_id, lang)
-    if reply_to:
-        message['reply_to'] = reply_to
-    sent = outer_sender(chat_id, [message])
+    sent = _show(chat_id, card(studio.job(ref), chat_id, lang), status, reply_to)
     analytics_events.track(chat_id, 'studio_card', {
         'kind': found.kind, 'words': found.words,
         'allowed': bool(entitlements.of(chat_id).get('studio_minutes'))})
-    return bool(sent)
+    return sent
 
 
 def receive_file(data):
@@ -306,31 +352,37 @@ def receive_file(data):
     chat, lang = data['chat_id'], data['language_code']
     message = data['message']
     reply_to = getattr(message, 'message_id', None) or getattr(message, 'id', None)
+    status = data.get('studio_status')  # sent by the bot role before the download
     try:
+        if data.get('studio_broken'):
+            raise source.Unreadable(source.BROKEN)
         if data.get('studio_file') is None:
             raise source.Unreadable(source.TOO_BIG)
         found = source.from_file(data['studio_file'], data.get('studio_name') or 'file', data.get('studio_mime'))
     except source.Unreadable as e:
         logger.warn('studio file:', chat, e)
-        _send_read_error(chat, lang, e.reason, reply_to)
+        _send_read_error(chat, lang, e.reason, reply_to, status=status)
         return
-    _send_card(chat, lang, found, reply_to)
+    _send_card(chat, lang, found, reply_to, status)
 
 
-def open_page(data, url) -> bool | None:
-    """True for a card, False for a read error shown to the user, None when Studio is off."""
+def open_page(data, url, status=None) -> bool | None:
+    """True for a card, False for a read error shown to the user, None when Studio is off. `status`: the
+    line sent while the link was being read (searchModule.open_link), edited into either."""
     if not enabled():
         return None
     chat, lang = data['chat_id'], data['language_code']
     message = data.get('message')
     reply_to = getattr(message, 'message_id', None) or getattr(message, 'id', None)
+    if status is None:
+        status = reading_status(chat, lang, url, reply_to)
     try:
         found = source.from_link(url)
     except source.Unreadable as e:
         logger.warn('studio link:', chat, e.reason)
-        _send_read_error(chat, lang, e.reason, reply_to, link=True)
+        _send_read_error(chat, lang, e.reason, reply_to, link=True, status=status)
         return False
-    return _send_card(chat, lang, found, reply_to)
+    return _send_card(chat, lang, found, reply_to, status)
 
 
 def language_preference(chat_id):
@@ -401,9 +453,18 @@ def callback(data):
         toast()
         draw(construct_ai_message(lang, chat)[0])
         return
+    if not ref and action in (TO_STUDIO, TO_MENU):
+        from app.controller.builders.studioModule import show_in_place
+        toast()
+        show_in_place(chat, lang, message_id, action)
+        return
     job = studio.readable(ref, chat)
     if job is None:
-        toast(tr('screenOutdated', lang))
+        if studio.job(ref, chat) is None:  # another chat's or a forged ref: nothing
+            toast(tr('screenOutdated', lang))
+            return
+        toast()  # the chat's own card, cancelled or its text gone: it says so and leads on
+        draw({'type': 'text', 'text': tr('studioExpired', lang), 'reply_markup': nav_rows(lang)})
         return
 
     def track(output, allowed=True, **extra):
@@ -434,7 +495,7 @@ def callback(data):
             toast(tr('screenOutdated', lang))
             return
         toast()
-        draw({'type': 'text', 'text': tr('studioCancelled', lang)})
+        draw({'type': 'text', 'text': tr('studioCancelled', lang), 'reply_markup': nav_rows(lang)})
         return
     if action == SUMMARY:
         toast()

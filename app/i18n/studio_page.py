@@ -1,5 +1,5 @@
-"""The menu's Studio page: voice messages, links, files and GitHub in one section, in every supported
-interface language."""
+"""The menu's Studio page (voice messages, links, files and GitHub in one section) and the studio's
+status lines and ways back, in every supported interface language."""
 LANGS = ('en', 'ru', 'pt-BR', 'es', 'de', 'he', 'fa')
 _COPY = {
 # a row of its own in the menu (full width, under 358 px: tgsim lint)
@@ -148,6 +148,24 @@ _COPY = {
 'studioPageAiSettings': ('⚙️ AI settings', '⚙️ Настройки ИИ', '⚙️ Configurações de IA', '⚙️ Ajustes de IA',
                          '⚙️ KI-Einstellungen', '⚙️ הגדרות AI', '⚙️ تنظیمات هوش مصنوعی'),
 # /help: one paragraph, while AI is on
+# a link or a file is read before its card comes: this line at once, then edited into the card
+'studioReadingFile': ('⏳ Reading the file…', '⏳ Читаю файл…', '⏳ Lendo o arquivo…', '⏳ Leyendo el archivo…',
+                      '⏳ Datei wird gelesen…', '⏳ קוראים את הקובץ…', '⏳ در حال خواندن فایل…'),
+'studioOpeningLink': ('⏳ Opening the link…', '⏳ Открываю ссылку…', '⏳ Abrindo o link…', '⏳ Abriendo el enlace…',
+                      '⏳ Link wird geöffnet…', '⏳ פותחים את הקישור…', '⏳ در حال باز کردن لینک…'),
+'studioReadingRepo': ('⏳ Reading the repository…', '⏳ Читаю репозиторий…', '⏳ Lendo o repositório…',
+                      '⏳ Leyendo el repositorio…', '⏳ Repository wird gelesen…', '⏳ קוראים את המאגר…',
+                      '⏳ در حال خواندن مخزن…'),
+# a card that leads nowhere (cancelled, unreadable, expired): the way to Studio and to the menu
+'studioPageButton': ('🪄 Studio', '🪄 Студия', '🪄 Estúdio', '🪄 Estudio', '🪄 Studio', '🪄 סטודיו', '🪄 استودیو'),
+'studioExpired': (
+    'This card is no longer active: its text is kept for a day. Send the link or the file again.',
+    'Карточка устарела: текст хранится сутки. Пришлите ссылку или файл ещё раз.',
+    'Este cartão expirou: o texto fica guardado por um dia. Envie o link ou o arquivo de novo.',
+    'Esta tarjeta caducó: el texto se guarda un día. Envía el enlace o el archivo otra vez.',
+    'Diese Karte ist abgelaufen: Der Text wird einen Tag aufbewahrt. Schick den Link oder die Datei noch einmal.',
+    'הכרטיס הזה פג: הטקסט נשמר יום אחד. שלחו את הקישור או הקובץ שוב.',
+    'این کارت منقضی شده است: متن یک روز نگه داشته می‌شود. لینک یا فایل را دوباره بفرست.'),
 'helpStudio': (
     '🪄 Studio: send a voice message, a link to an article or a GitHub repository, or a PDF, DOCX, EPUB or '
     'TXT file, and the bot offers a summary, the full text or a podcast. More in the menu, "Studio".',
