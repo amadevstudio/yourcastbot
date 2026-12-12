@@ -140,6 +140,15 @@ def search(data: ControllerParams):
         }])
         return
 
+    if catalog.search_term_too_long(search_query):
+        from app.service.studio import screens as studio_screens
+        text = get_message('searchTooLong', data['language_code'])
+        # Old search pages can still be tapped; a callback toast is limited to 200 characters.
+        if data['callback'] is None and studio_screens.enabled():
+            text += "\n\n" + get_message('studioHint', data['language_code'])
+        notify(data['callback'], data['message'], text=text, resending=True, save_state=True)
+        return False
+
     try:
         message_navigation = get_full_message_navigation(
             current_state_data['p'], search_query,
@@ -294,6 +303,9 @@ def inline_podcast_searcher(data: InlineControllerParams):
         query, record_query = query.split(splitter, 1)
 
     try:
+        if catalog.search_term_too_long(query):
+            bot.answer_inline_query(inline_query.id, [], cache_time=0, is_personal=True)
+            return
         result = catalog.search(query)
     except Exception:
         # TODO

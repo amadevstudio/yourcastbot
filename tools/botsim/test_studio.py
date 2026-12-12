@@ -159,7 +159,7 @@ def main():
     source.from_link = lambda url, session=None: source.Source(
         'link', url, 'An article about foxes', 'Foxes are clever. ' * 200)
     user.send('/menu')
-    link = ok(user.send('https://example.com/foxes'), "a link that is no feed, from the menu (search)")
+    link = ok(user.send('https://example.com/foxes?ref=' + 'a' * 300), "a long link from the menu (search)")
     assert any('Page' in m.text and 'example.com' in m.text for m in link.new), link
     user.send('/menu')
     user.tap('Apple Podcasts, RSS')

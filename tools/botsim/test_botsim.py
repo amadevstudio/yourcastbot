@@ -14,6 +14,8 @@ import json
 import os
 import sqlite3
 import sys
+from types import SimpleNamespace
+from unittest.mock import patch
 
 _ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 if _ROOT not in sys.path:
@@ -104,6 +106,29 @@ def test_text_is_a_search(user):
     user.send('/menu')
     step = user.send('Some podcast')
     _assert(step.handlers[-1] == 'processor(search)' and step.new, "on the menu too")
+    from app.controller.builders import searchModule
+    pasted = 'sample article ' * 200
+    with patch.object(searchModule.catalog.requests, 'get') as get:
+        with patch('app.service.studio.screens.enabled', return_value=True):
+            user.send('/search')
+            searchModule.storage.set_user_state_data(user.user_id, 'search', {'search': pasted})
+            step = user.tap_data(json.dumps({'tp': 'search', 'p': 2}))
+            _assert(not step.errors and not step.unanswered_tap and step.toasts
+                    and step.toasts[0].text == get_message('searchTooLong', 'en'),
+                    "a saved long search gets only the short prompt in its callback toast")
+            user.send('/menu')
+            step = user.send(pasted)
+            _assert(not step.errors and any(get_message('searchTooLong', 'en') in t
+                                            and get_message('studioHint', 'en') in t for t in step.texts),
+                    "a pasted article gets a prompt for the title and a Studio hint, not a catalog error")
+        with patch.object(searchModule.bot, 'answer_inline_query') as answer:
+            searchModule.inline_podcast_searcher({'inline': SimpleNamespace(id='42', query='🎧' * 160)})
+            answer.assert_called_once_with('42', [], cache_time=0, is_personal=True)
+        get.assert_not_called()
+        get.return_value.content = b'{"results":[]}'
+        step = user.send('Книжный клуб 🎧')
+        _assert(get.call_count == 2 and not step.errors and get_message('searchResultsNotFound', 'en') in step.texts,
+                "a shorter title can be entered immediately")
     settings = user.send('/settings')
     step = user.send('Some podcast')
     _assert('processor(search)' not in step.handlers and settings.new, "other screens keep their own input")
@@ -222,7 +247,7 @@ def test_link_page(user):
         user.tap('Apple Podcasts, RSS')
         user.send('https://podcasts.apple.com/us/podcast/a-show/id42')
         user.send('/menu')
-        user.send('https://podcasts.apple.com/gb/podcast/id43?i=9')
+        user.send('https://podcasts.apple.com/gb/podcast/id43?i=9&ref=' + 'a' * 300)
     finally:
         searchModule.send_apple_episode_later = saved
     _assert([(link.show_id, link.episode_id, chat) for link, chat in sent] == [(42, 1000000000007, USER), (43, 9, USER)],

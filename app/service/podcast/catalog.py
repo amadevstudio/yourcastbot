@@ -19,6 +19,7 @@ iTunes-listed podcasts) whichever directory answered.
 """
 import json
 import threading
+from urllib.parse import quote_plus
 
 import requests
 
@@ -35,11 +36,19 @@ INDEX = 'index'
 TIMEOUT = (5, 15)  # (connect, read)
 INDEX_GRACE_SECONDS = 2  # how long a search that has Apple's answer waits for the Index
 EPISODES_LIMIT = 200  # Apple's most
+# Bound pasted text before sharing it with either directory. Also leave room for
+# the rest of the GET URL under 2 KiB, even after percent-encoding Unicode.
+MAX_SEARCH_CHARS = 256
+MAX_ENCODED_TERM = 1800
 HEADERS = {'User-Agent': 'yourcastbot'}  # the Index refuses requests without one
 
 
 class CatalogUnavailable(Exception):
     """Neither directory answered."""
+
+
+def search_term_too_long(term: str) -> bool:
+    return len(term) > MAX_SEARCH_CHARS or len(quote_plus(term)) > MAX_ENCODED_TERM
 
 
 def _results(url, params, get=None) -> list[dict]:
@@ -55,7 +64,9 @@ def _ask(url, params, get, answer: dict, key: str):
     try:
         answer[key] = _results(url, params, get)
     except Exception as e:
-        logger.warn("catalog", key, "failed:", url, type(e).__name__, str(e)[:120])
+        # requests exceptions can contain the URL with the user's search term.
+        status = getattr(getattr(e, 'response', None), 'status_code', None)
+        logger.warn("catalog", key, "failed:", url, type(e).__name__, status)
 
 
 def _listed(item) -> bool:
@@ -66,6 +77,8 @@ def _listed(item) -> bool:
 
 def search(term, get=None, grace=INDEX_GRACE_SECONDS) -> dict:
     """{'resultCount', 'results'} in Apple's format: Apple's, then the Index's others."""
+    if search_term_too_long(term):
+        raise ValueError('Podcast search term too long')
     answer: dict = {}
     apple = threading.Thread(target=_ask, daemon=True,
                              args=(APPLE_SEARCH, {'media': 'podcast', 'term': term}, get, answer, APPLE))
@@ -76,7 +89,7 @@ def search(term, get=None, grace=INDEX_GRACE_SECONDS) -> dict:
     apple.join()
     index.join(grace if APPLE in answer else None)
     if APPLE not in answer and INDEX not in answer:
-        raise CatalogUnavailable(term)
+        raise CatalogUnavailable('Podcast search unavailable')
 
     results = list(answer.get(APPLE, []))
     seen = {item.get('collectionId') for item in results}
