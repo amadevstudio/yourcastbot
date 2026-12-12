@@ -87,6 +87,7 @@ jobs:
           python3 scripts/test_db_snapshot.py
           python3 db/test_usage.py
           python3 app/admin_web/test_economics.py
+          python3 db/test_brought_share.py
           python3 app/admin_web/test_product.py
           python3 app/jobs/test_own_show_nudge.py
           python3 app/jobs/test_why_survey.py

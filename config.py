@@ -158,6 +158,10 @@ server_usd_month = 10
 # admin economics page. Stars are sold at Telegram's withdraw rate, but the rewards come through Fragment
 # in TON: an estimate of what conversion and fees take (2-5% by unofficial accounts, no official figure)
 payout_share = {'telegramStars': 0.95, 'telegramStarsPack': 0.95}
+# Telegram's Stars affiliate program (set in the bot's profile, 2026-11-11): the affiliate's share of the
+# Stars of a chat that came by its link, for that many months; the AI budget counts what is left
+affiliate_commission = 0.3
+affiliate_months = 12
 
 # максимальное число подписок и количества в обновлении
 max_subscriptions_without_tariff = 15
