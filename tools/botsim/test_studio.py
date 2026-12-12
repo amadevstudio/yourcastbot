@@ -178,14 +178,14 @@ def main():
 
     source.from_link = unreadable
     user.send('/menu')
-    short = ok(user.send('https://example.com/short'), "a page with too little text")
-    assert len(short.new) == 1 and 'too little readable text' in short.new[0].text, short
-    assert first_text(short.new[0]) == '⏳ Opening the link…', "the link's line is edited into why not"
-    assert short.new[0].button_texts() == NAV, "an error leads on: Studio and the menu"
-    lead = ok(user.tap('🪄 Studio', short.new[0]), "Studio from the error")
+    short_page = ok(user.send('https://example.com/short'), "a page with too little text")
+    assert len(short_page.new) == 1 and 'too little readable text' in short_page.new[0].text, short_page
+    assert first_text(short_page.new[0]) == '⏳ Opening the link…', "the link's line is edited into why not"
+    assert short_page.new[0].button_texts() == NAV, "an error leads on: Studio and the menu"
+    lead = ok(user.tap('🪄 Studio', short_page.new[0]), "Studio from the error")
     assert not lead.new and user.last().button_texts() == ['⚙️ AI settings', 'Back'], "the page, in place"
     lead = ok(user.tap('⚙️ AI settings'), "AI settings from that page")
-    assert not lead.new and lead.edited[-1].message_id == short.new[0].message_id, \
+    assert not lead.new and lead.edited[-1].message_id == short_page.new[0].message_id, \
         "route taps edit the message that became the screen"
     ok(user.tap('Back'), "back to Studio")
     assert user.last().button_texts() == ['⚙️ AI settings', 'Back']
@@ -220,6 +220,26 @@ def main():
     broken = ok(user.send_file('broken.pdf', b'%PDF-1.4 garbage' * 40, 'application/pdf'), "a broken PDF")
     assert any('Could not read this file' in m.text for m in broken.new), broken
     print("ok  a photo is not taken, a broken PDF is said")
+
+    # The podcast made above is cached in the source language. Exhaust this chat's
+    # generation allowance with another completed job, without spending on a model.
+    screens.remember_language(USER, 'original')
+    limit = 45 * 60
+    remaining = limit - studio.used_seconds(USER)
+    filler = studio.create_draft(USER, 'file', 'quota.txt', 'Quota fixture', 'Already used minutes')
+    assert studio.start(filler, USER, (remaining + 59) // 60, limit + 59)[0] == studio.STARTED
+    filler_job = studio.claim()
+    assert filler_job is not None
+    studio.finish(filler_job['id'], remaining, 0)
+
+    reupload = ok(user.send_file('notes-again.pdf', pdf, 'application/pdf'), "same PDF after spending every minute")
+    reupload_card = reupload.new[-1]
+    assert 'Podcast minutes left this month: 0 of 45' in reupload_card.text, reupload_card.text
+    assert f'🎙 {short}' in reupload_card.button_texts(), reupload_card.button_texts()
+    assert f'🎙 {long}' not in reupload_card.button_texts(), reupload_card.button_texts()
+    replay = ok(user.tap(short, reupload_card), "play the cached duration with zero minutes left")
+    assert any(m.kind == 'audio' for m in replay.new), replay
+    assert studio.used_seconds(USER) == limit and studio.claim() is None, "no charge and no queued job"
     print("all studio walk checks passed")
 
 

@@ -1723,13 +1723,13 @@ its two voices. Check the provider first on the server: `python -m app.service.s
   it is built, where to start; never code read aloud). Private, missing, rate limited: unreachable.
 - The card (`screens.card`, buttons `{"tp": "st"}`, outside the route map, state independent, the chat
   checked on every tap): the title, where it is from, its length, then Summary and Full text, the podcast's
-  lengths that fit the minutes left (`screens.lengths`: a short and a detailed one, a minute per 350 and
+  lengths that are cached or fit the minutes left (`screens.lengths`: a short and a detailed one, a minute per 350 and
   per 175 words, characters / 8 for scripts without spaces, rounded up, at most
   `config.studio_length_caps` 8 and 15; the same length once), Cancel. "Full text": the text as read, a .txt file, for anyone (it costs nothing). "Summary"
   (`brief.py`, one model call in the incoming worker, a status line edited into it): a chat with AI (a
   trial too), one of its questions of the day and of the 30 days (usage kind `ask`, ref `studio:<ref>`;
   at the limit `studioSummaryLimit`), no AI: the plans' invoices. No plan paid for (none, a trial, a
-  grant) or too few minutes: one Podcast button that says why in a message of its own (the plans' invoices;
+  grant) or too few minutes with nothing cached: one Podcast button that says why (the plans' invoices;
   the Stars page and change-plan; the top plan: when the minutes come back). The language
   (`users.flags` `studio_language`, its own as voice messages' is): until it is chosen the card says it
   (the source's) and has a Language button, which turns the card into the choice and back; the first
