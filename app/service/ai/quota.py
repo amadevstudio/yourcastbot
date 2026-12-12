@@ -68,8 +68,10 @@ def budget(chat_id, now=None, database=None) -> Budget | None:
     rights = entitlements.of(chat_id, database)
     if not rights.get('ai_budget') or rights.price <= 0:
         return None
-    from db import usage
-    share = config.payout_share.get('telegramStars', 1.0) * config.ai_budget_share
+    from db import payments, usage
+    # what the price brings this chat: a discounted bundle or offer, an affiliate's commission take a share
+    share = (config.payout_share.get('telegramStars', 1.0) * config.ai_budget_share
+             * payments.brought_share(chat_id, database, now))
     since = (time.time() if now is None else now) - QUOTA_DAYS * 86400
     return Budget(rights.price / 100.0 * share, usage.ai_spent_since(chat_id, since, database))
 

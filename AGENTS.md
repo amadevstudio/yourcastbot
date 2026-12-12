@@ -1431,7 +1431,11 @@ into broken English, and a Persian show's feed says "en" (2026-11-02).
   2026-11-07: 13 questions came in October's 30 days, none past 3 a day; at it,
   `askMonthLimit`). Behind them a plan paid for has a budget
   (`quota.budget`): its AI cost in the last 30 days (usage ledger) stays under
-  `config.ai_budget_share` of what its price brings (`payout_share`); a call
+  `config.ai_budget_share` of what its price brings (`payout_share`, times `payments.brought_share`: the
+  share of the last year's plan payments that was charged, below 1 for a discounted bundle or offer, and
+  `config.affiliate_commission` off for a chat that came by a Telegram affiliate's link in its first
+  `affiliate_months`; the owner's call, 2026-12-12: a win-back month and an affiliate's commission together
+  brought less than the budget allowed; lock `python db/test_brought_share.py`); a call
   starts only if what it is reckoned to cost (`ai_transcribe_usd_hour`,
   `ai_paid_transcribe_usd_hour`, `ai_call_usd`) fits, else `aiBudgetSpent`
   (`offer.budget_message`). The paid model past its hours or the budget:

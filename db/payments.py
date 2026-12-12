@@ -57,6 +57,53 @@ def not_pack_sql(connection, alias='p') -> str:
     return " AND %s.service_type IS NOT '%s'" % (alias, PACK_SERVICE_TYPE)  # NULL-safe
 
 
+BROUGHT_DAYS = 365
+
+
+def brought_share(chat_id, database=None, now=None) -> float:
+    """What a plan's money brings this chat, per cent of its price (1.0: all of it), for the AI budget
+    (app/service/ai/quota.budget): the owner's rule is that no plan costs more in AI than it brings.
+
+    - A bundle of months or an offer credits the full price and charges less: the share of what the
+      chat's plan payments of the last year credited that was charged (a pack of episodes buys no plan).
+    - A chat that came by a Telegram affiliate's link (users.flags `source` 'affiliate') in the last
+      `config.affiliate_months`: Telegram pays the affiliate `config.affiliate_commission` of its Stars.
+    """
+    import json
+    import time
+    import config
+    if database is None:
+        database = config.db_path
+    now = time.time() if now is None else now
+    since = time.strftime('%Y-%m-%d %H:%M:%S', time.localtime(now - BROUGHT_DAYS * 86400))
+    connection = sqlite3.connect(database)
+    try:
+        user = connection.execute("SELECT id, flags, created_at FROM users WHERE telegramId = ?",
+                                  (int(chat_id),)).fetchone()
+        if user is None:
+            return 1.0
+        share = 1.0
+        row = connection.execute(
+            "SELECT SUM(%s), SUM(p.amount) FROM payment_history p WHERE p.user_id = ? AND p.status = 'paid' "
+            "AND p.amount > 0 AND p.datetime >= ?%s" % (revenue_sql(connection), not_pack_sql(connection)),
+            (user[0], since)).fetchone()
+        if row and row[1]:
+            share = min(1.0, max(0.0, (row[0] or 0) / float(row[1])))
+        try:
+            source = (json.loads(user[1] or '{}') or {}).get('source')
+        except ValueError:
+            source = None
+        affiliate_since = time.strftime('%Y-%m-%d %H:%M:%S',
+                                        time.localtime(now - config.affiliate_months * 30.5 * 86400))
+        if source == 'affiliate' and (user[2] or '') >= affiliate_since:
+            share *= 1.0 - config.affiliate_commission
+        return share
+    except sqlite3.OperationalError:  # a minimal database without these tables
+        return 1.0
+    finally:
+        connection.close()
+
+
 def revenue_sql(connection, alias='p') -> str:
     """The cents a payment row brought in, for a query over payment_history `alias`."""
     if has_charged(connection):
