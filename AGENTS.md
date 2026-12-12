@@ -88,7 +88,7 @@ emoji). The description used to be cut to ~1000. Now (`app/service/record/text_f
   `settsSum`, `settsRem`) and each button names what is set (AI aside: it holds several); the episode
   text page has five buttons (one per format, brief first, the current marked). Every AI choice is on
   the AI page and nowhere else in /settings or the menu (the owner's call, 2026-12-12: the voice
-  language was in the menu's voice page and in /settings at once): the summaries' language of episodes,
+  language was in the menu's voice page and in /settings at once; that page is now Studio, which links here): the summaries' language of episodes,
   of voice messages and of links and files (a line each, "kind · value", a tap switches it: `aiLang`,
   `k`), summaries of new episodes, better models. Every page is the screen edited, never a new message. The note after the first
   rich message has its own action (`episodeFormatHint`) because it also closes
@@ -1021,8 +1021,8 @@ charged_cents, offer, ...}` (Stars, CryptoBot; a pack of episodes: method
 `telegramStarsPack`, `pack` its episodes),
 `summary_ready {cached, seconds, model}`, `transcript_ready {source, made, seconds, model}`
 (both with `source: voice` for voice messages; the voice handlers, outside the route map,
-send `voice_help`, `voice_received {seconds | rejected}`, `voice_requested {output, mode,
-recordings, seconds, allowed}` themselves)
+send `voice_received {seconds | rejected}`, `voice_requested {output, mode,
+recordings, seconds, allowed}` themselves; the menu's Studio page is the route `studio`)
 (a transcript file sent; `made`: we made it now; `source` `speakers`: the paid model; `model`: the
 OpenRouter id when made now), `episode_delivered {mode, format}` (one per
 user chat that got the audio, from the sender: most listeners never tap, so
@@ -1662,8 +1662,8 @@ recording that cannot be had or is over the limit fails its run, is not charged,
 that never comes is given up after an hour. The card shows the stage ("Downloading n of m", then "n of m
 done"; edits of one card are throttled). Bot downloads; jobs uses `transcript.from_file`, never the bot's
 Telethon session. The voice summary language is its own setting (`voice_summary_language`): the card asks it until
-the first summary is started (then it is stored, and only /settings, AI, has it; the menu's voice page
-says so and has Back only); the model is told to answer in the
+the first summary is started (then it is stored, and only /settings, AI, has it; the menu's Studio page
+opens that page); the model is told to answer in the
 speaker's language (the English system prompt made Russian recordings come back in English). One recording has
 nothing to group: its Summary / Text button starts it at once, no each/together step. Existing
 manual-before-automatic FIFO, leases and retries remain.
@@ -1675,6 +1675,21 @@ hourly cleanup also removes orphaned uploads. The usage ledger survives content 
 refs must fit 64 bytes with the action and an audio message id. No content goes to analytics.
 Locks: `python db/test_voice.py`, `python tools/botsim/test_voice.py` (bot requirements),
 `python app/service/ai/test_summary.py`.
+
+## Studio in the menu
+
+Voice messages and links, files and GitHub work the same way to the user (send it, pick what to make of
+it), so they are one section with one name, "Studio" (🪄), used everywhere: the menu, the welcome intro,
+/help, the link page's hint, the plans' line (the owner's call, 2026-12-12: voice messages had a menu page
+of their own and the studio none; it was found only by sending a file). The menu has it as a row of its
+own under the link page while AI is on (route `studio`, `studioModule`; the old `voiceHelp` button opens
+it too). The page edits the menu: what can be sent (voice messages; while the studio is on a link to an
+article, a GitHub repository, a file) and what comes of each, what the chat's plan gives (AI hours for
+audio left, podcast minutes left, or that the full text of links and files is free and the rest comes with
+a plan), the limits and privacy in a collapsed quote, "AI settings" (the AI page of /settings: the
+languages are there and nowhere else) and Back. A link typed on the page is read by search (studio, or a
+podcast's page); files and voice messages are taken on every screen, before the routes.
+Locks: `python tools/botsim/test_voice.py`, `python tools/botsim/test_studio.py` (bot requirements).
 
 ## Podcasts, summaries and texts from a link or a file (studio)
 
@@ -1690,7 +1705,7 @@ its two voices. Check the provider first on the server: `python -m app.service.s
   marks it, `open_link` asks `screens.open_page`), from search and from the link page. A feed, an Apple or
   iVoox link: as before. An unreadable web page gets Studio's localized reason as a reply
   to the link. The link page accepts another link after a read error. The link page names
-  Studio while it is on (`studioHint`).
+  Studio while it is on (`studioHint`); the menu has its page (Studio in the menu).
 - The text is user data: `source.py`. Links through `public_only` (no proxy from the environment, 5
   redirects, 3 MB, 20 s in all; HTML, plain text, PDF only). Files up to 15 MB. A PDF is parsed in a
   process of its own that limits its memory and CPU and is niced (`pdf_text.py`; never `preexec_fn`: the

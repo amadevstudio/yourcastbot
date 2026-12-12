@@ -226,14 +226,9 @@ def initialize_routes(t_answer_sender_outer: TelebotBalancer, answer_sender_queu
     thonbot.add_event_handler(voice_file, events.NewMessage(
         incoming=True, func=lambda event: event.is_private and bool(getattr(event.message, 'voice', None))))
 
-    async def voice_help(event):
+    async def voice_tap(event):
         callback, message = await get_call_and_message(event)
-        if get_tp(event.data) == 'voiceHelp':
-            callback.answered = True  # answered here, not again by the worker
-        handle_event_in_thread({'action': voice.help_message if get_tp(event.data) == 'voiceHelp' else voice.callback,
-                                'data': construct_params(callback, message, None)})
-        if get_tp(event.data) == 'voiceHelp':
-            await event.answer()
+        handle_event_in_thread({'action': voice.callback, 'data': construct_params(callback, message, None)})
         raise events.StopPropagation
 
     try:
@@ -242,7 +237,8 @@ def initialize_routes(t_answer_sender_outer: TelebotBalancer, answer_sender_queu
     except AttributeError:
         pass  # botsim's client has no loop: it calls voice.download_pending itself
 
-    thonbot.add_event_handler(voice_help, events.CallbackQuery(func=lambda call: get_tp(call.data) in ('voiceHelp', 'v')))
+    # the menu's page (`studio`, once `voiceHelp`) is a route; the card's buttons are not
+    thonbot.add_event_handler(voice_tap, events.CallbackQuery(func=lambda call: get_tp(call.data) == 'v'))
 
     # An OPML file (subscriptions from another app), in any state: before the routes,
     # which would read a document as an empty text

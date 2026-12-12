@@ -54,21 +54,34 @@ def main():
     ok(user.send('/start'))
     own_show(8101)
     ok(user.send('/menu'))
-    help_step = ok(user.tap('🎙 Voice messages'))
-    assert not help_step.new and '24 hours' in help_step.edited[-1].text, 'the menu is edited into the help'
-    assert [e for e, _, _ in help_step.analytics] == ['voice_help'], 'the menu button is counted'
+    # the menu's Studio page (studioModule): voice messages first, the chat's plan, the details collapsed
+    studio_button = '🪄 Studio: voice messages, links, files'
+    help_step = ok(user.tap(studio_button))
+    page = help_step.edited[-1]
+    assert not help_step.new and '🎙 Voice messages' in page.text and '24 hours' in page.text, \
+        'the menu is edited into the Studio page'
+    assert '<blockquote expandable>' in page.text, 'the limits and privacy are a collapsed quote'
+    assert '🤖 AI for audio this month' in page.text, "the page says what the chat's plan has left"
+    assert page.button_texts() == ['⚙️ AI settings', 'Back'], page.button_texts()
+    settings = ok(user.tap('⚙️ AI settings'))
+    assert not settings.new and '🎙 Voice messages · original language' in user.last().button_texts(), \
+        'the AI page of /settings, in place: the language is there and nowhere else'
     ok(user.tap('Back'))
-    assert '🎙 Voice messages' in user.last().button_texts()
-    ok(user.tap('🎙 Voice messages'))
+    assert user.last().button_texts() == ['⚙️ AI settings', 'Back'], 'Back from the AI page: Studio'
+    ok(user.tap('Back'))
+    assert studio_button in user.last().button_texts(), 'Back from Studio: the menu'
     menu_user = sim.BotSim(user_id=8105, lang='en')
     ok(menu_user.send('/start'))
     own_show(8105)
     ok(menu_user.send('/menu'))
-    help_page = ok(menu_user.tap('🎙 Voice messages'))
-    # the language is in /settings, AI, and nowhere else: the help says where, its only button is Back
-    assert help_page.edited[-1].button_texts() == ['⬅️ Back'] and '/settings' in help_page.edited[-1].text
-    old = ok(menu_user.tap_data(json.dumps({'tp': 'v', 'p': ':helpLang'}), message=help_page.edited[-1]))
-    assert not old.new and '24 hours' in menu_user.last().text, "an old help's language button: the help, no message"
+    old_menu = menu_user.last()
+    old = ok(menu_user.tap_data(json.dumps({'tp': 'voiceHelp'}), message=old_menu))
+    assert not old.new and menu_user.last().button_texts() == ['⚙️ AI settings', 'Back'], \
+        "an old menu's voice button: the Studio page, in place"
+    old = ok(menu_user.tap_data(json.dumps({'tp': 'v', 'p': ':helpLang'}), message=menu_user.last()))
+    assert not old.new and '24 hours' in menu_user.last().text, "an old help's language button: the page, no message"
+    ok(menu_user.tap('Back'))
+    assert studio_button in menu_user.last().button_texts(), "Back from it: the menu"
 
     events = []
     for index in range(12):

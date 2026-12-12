@@ -2,7 +2,7 @@ from typing import TypedDict, Callable, Literal, Dict, Optional, Required
 
 from app.controller.builders import welcomeModule, menuModule, subsModule, searchModule, podcastModule, recsModule, \
     helpModule, channelModule, topModule, adminModule, settingsModule, summaryModule, episodeTextModule, \
-    showAskModule, whySurveyModule, planGrantModule
+    showAskModule, whySurveyModule, planGrantModule, studioModule
 from app.jobs import podcastsUpdater
 from app.routes.routes_list import AvailableCommands, AvailableRoutes, AvailableActions
 from app.routes.ptypes import ControllerParams
@@ -56,7 +56,8 @@ class RouteMap:
         'menu': {
             'method': menuModule.send_menu_message,
             'available_from': ['command', 'call'],
-            'routes': ['subs', 'search', 'another', 'update', 'botSub', 'help', 'addChByRss', 'myTgChannels', 'setts'],
+            'routes': ['subs', 'search', 'another', 'update', 'botSub', 'help', 'addChByRss', 'myTgChannels', 'setts',
+                       'studio'],
         },
 
         'search': {
@@ -64,7 +65,7 @@ class RouteMap:
             'available_from': ['command', 'call', 'message'],
             # a podcast's name typed on the welcome screen or the menu is a search too:
             # it used to be ignored there (only the search screen took text)
-            'states_for_input': ['search', 'start', 'menu'],
+            'states_for_input': ['search', 'start', 'menu', 'studio'],
             'routes': ['podcast'],
             'waits_for_input': True,
         },
@@ -270,6 +271,19 @@ class RouteMap:
         'help': {
             'method': helpModule.open_help,
             'available_from': ['call', 'command'],
+        },
+
+        # Studio: voice messages, links, files (studioModule); a link typed there is read by search
+        'studio': {
+            'method': studioModule.open_studio,
+            'available_from': ['call'],
+            'routes': ['settsSum', 'search'],
+        },
+        # the menu's voice page before Studio (2026-12-12): its buttons in old menus open Studio
+        'voiceHelp': {
+            'method': studioModule.open_studio,
+            'available_from': ['call'],
+            'routes': ['settsSum', 'search'],
         },
 
         'setts': {
