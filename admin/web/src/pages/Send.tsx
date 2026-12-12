@@ -73,7 +73,8 @@ function JobCard({ job }: { job: MailJob }) {
         <div className="space-y-1 text-xs text-zinc-500 wrap-anywhere">
           {job.recent_errors.map((row, i) => (
             <div key={`${row.tgid}-${i}`}>
-              {row.tgid}: {row.error || "ошибка"}
+              {row.tgid}: {row.reason_code ? <code>[{row.reason_code}] </code> : null}
+              {row.error || "ошибка"}
             </div>
           ))}
         </div>

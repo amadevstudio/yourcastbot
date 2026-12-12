@@ -4,10 +4,14 @@ from __future__ import annotations
 
 import json
 import os
+import sqlite3
 import threading
 from typing import Any, Optional
 
 from app.admin_web.dbutil import connect, row_to_dict
+from db.user_status import mark_user_deleted
+from lib.telegram.general.delivery_errors import DeliveryReason
+from lib.tools.logger import logger
 
 STATUS_QUEUED = "queued"
 STATUS_RUNNING = "running"
@@ -47,6 +51,7 @@ CREATE TABLE IF NOT EXISTS admin_mail_events (
     tgid TEXT NOT NULL,
     result TEXT NOT NULL,
     error TEXT,
+    reason_code TEXT,
     created_at TEXT NOT NULL DEFAULT (datetime('now'))
 )
 """
@@ -64,6 +69,8 @@ def ensure_table(database: Optional[str] = None) -> None:
             return
         conn = connect(database)
         try:
+            # Serialize the schema read and ALTER across API and worker processes.
+            conn.execute("BEGIN IMMEDIATE")
             conn.execute(CREATE_SQL)
             conn.execute(EVENTS_SQL)
             conn.execute(
@@ -86,6 +93,8 @@ def _migrate_columns(conn) -> None:
         conn.execute(
             "ALTER TABLE admin_mail_jobs "
             "ADD COLUMN recipients_json TEXT NOT NULL DEFAULT '[]'")
+    if "reason_code" not in {row[1] for row in conn.execute("PRAGMA table_info(admin_mail_events)")}:
+        conn.execute("ALTER TABLE admin_mail_events ADD COLUMN reason_code TEXT")
 
 
 def attachments_dir(job_id: int, work_dir: str) -> str:
@@ -195,7 +204,7 @@ def recent_errors(job_id: int, limit: int = 8, conn=None, database: Optional[str
         conn = connect(database)
     try:
         rows = conn.execute(
-            "SELECT tgid, error, created_at FROM admin_mail_events "
+            "SELECT tgid, error, reason_code, created_at FROM admin_mail_events "
             "WHERE job_id = ? AND result = 'failed' ORDER BY id DESC LIMIT ?",
             (int(job_id), int(limit)),
         ).fetchall()
@@ -205,18 +214,36 @@ def recent_errors(job_id: int, limit: int = 8, conn=None, database: Optional[str
             conn.close()
 
 
-def record_event(
-        job_id: int, tgid, result: str, error: Optional[str] = None,
-        database: Optional[str] = None) -> None:
+def record_outcome(
+        job_id: int, tgid, result: str, *, cursor_index: int,
+        error: Optional[str] = None, reason_code: Optional[DeliveryReason] = None,
+        unavailable_user_id: Optional[int] = None, database: Optional[str] = None) -> None:
+    """Commit this recipient's event and cursor together; never spans a Telegram call."""
     ensure_table(database)
+    counter = {"sent": "sent", "failed": "failed", "skipped": "skipped"}[result]
     conn = connect(database)
     try:
-        conn.execute(
-            "INSERT INTO admin_mail_events (job_id, tgid, result, error) "
-            "VALUES (?, ?, ?, ?)",
-            (int(job_id), str(tgid), result, error),
-        )
-        conn.commit()
+        with conn:
+            conn.execute(
+                "INSERT INTO admin_mail_events (job_id, tgid, result, error, reason_code) "
+                "VALUES (?, ?, ?, ?, ?)",
+                (int(job_id), str(tgid), result, error, reason_code),
+            )
+            updated = conn.execute(
+                f"UPDATE admin_mail_jobs SET {counter} = {counter} + 1, "
+                "cursor_index = ?, last_error = COALESCE(?, last_error) WHERE id = ?",
+                (int(cursor_index), error, int(job_id)),
+            )
+            if updated.rowcount != 1:
+                raise RuntimeError(f"No admin mail job {job_id}")
+            if unavailable_user_id is not None:
+                try:
+                    mark_user_deleted(conn, unavailable_user_id)
+                except sqlite3.OperationalError as error:
+                    # An unexpectedly old users schema must not strand the broadcast.
+                    if "no such column: deleted_at" not in str(error):
+                        raise
+                    logger.err("admin mail mark user unavailable:", error)
     finally:
         conn.close()
 

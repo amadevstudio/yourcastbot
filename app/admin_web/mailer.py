@@ -9,13 +9,17 @@ from typing import Callable, Optional
 import config
 from app.admin_web import mail_jobs
 from db.sqliteAdapter import SQLighter
+from lib.telegram.general.delivery_errors import (
+    DeliveryReason, PRIVATE_USER_UNAVAILABLE, confirmed_delivery_reason,
+)
 from lib.tools.logger import logger
 
 SEND_BATCH_SIZE = 50
 SEND_BATCH_SLEEP_SECONDS = 1
 FLOOD_RETRIES = 5
 
-SendFn = Callable[[int, str, str, list, str], tuple[bool, Optional[str]]]
+SendError = Exception | str | None
+SendFn = Callable[[int, str, str, list, str], tuple[bool, SendError]]
 
 
 def _db_path(database=None):
@@ -85,35 +89,40 @@ def process_job(job: dict, database=None, send_fn: Optional[SendFn] = None):
         if (i + 1) % SEND_BATCH_SIZE == 0:
             time.sleep(SEND_BATCH_SLEEP_SECONDS)
         tgid = recipients[i]
-        if is_channel_identifier(tgid):
+        try:
+            recipient = int(tgid)
+        except (TypeError, ValueError):
+            recipient = None
+        if recipient and is_channel_identifier(recipient):
             skipped += 1
-            mail_jobs.record_event(
-                job_id, tgid, "skipped", database=database)
+            mail_jobs.record_outcome(
+                job_id, tgid, "skipped", cursor_index=i + 1, database=database,
+                reason_code=DeliveryReason.CHANNEL_SKIPPED)
         else:
-            if send_fn is None and file_ids:
+            if not recipient:
+                ok, error = False, "Invalid Telegram recipient ID (expected a nonzero integer)"
+            elif send_fn is None and file_ids:
                 ok, error = telegram_send(
-                    int(tgid), message, parse_mode, attachments,
+                    recipient, message, parse_mode, attachments,
                     attachment_type, file_ids=file_ids)
             else:
                 ok, error = send(
-                    int(tgid), message, parse_mode, attachments, attachment_type)
+                    recipient, message, parse_mode, attachments, attachment_type)
             if ok:
                 sent += 1
-                mail_jobs.record_event(job_id, tgid, "sent", database=database)
+                mail_jobs.record_outcome(
+                    job_id, tgid, "sent", cursor_index=i + 1, database=database)
             else:
                 failed += 1
-                mail_jobs.record_event(
-                    job_id, tgid, "failed", error, database=database)
-                mail_jobs.update_progress(
-                    job_id, last_error=error, database=database)
+                reason = confirmed_delivery_reason(error) if recipient else DeliveryReason.INVALID_RECIPIENT
+                unreachable_user = (recipient if recipient and recipient > 0
+                                    and reason in PRIVATE_USER_UNAVAILABLE else None)
+                detail = "%s: %s" % (type(error).__name__, error) if isinstance(error, Exception) else error
+                mail_jobs.record_outcome(
+                    job_id, tgid, "failed", cursor_index=i + 1, error=detail, database=database,
+                    reason_code=reason, unavailable_user_id=unreachable_user)
         i += 1
-        mail_jobs.update_progress(
-            job_id, sent=sent, failed=failed, skipped=skipped,
-            cursor_index=i, database=database)
 
-    mail_jobs.update_progress(
-        job_id, sent=sent, failed=failed, skipped=skipped,
-        cursor_index=i, database=database)
     mail_jobs.finish(job_id, mail_jobs.STATUS_DONE, database=database)
     send(
         config.creatorId,
@@ -188,7 +197,7 @@ def _cache_file_ids(attachments: list, attachment_type: str) -> list:
 def telegram_send(
         tgid: int, message: str, parse_mode: str, attachments: list,
         attachment_type: str, retries: int = FLOOD_RETRIES,
-        file_ids: Optional[list] = None) -> tuple[bool, Optional[str]]:
+        file_ids: Optional[list] = None) -> tuple[bool, SendError]:
     try:
         bot = _bot()
         mode = _parse_mode(parse_mode)
@@ -228,7 +237,7 @@ def telegram_send(
             return telegram_send(
                 tgid, message, parse_mode, attachments, attachment_type,
                 retries=retries - 1, file_ids=file_ids)
-        return False, "%s: %s" % (type(e).__name__, e)
+        return False, e
 
 
 _bot_singleton = None

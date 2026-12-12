@@ -6,6 +6,9 @@ import sys
 from config import db_path
 from db.sqliteAdapter import SQLighter
 from lib.net.enclosure import enclosure_host_fault
+from lib.telegram.general.delivery_errors import (
+	CHAT_UNAVAILABLE, DeliveryReason, matches_delivery_reason,
+)
 
 
 def get_timeout_from_error_client(error):
@@ -28,38 +31,8 @@ def get_timeout_from_error_bot(error: Exception) -> int | bool:
 	return False
 
 
-# Чат больше не принимает сообщения. Помечаем deleted_at, не роняем процесс.
-# «group chat was upgraded to a supergroup chat» — старый id мёртв навсегда;
-# без этой строки дайджест nosub вылетал из updater main() и супервизор
-# крутил RSS с начала круга.
-_USER_UNAVAILABLE_SNIPPETS = (
-	"Forbidden: bot was blocked by the user",
-	"Bad Request: chat not found",
-	"Forbidden: user is deactivated",
-	"Forbidden: bot was kicked from the group chat",
-	"Forbidden: bot was kicked from the supergroup chat",
-	"Forbidden: bot is not a member of the supergroup chat",
-	"Forbidden: bot is not a member of the group chat",
-	"Forbidden: the group chat was deleted",
-	"Bad Request: group chat was upgraded to a supergroup chat",
-	"GROUP_CHAT_UPGRADED",
-	"PEER_ID_INVALID",
-	"Bad Request: CHAT_ID_EMPTY",
-)
-
-
-# The agent (Telethon, files over 50 MB) says it in its own words: "User is
-# blocked (caused by SendMediaRequest)". Unrecognized, a blocked chat was
-# "delivered to no chat" and the job retried: 8 downloads and uploads of 93 MB
-# for one blocked user (2026-10-28).
-_TELETHON_USER_UNAVAILABLE = ("UserIsBlockedError", "InputUserDeactivatedError")
-
-
 def user_unavailable_error(e):
-	if type(e).__name__ in _TELETHON_USER_UNAVAILABLE:
-		return True
-	text = str(e)
-	return any(snippet in text for snippet in _USER_UNAVAILABLE_SNIPPETS)
+	return matches_delivery_reason(e, CHAT_UNAVAILABLE)
 
 
 def bot_blocked_reaction(e, user_id):
@@ -74,23 +47,11 @@ def bot_blocked_reaction(e, user_id):
 	else:
 		return False
 
-# The bot is no longer in the channel (or may not post there). The agent (Telethon,
-# files over 50 MB) names it by its class: unrecognized, the job read as
-# "delivered to no chat" and downloaded and uploaded the file on every retry.
-_CHANNEL_GONE_SNIPPETS = (
-	"bot is not a member of the channel",
-	"need administrator rights in the channel",
-	"bot was kicked from the channel",
-	"Could not find the input entity for PeerChannel",
-)
-_TELETHON_CHANNEL_GONE = ("ChannelPrivateError", "ChatWriteForbiddenError", "ChatAdminRequiredError")
+_CHANNEL_GONE = frozenset({DeliveryReason.CHANNEL_GONE})
 
 
 def channel_gone_error(e):
-	if type(e).__name__ in _TELETHON_CHANNEL_GONE:
-		return True
-	text = str(e)
-	return any(snippet in text for snippet in _CHANNEL_GONE_SNIPPETS)
+	return matches_delivery_reason(e, _CHANNEL_GONE)
 
 
 def message_to_edit_not_found(e):
