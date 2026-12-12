@@ -270,18 +270,13 @@ def podcast_variant(language_asked, minutes) -> str:
     return '%s|%d|%s|%s' % (language_asked, int(minutes), config.studio_tts_model, ','.join(config.studio_voices))
 
 
-def send_cached_podcast(job, chat_id, lang, file_id) -> bool:
-    """The same text's podcast made before, by its file_id; False when Telegram does not take it."""
+def send_cached_podcast(job, chat_id, file_id):
+    """Replay only. The caller decides whether a failed send proves the shared file_id is stale."""
     from agent.bot_telebot import bot
     from app.jobs.studio_watcher import PERFORMER, caption
-    try:
-        bot.send_audio(chat_id, file_id, caption=caption(job), parse_mode='HTML', title=job['title'][:64],
-                       performer=PERFORMER, reply_to_message_id=job.get('reply_to'),
-                       allow_sending_without_reply=True if job.get('reply_to') else None)
-        return True
-    except Exception as e:  # a file_id Telegram no longer knows: made anew
-        logger.warn('studio/cached podcast:', job['ref'], type(e).__name__, e)
-        return False
+    bot.send_audio(chat_id, file_id, caption=caption(job), parse_mode='HTML', title=job['title'][:64],
+                   performer=PERFORMER, reply_to_message_id=job.get('reply_to'),
+                   allow_sending_without_reply=True if job.get('reply_to') else None)
 
 
 def unreadable_text(reason, lang, *, link=False) -> str:
@@ -543,14 +538,25 @@ def callback(data):
         return
     language_asked = language(chat, lang)
     variant = podcast_variant(language_asked, minutes)
-    file_id = studio.cached(job['text_hash'], studio.PODCAST, variant)
-    if file_id and send_cached_podcast(job, chat, lang, file_id):
-        toast()
-        keep_language(chat)
-        track('podcast', minutes=minutes, cached=True)
-        return
+    cache_key = (job['text_hash'], studio.PODCAST, variant)
+    file_id = studio.cached(*cache_key)
     if file_id:
-        studio.forget(job['text_hash'], studio.PODCAST, variant)
+        from lib.telegram.general.errors import invalid_cached_file_id
+        try:
+            send_cached_podcast(job, chat, file_id)
+        except Exception as error:
+            logger.warn('studio/cached podcast:', job['ref'], type(error).__name__)
+            # A timeout can mean the MP3 arrived. Only regenerate for a confirmed bad file_id,
+            # and never evict a replacement another worker cached while this send was in flight.
+            if not invalid_cached_file_id(error) or not studio.forget(*cache_key, value=file_id):
+                toast(tr('studioReplayUnconfirmed', lang), alert=True)
+                track('podcast', False, minutes=minutes, cached=True)
+                return
+        else:
+            toast()
+            keep_language(chat)
+            track('podcast', minutes=minutes, cached=True)
+            return
     spend = quota.budget(chat)
     if spend is not None and not spend.fits(minutes * config.studio_tts_usd_minute):
         toast()

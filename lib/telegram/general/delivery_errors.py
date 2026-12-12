@@ -1,6 +1,8 @@
 """Delivery failure reasons, independent of how each sender handles them."""
 from enum import StrEnum
 
+from requests.exceptions import ConnectionError as RequestsConnectionError, Timeout as RequestsTimeout
+
 
 class DeliveryReason(StrEnum):
     BOT_BLOCKED = "bot_blocked"
@@ -76,9 +78,21 @@ def confirmed_delivery_reason(error) -> DeliveryReason:
                 prefix = _PREFIX.get(code, "").lower()
                 normalized = description.strip().lower().removeprefix(prefix)
                 return _BOT_API.get((code, normalized), DeliveryReason.UNKNOWN)
-    if isinstance(error, (TimeoutError, ConnectionError)):
+    if isinstance(error, (TimeoutError, ConnectionError, RequestsTimeout, RequestsConnectionError)):
         return DeliveryReason.TRANSIENT
     return DeliveryReason.UNKNOWN
+
+
+def api_retry_after(error) -> int | None:
+    """Only Telegram's explicit 429 rejection is safe to repeat after a delay."""
+    if confirmed_delivery_reason(error) != DeliveryReason.RATE_LIMITED:
+        return None
+    parameters = error.result_json.get("parameters")
+    nested = parameters.get("retry_after") if isinstance(parameters, dict) else None
+    for wait in (nested, getattr(error, "retry_after", None), getattr(error, "seconds", None)):
+        if type(wait) is int and wait >= 0:
+            return wait
+    return None
 
 
 def matches_delivery_reason(error, accepted: frozenset[DeliveryReason]) -> bool:

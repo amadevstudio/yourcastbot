@@ -150,6 +150,8 @@ def check_patreon_accounts(initiator=None):
         row for row in db.getPaymentDataByService("patreon")
         if normal_email(row['email']) != creator or str(row['telegramId']) == str(creatorId))
 
+    # Same server-local calendar as the scheduled check and payment_history.
+    # Midnight must not select today but credit yesterday (or the previous month).
     today = datetime.datetime.today().date()
 
     initiator_answer = None
@@ -214,11 +216,10 @@ def check_patreon_accounts(initiator=None):
                 }
 
             # Пополняем баланс в бд: с записью платежа и датой, одной транзакцией
-            now_utc = datetime.datetime.now(datetime.timezone.utc)
             paid_cents = int(patron['cents'])
             if not patreon_ledger.credit_month(
-                    user['id'], now_utc.strftime("%Y-%m"), cents, paid_cents,
-                    now_utc.strftime("%Y-%m-%d"), database=db_path):
+                    user['id'], today.strftime("%Y-%m"), cents, paid_cents,
+                    today.isoformat(), database=db_path):
                 db.close()
                 if initiator is not None and initiator['telegramId'] == user['telegramId']:
                     initiator_answer = get_message(

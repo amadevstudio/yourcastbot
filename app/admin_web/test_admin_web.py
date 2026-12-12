@@ -9,6 +9,8 @@ import os
 import sys
 import tempfile
 import time
+from pathlib import Path
+from unittest.mock import patch
 
 _ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 if _ROOT not in sys.path:
@@ -282,6 +284,90 @@ def test_http(path):
     finally:
         config.db_path = original
         config.server = original_server
+
+
+def test_mail_upload_http():
+    """Only a complete set of files can become visible to the jobs worker."""
+    with tempfile.TemporaryDirectory() as work, patch.object(config, "work_dir", work), \
+            patch.object(config, "db_path", os.path.join(work, "test.db")), \
+            patch.object(mail_jobs, "_ready", set()):
+        _prepare(config.db_path)
+        client = TestClient(app, raise_server_exceptions=False)
+        client.post("/api/login", json={"mail": "ops@yourcast.test", "password": "secret"})
+        uploads = Path(work, "tmp", "admin_mail")
+
+        def submit(files):
+            return client.post("/api/mail", data={"message": "fixture", "attachment_type": "image"},
+                               files=[("attachments", (name, body, "image/jpeg")) for name, body in files])
+
+        def nothing_published():
+            _assert_eq(mail_jobs.list_jobs(), [], "failed upload left no job")
+            _assert_eq(list(uploads.glob("*")), [], "failed upload left no files")
+
+        result = submit([("%d.jpg" % i, b"x") for i in range(9)])
+        _assert_eq(result.status_code, 400, "too many attachments")
+        nothing_published()
+        result = submit([("ok.jpg", b"first"), ("large.jpg", b"x" * (15 * 1024 * 1024 + 1))])
+        _assert_eq(result.status_code, 400, "oversize second attachment")
+        nothing_published()
+
+        fixtures = [("море.jpg", b"one"), ("небо.jpg", b"two"), ("небо.jpg", b"three")]
+        with patch("app.admin_web.server.open", create=True, side_effect=OSError("test: disk full")):
+            _assert_eq(submit(fixtures).status_code, 500, "attachment storage failed")
+        nothing_published()
+        # A failure preparing the return value must roll back the insert too.
+        with patch.object(mail_jobs, "_present", side_effect=RuntimeError("test: db read failed")):
+            _assert_eq(submit(fixtures).status_code, 500, "job creation failed")
+        nothing_published()
+
+        enqueue = mail_jobs.enqueue
+
+        def publish(**kwargs):
+            files = kwargs["attachments"]
+            _assert_eq([(f["filename"], Path(f["path"]).read_bytes()) for f in files],
+                       fixtures, "original names and distinct bytes before publication")
+            return enqueue(**kwargs)
+
+        with patch.object(mail_jobs, "enqueue", side_effect=publish):
+            _assert_eq(submit(fixtures).status_code, 200, "valid upload")
+        job = mail_jobs.claim_next()
+        _assert_eq([(f["filename"], Path(f["path"]).read_bytes()) for f in job["attachments"]],
+                   fixtures, "worker sees all attachments in order")
+        _assert_eq(mail_jobs.claim_next(), None, "published once")
+
+
+def test_mail_resolution_http():
+    """Only an admin can settle the exact uncertain delivery. Resolving never sends."""
+    with tempfile.TemporaryDirectory() as work, \
+            patch.object(config, "db_path", os.path.join(work, "test.db")), \
+            patch.object(mail_jobs, "_ready", set()):
+        _prepare(config.db_path)
+        client = TestClient(app)
+        url = "/api/mail/1/resolve"
+        body = {"decision": "retry", "token": "stale"}
+        _assert_eq(client.post(url, json=body).status_code, 401, "resolution needs admin login")
+        client.post("/api/login", json={"mail": "ops@yourcast.test", "password": "secret"})
+        _assert_eq(client.post(url, json=body).status_code, 404, "no such job")
+        job = mail_jobs.enqueue(message="fixture", recipients_text="1001,1002", to_creator_only=False)
+        url = "/api/mail/%d" % job["id"]
+        mail_jobs.claim_next()
+        mail_jobs.set_recipients(job["id"], ["1001", "1002"])
+        mail_jobs.begin_delivery(job["id"], "1001", 0)
+        mail_jobs.recover_interrupted()
+        pending = client.get(url).json()["uncertain_delivery"]
+        _assert_eq(str(pending["tgid"]), "1001", "admin sees the pending recipient")
+        _assert_eq(client.post(url + "/resolve", json=body).status_code, 409, "stale resolution")
+        body["token"] = pending["token"]
+        invalid = dict(body, decision="resume")
+        _assert_eq(client.post(url + "/resolve", json=invalid).status_code, 422, "unknown choice")
+        with patch.object(mail_jobs, "resolve_uncertain", wraps=mail_jobs.resolve_uncertain) as resolve:
+            result = client.post(url + "/resolve", json=body)
+            _assert_eq(resolve.call_args.kwargs["resolved_by"], "ops@yourcast.test", "named operator")
+        _assert_eq(result.status_code, 200, "explicit retry decision")
+        paused = result.json()
+        _assert_eq((paused["status"], paused["cursor_index"], mail_jobs.claim_next()),
+                   ("paused", 0, None), "retry is not resume")
+        _assert_eq(client.post(url + "/resolve", json=body).status_code, 409, "already resolved")
 
 
 def test_channel_plan_http(path):
@@ -575,6 +661,8 @@ def main():
     _prepare(path)
     test_queries_and_mailer(path)
     test_http(path)
+    test_mail_upload_http()
+    test_mail_resolution_http()
     test_channel_plan_http(path)
     test_diag_http(path)
     print("all admin_web checks passed")

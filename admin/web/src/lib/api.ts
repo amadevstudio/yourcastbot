@@ -68,6 +68,11 @@ export type PlanProfiles = {
   cache_seconds: number;
 };
 
+export type MailResolution = {
+  token: string;
+  decision: "sent" | "failed" | "retry";
+};
+
 export type MailJob = {
   id: number;
   status: string;
@@ -84,6 +89,7 @@ export type MailJob = {
   cursor_index: number;
   remaining: number;
   can_resume: boolean;
+  uncertain_delivery: { token: string; tgid: string; started_at: string; cursor_index: number } | null;
   recent_errors: { tgid: string; error: string | null; reason_code?: string | null; created_at: string }[];
   last_error: string | null;
   created_at: string;
@@ -243,6 +249,11 @@ export const api = {
     request<MailJob>(`/api/mail/${id}/cancel`, { method: "POST" }),
   resumeMail: (id: number) =>
     request<MailJob>(`/api/mail/${id}/resume`, { method: "POST" }),
+  resolveMail: (id: number, body: MailResolution) =>
+    request<MailJob>(`/api/mail/${id}/resolve`, {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
   sendMail: (form: FormData) =>
     request<MailJob>("/api/mail", { method: "POST", body: form }),
 };

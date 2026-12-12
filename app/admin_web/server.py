@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 import os
-import re
+import shutil
+import tempfile
 import time
-from typing import Optional
+from contextlib import ExitStack
+from typing import Literal, Optional
 from urllib.parse import urlparse
 
 from fastapi import (
@@ -40,6 +42,11 @@ api = APIRouter(prefix="/api")
 class LoginBody(BaseModel):
     mail: str
     password: str
+
+
+class MailResolution(BaseModel):
+    token: str
+    decision: Literal["sent", "failed", "retry"]
 
 
 class TariffBody(BaseModel):
@@ -349,8 +356,19 @@ def mail_resume(job_id: int, _admin: dict = Depends(current_admin)):
     return job
 
 
+@api.post("/mail/{job_id}/resolve")
+def mail_resolve(job_id: int, body: MailResolution, admin: dict = Depends(current_admin)):
+    try:
+        job = mail_jobs.resolve_uncertain(job_id, body.token, body.decision, resolved_by=admin["mail"])
+    except ValueError:
+        raise HTTPException(status_code=409, detail="Статус доставки изменился. Проверьте задачу.")
+    if job is None:
+        raise HTTPException(status_code=404, detail="job not found")
+    return job
+
+
 @api.post("/mail")
-async def mail_create(
+def mail_create(
         request: Request,
         message: str = Form(...),
         parse_mode: str = Form(""),
@@ -363,42 +381,54 @@ async def mail_create(
     if not message.strip():
         raise HTTPException(status_code=400, detail="message required")
     only_creator = str(to_creator_only).lower() in ("1", "true", "on", "yes")
-    job = mail_jobs.enqueue(
-        message=message,
-        parse_mode=parse_mode,
-        attachment_type=attachment_type,
-        to_creator_only=only_creator,
-        recipients_text=recipients_identifiers,
-        language=language.strip() or None,
-        created_by=admin["mail"],
-    )
-    saved = []
     files = [f for f in attachments if f is not None and f.filename]
     if len(files) > 8:
         raise HTTPException(status_code=400, detail="too many files")
-    if files:
-        folder = mail_jobs.attachments_dir(job["id"], config.work_dir)
-        for upload in files:
-            name = _safe_filename(upload.filename or "file")
-            path = os.path.join(folder, name)
-            data = await upload.read()
-            if len(data) > 15 * 1024 * 1024:
-                raise HTTPException(status_code=400, detail="file too large")
-            with open(path, "wb") as fh:
-                fh.write(data)
-            saved.append({"path": path, "filename": name})
-        job = mail_jobs.set_attachments(job["id"], saved)
+    if files and attachment_type not in ("image", "audio"):
+        raise HTTPException(status_code=400, detail="attachment type required")
+
+    # Stage in a private folder, with no SQLite writer lock or runnable job
+    # while the upload is incomplete. Only the INSERT publishes the files.
+    with ExitStack() as cleanup:
+        saved = []
+        if files:
+            root = os.path.join(config.work_dir, "tmp", "admin_mail")
+            os.makedirs(root, exist_ok=True)
+            folder = tempfile.mkdtemp(dir=root)
+            cleanup.callback(shutil.rmtree, folder)
+            for index, upload in enumerate(files):
+                name = os.path.basename(upload.filename.replace("\\", "/")).replace("\x00", "")
+                if name in ("", ".", ".."):
+                    raise HTTPException(status_code=400, detail="invalid filename")
+                # Keep the display name for Telegram even for duplicate names.
+                directory = os.path.join(folder, str(index))
+                os.mkdir(directory)
+                path = os.path.join(directory, name)
+                with open(path, "xb") as target:
+                    size = 0
+                    while chunk := upload.file.read(256 * 1024):
+                        size += len(chunk)
+                        if size > 15 * 1024 * 1024:
+                            raise HTTPException(status_code=400, detail="file too large")
+                        target.write(chunk)
+                saved.append({"path": path, "filename": name})
+
+        job = mail_jobs.enqueue(
+            message=message,
+            parse_mode=parse_mode,
+            attachment_type=attachment_type,
+            attachments=saved,
+            to_creator_only=only_creator,
+            recipients_text=recipients_identifiers,
+            language=language.strip() or None,
+            created_by=admin["mail"],
+        )
+        cleanup.pop_all()
     logger.log(
         "admin mail queued", job["id"], "by", admin["mail"],
         "creator_only", only_creator,
         "ip", _client_ip(request))
     return job
-
-
-def _safe_filename(name: str) -> str:
-    base = os.path.basename(name).replace("\x00", "")
-    base = re.sub(r"[^A-Za-z0-9._-]+", "_", base)
-    return base or "file"
 
 
 @app.exception_handler(Exception)

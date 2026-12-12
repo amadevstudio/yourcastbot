@@ -311,12 +311,66 @@ def card_cases():
     studio.finish(job['id'], 60, 0)
 
     again = studio.create_draft(CHAT, 'file', 'copy.pdf', 'Notes', TEXT * 3, ui_lang='en')
-    studio.remember(studio.job(again)['text_hash'], studio.PODCAST, screens.podcast_variant('original', 4), 'FILE-ID-1')
-    audio = []
-    screens.send_cached_podcast = lambda job, chat, lang, file_id: audio.append(file_id) or True
+    from unittest.mock import patch
+    from requests.exceptions import ConnectionError, ReadTimeout
+    from agent.bot_telebot import bot
+    from lib.telegram.telebot.types import ApiTelegramException
+
+    def telegram(code, description):
+        return ApiTelegramException('sendAudio', None, {'error_code': code, 'description': description})
+
+    key = (studio.job(again)['text_hash'], studio.PODCAST, screens.podcast_variant('original', 4))
+    studio.remember(*key, 'FILE-ID-1')
     before = studio.used_seconds(CHAT)
-    tap(CHAT, again + ':d4')
-    _assert(audio == ['FILE-ID-1'] and studio.job(again)['status'] == studio.DRAFT and studio.used_seconds(CHAT) == before, "the same text's podcast made before: sent at once, no minutes")
+    replay = again + ':d4'
+    stale = 'Bad Request: wrong file identifier/HTTP URL specified'
+    for failure in (ReadTimeout(), ConnectionError(), telegram(429, 'Too Many Requests: retry after 8'),
+                    telegram(502, 'Bad Gateway'), telegram(403, 'Forbidden: bot was blocked by the user'),
+                    telegram(400, 'Bad Request: chat not found'), telegram(400, "Bad Request: can't parse entities"),
+                    telegram(400, 'Bad Request: failed to get HTTP URL content'), telegram(500, stale),
+                    RuntimeError(stale)):
+        with patch.object(bot, 'send_audio', side_effect=failure) as send:
+            tap(CHAT, replay)
+        _assert(send.call_count == 1 and studio.cached(*key) == 'FILE-ID-1' and not studio.in_flight(CHAT)
+                and studio.used_seconds(CHAT) == before and toasts[-1][1] and 'No minutes' in toasts[-1][0],
+                "replay keeps the file and reserves nothing on %s" % (str(failure) or type(failure).__name__))
+
+    with patch.object(bot, 'send_audio') as send:
+        tap(CHAT, replay)
+    _assert(send.call_args.args == (CHAT, 'FILE-ID-1') and studio.used_seconds(CHAT) == before
+            and not studio.in_flight(CHAT), "retry sends the same cached podcast, no minutes")
+
+    # Callback feedback fails *after* Telegram accepted the audio. It must not be handled as a stale file.
+    with patch.object(bot, 'send_audio') as send, patch.object(notify_module, 'notify', side_effect=telegram(400, stale)):
+        try:
+            tap(CHAT, replay)
+        except ApiTelegramException:
+            pass
+    _assert(send.call_count == 1 and studio.cached(*key) == 'FILE-ID-1' and not studio.in_flight(CHAT)
+            and studio.used_seconds(CHAT) == before, "a later callback failure cannot regenerate a sent podcast")
+
+    def stale_after_replacement(*args, **kwargs):
+        studio.remember(*key, 'FILE-ID-2')
+        raise telegram(400, 'Bad Request: wrong remote file identifier specified: cannot unserialize it')
+
+    with patch.object(bot, 'send_audio', side_effect=stale_after_replacement):
+        tap(CHAT, replay)
+    _assert(studio.cached(*key) == 'FILE-ID-2' and not studio.in_flight(CHAT)
+            and studio.used_seconds(CHAT) == before, "a late rejection cannot evict a newer file")
+
+    with patch.object(bot, 'send_audio', side_effect=telegram(400, stale)):
+        tap(CHAT, replay)
+    job = studio.claim()
+    _assert(studio.cached(*key) is None and job and job['minutes'] == 4 and studio.claim() is None
+            and studio.used_seconds(CHAT) == before + 240, "only an invalid file ID queues one replacement")
+    from app.jobs import studio_watcher
+    with tempfile.TemporaryDirectory() as tmp:
+        recording = tts.Recording(os.path.join(tmp, 'replacement.mp3'), 217, 1)
+        with patch.object(openrouter, 'post', return_value=_completion(DIALOGUE)), \
+                patch.object(tts, 'record', return_value=recording):
+            _assert(studio_watcher.handle(job, None, send=lambda *_: 'FILE-ID-3', edit=master.message_editor)
+                    and studio.cached(*key) == 'FILE-ID-3' and studio.used_seconds(CHAT) == before + 217,
+                    "the successful replacement is cached and charges only what was made")
 
     # the language: on the card until chosen, chosen on the card itself, then in /settings
     languages.clear()

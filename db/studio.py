@@ -138,12 +138,13 @@ def remember(digest, kind, variant, value, cost_usd=0.0, database=None, now=None
         c.close()
 
 
-def forget(digest, kind, variant, database=None):
-    """A cached value that no longer works (Telegram refused the file_id)."""
+def forget(digest, kind, variant, *, value, database=None) -> bool:
+    """Forget a rejected file_id only if it is still the one cached for this variant."""
     c = connect(database)
     try:
         with c:
-            c.execute('DELETE FROM studio_cache WHERE text_hash=? AND kind=? AND variant=?', (digest, kind, variant))
+            return c.execute('DELETE FROM studio_cache WHERE text_hash=? AND kind=? AND variant=? AND value=?',
+                             (digest, kind, variant, value)).rowcount == 1
     finally:
         c.close()
 

@@ -41,7 +41,6 @@ jobs:
           python3 app/service/payment/test_storefront.py
           python3 app/service/payment/test_days_left.py
           python3 app/service/payment/test_referral_award.py
-          python3 app/service/payment/test_patreon_credit.py
           python3 scripts/payment/test_webhook_credit.py
           python3 app/service/payment/test_paywall.py
           python3 app/service/payment/test_stars_invoice.py
@@ -126,11 +125,13 @@ jobs:
           python3 app/core/test_telegram_link.py
           python3 app/jobs/test_circle_pace.py
           python3 app/i18n/test_translations_complete.py
-      - name: Studio pipeline and Telegram flows
+      - name: Admin API, Studio pipeline and Telegram flows
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y --no-install-recommends ffmpeg
           python3 -m pip install -r requirements.txt -r tools/botsim/requirements.txt
+          python3 app/service/payment/test_patreon_credit.py
+          python3 app/admin_web/test_admin_web.py
           python3 app/admin_web/test_mailer.py
           python3 app/service/studio/test_studio_pipeline.py
           python3 tools/botsim/test_botsim.py
