@@ -14,6 +14,7 @@ import sys
 import tempfile
 import time
 import types
+from unittest.mock import patch
 
 _ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(
     os.path.abspath(__file__)))))
@@ -117,6 +118,7 @@ class FakeBot:
         self.refuse_chat = refuse_chat
         self.blocked_chat = blocked_chat
         self.flood_once_chat = flood_once_chat
+        self.durations = []
         self.audio = []  # (chat_id, 'url' | 'upload' | 'file_id')
         self.captions = {}  # chat_id -> caption of its audio
         self.messages = []  # (chat_id, text, parse_mode) of send_message
@@ -124,6 +126,7 @@ class FakeBot:
         self.replies = []  # reply_to_message_id of each send_message
 
     def send_audio(self, chat_id, audio, **kwargs):
+        self.durations.append(kwargs.get('duration'))
         self.captions[chat_id] = kwargs.get('caption')
         if chat_id == self.blocked_chat:
             self.audio.append((chat_id, 'blocked'))
@@ -165,6 +168,7 @@ class FakeRich:
         self.error = error
         self.error_chat = error_chat
         self.url_error = None
+        self.durations = []
         self.sent = []  # (chat_id, 'url' | 'upload' | 'file_id', html)
         self.failures = 0
         self.successes = 0
@@ -181,6 +185,7 @@ class FakeRich:
     def send_audio(self, bot, chat_id, audio, html, **kwargs):
         kind = ('url' if isinstance(audio, str) and audio.startswith('http')
                 else 'upload' if hasattr(audio, 'read') else 'file_id')
+        self.durations.append(kwargs.get('duration'))
         self.sent.append((chat_id, kind, html))
         if kind == 'url' and self.url_error:
             raise ApiTelegramException(self.url_error)
@@ -192,6 +197,7 @@ class FakeRich:
 class FakeAgent:
     def __init__(self, unreachable_chat=None, send_error=None, blocked_chat=None, gone_channel=None):
         self.uploads = 0
+        self.durations = []
         self.sent_to = []
         self.captions = {}
         self.unreachable_chat = unreachable_chat
@@ -214,6 +220,7 @@ class FakeAgent:
         if data['chat_id'] == self.gone_channel:
             raise type("ChannelPrivateError", (Exception,), {})(
                 "The channel specified is private and you lack permission to access it")
+        self.durations.append(data['duration_sec'])
         self.sent_to.append(data['chat_id'])
         self.captions[data['chat_id']] = data['message_text']
         return {'message_id': 1, 'chat_id': data['chat_id']}
@@ -347,7 +354,8 @@ class World:
             return True
         return False
 
-    def sender(self, chats=(1, 2, 3), itunes_listed=True, attempts=1, descr='Mix.', chat_params=None):
+    def sender(self, chats=(1, 2, 3), itunes_listed=True, attempts=1, descr='Mix.', chat_params=None,
+               link='https://itunes.radiorecord.ru/tmp_audio/ep.mp3'):
         podcast_info = {
             'id': 28, 'title': 'Record Club #1', 'descr': descr, 'itunesLink': '',
             'channelLink': 'https://radiorecord.ru', 'chName': 'Radio Record',
@@ -358,7 +366,7 @@ class World:
         if itunes_listed is not None:
             podcast_info['itunes_listed'] = itunes_listed
         return srh.Sender(
-            None, 'https://itunes.radiorecord.ru/tmp_audio/ep.mp3',
+            None, link,
             {chat_id: dict((chat_params or {}).get(chat_id, {})) for chat_id in chats},
             {chat_id: 'en' for chat_id in chats},
             {chat_id: None for chat_id in chats},
@@ -367,6 +375,51 @@ class World:
 
     def records_left(self):
         return [name for name in os.listdir(os.path.join(self.tmp, "records"))]
+
+
+def _check_ivoox_duration():
+    # The feed can say 60 minutes while the public enclosure plays for only two.
+    link = 'https://www.ivoox.com/story_mf_123456_feed_1.mp3'
+    formats = {2: ('rich', True)}
+    with patch('tools.audio_processing.mutagen.File') as probe:
+        world = World(size_mb=2, formats=formats)
+        sent = world.sender(link=link, chats=(1, 2), itunes_listed=False).send_record()
+        _assert(sorted(sent) == [1, 2] and world.bot.durations == [None] and world.rich.durations == [None]
+                and world.requester.downloads == 0, "iVoox by URL: neither player forces the feed duration")
+
+        world = World(size_mb=34, formats=formats)
+        srh.telegram_cache.get_file_id = lambda *a: 'KNOWN_FID'
+        sent = world.sender(link=link, chats=(1, 2)).send_record()
+        _assert(sorted(sent) == [1, 2] and world.bot.durations == [None] and world.rich.durations == [None]
+                and world.requester.downloads == 0, "an older iVoox file_id needs no download or duration override")
+
+        world = World(size_mb=34, formats=formats)
+        world.sender(link='https://notivoox.com/ivoox.com/story.mp3', chats=(1, 2)).send_record()
+        _assert(world.bot.durations == [3600] and world.rich.durations == [3600] and not probe.called,
+                "other hosts still use the feed duration; no probing a URL, file_id or unrelated host")
+
+    measured = _ns(info=_ns(length=126.8, sketchy=False))
+    with patch('tools.audio_processing.mutagen.File', return_value=measured) as probe:
+        world = World(size_mb=2, url_error="Bad Request: failed to get HTTP URL content", formats=formats)
+        sent = world.sender(link=link).send_record()
+        _assert(sorted(sent) == [1, 2, 3] and world.bot.durations == [None, 127, 127]
+                and world.rich.durations == [127] and world.requester.downloads == 1 and probe.call_count == 1,
+                "URL refusal: measure the downloaded file once for upload and reuse across chats")
+    with patch('tools.audio_processing.mutagen.File', return_value=measured) as probe:
+        world = World(size_mb=72)
+        sent = world.sender(link=link).send_record()
+        _assert(sorted(sent) == [1, 2, 3] and world.agent.durations == [127] and world.bot.durations == [127, 127]
+                and probe.call_count == 1, "agent and file_id reuse the same measured iVoox duration")
+
+    with patch('tools.audio_processing.mutagen.File', side_effect=ValueError('bad tag')):
+        world = World(size_mb=72)
+        sent = world.sender(link=link, chats=(1,)).send_record()
+        _assert(sent == [1] and world.agent.durations == [0], "invalid metadata: the agent still gets an integer")
+    for length, sketchy in ((-1, False), (float('nan'), False), (3600, True)):
+        with patch('tools.audio_processing.mutagen.File', return_value=_ns(info=_ns(length=length, sketchy=sketchy))):
+            world = World(size_mb=34)
+            sent = world.sender(link=link, chats=(1,)).send_record()
+            _assert(sent == [1] and world.bot.durations == [None], "unreliable duration omitted; delivery unaffected")
 
 
 def _check_episode_text_formats():
@@ -854,6 +907,7 @@ def main():
     _assert(sorted(sent) == list(chats) and world.outbox.touches >= len(chats) + 1,
             "fanout by URL touches the outbox for every chat")
 
+    _check_ivoox_duration()
     _check_episode_text_formats()
     _check_summary_button()
     _wait_for_analytics()

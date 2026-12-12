@@ -22,13 +22,12 @@ from app.service.record.caption import (
     DescriptionModeOptions, record_caption, record_description_message, record_rich_html)
 from app.service.record.text_format import (
     BRIEF, CAPTION, DESCRIPTION_ACTION, EPISODE_FORMAT_HINT_ACTION, META, RICH, SEPARATE, user_format)
-from app.service.record.delivery import Upload, fetch_by_url_first, may_download, upload_order
+from app.service.record.delivery import Upload, fetch_by_url_first, may_download, telegram_duration, upload_order
 from app.service.ai import hint as summary_hint, paid_models, summary as ai_summary
 from db import ai, usage
 from config import botName, creatorId, storageChatId, work_dir, maxPodcastDateCallDataHexLen, db_path, \
     trust_rss_podcasts
 from lib.markup import telegram_html
-# from tools.audio_processing import compress_audio
 from lib.requests import requesterModule
 from lib.system import space
 from lib.system.disk_budget import BudgetedDownload, DiskBudget, DiskBusy, DiskTooSmall
@@ -40,7 +39,7 @@ from lib.telegram.general.errors import get_timeout_from_error_client, get_timeo
 from lib.telegram.general.message_master import outer_sender, message_editor, message_deleter, message_master, \
     render_messages
 from lib.tools.logger import Logger
-from tools.audio_processing import compress_audio
+from tools.audio_processing import audio_duration_seconds, compress_audio
 
 headers = requesterModule.STD_REQUEST_HEADERS
 
@@ -184,6 +183,8 @@ class Sender:
         self.lang_codes_by_utg = lang_codes_by_utg
         self.bitrates_tg = bitrates_tg
         self.podcast_info = podcast_info
+        # The player's duration is separate from the feed data used for summaries.
+        self._audio_duration = telegram_duration(link, podcast_info.get('duration_sec') or 0)
         self.withStatusMessage = with_status_message
         self.consume_notify = bool(consume_notify)
         # the outbox action: 'rec' (a click, counts toward the free limit) or 'circle'
@@ -862,6 +863,8 @@ class Sender:
         self.__update_status_message("downloading")
         self._file.fetch(requester, self.link, progress=self.__download_file_callback)
         self._refresh_size_from_disk()
+        if self._audio_duration is None:
+            self._audio_duration = audio_duration_seconds(self._file.path)
 
     def _refresh_size_from_disk(self):
         size = self._file.size_bytes() if self._file is not None else 0
@@ -997,7 +1000,7 @@ class Sender:
             'chat_id': chat_id,
             'file_id': 'fileid',
             'bot_name': botName,
-            'duration_sec': self.podcast_info['duration_sec'],
+            'duration_sec': self._audio_duration or 0,  # MTProto requires an integer
             'channel_name': telegram_html.plain_text(self.podcast_info['chName']),
             'message_text': caption,
             # the same buttons as a Bot API upload: Summary too
@@ -1105,7 +1108,7 @@ class Sender:
         try:
             message = self.bot.send_audio(
                 chat_id=chat_id, audio=audio,
-                duration=self.podcast_info['duration_sec'],
+                duration=self._audio_duration,
                 performer=telegram_html.plain_text(self.podcast_info['chName']),
                 title=telegram_html.plain_text(self.podcast_info['title']),
                 caption=record_message_text,
@@ -1122,7 +1125,7 @@ class Sender:
             self._rewind(audio)
             message = self.bot.send_audio(
                 chat_id=chat_id, audio=audio,
-                duration=self.podcast_info['duration_sec'],
+                duration=self._audio_duration,
                 performer=telegram_html.plain_text(self.podcast_info['chName']),
                 title=telegram_html.plain_text(self.podcast_info['title']))
             # Same markup would fail the same way: say it as plain text.
@@ -1168,7 +1171,7 @@ class Sender:
             description_chars=rich_message.DESCRIPTION_CHARS)
         return rich_message.send_audio(
             self.bot, chat_id, audio, html_text,
-            duration=self.podcast_info['duration_sec'],
+            duration=self._audio_duration,
             performer=telegram_html.plain_text(self.podcast_info['chName']),
             title=telegram_html.plain_text(self.podcast_info['title']),
             reply_markup=self.get_next_ep_button(lang_code=self.lang_codes_by_utg[chat_id], chat_id=chat_id),

@@ -1,10 +1,11 @@
-"""How an episode reaches Telegram, decided from its size alone. No I/O.
+"""How an episode reaches Telegram, by size and source. No I/O.
 
 Sender executes these decisions; this module only names them, so the
 limits and their order live in one place and can be tested directly.
 """
 import enum
 
+from lib.net.enclosure import host_from_url
 from lib.telegram import limits
 
 
@@ -21,6 +22,16 @@ def may_download(itunes_listed: bool, trust_rss_podcasts: bool) -> bool:
     only go by URL (Telegram fetches them) and are never downloaded here.
     """
     return itunes_listed or trust_rss_podcasts
+
+
+def telegram_duration(link: str, feed_seconds: int) -> int | None:
+    """iVoox can advertise a whole episode but serve shorter audio at the enclosure.
+    Don't override Telegram's player metadata with that duration, even for a 'full' item.
+    """
+    host = (host_from_url(link) or '').rstrip('.')
+    if host == 'ivoox.com' or host.endswith('.ivoox.com'):
+        return None
+    return feed_seconds
 
 
 def fetch_by_url_first(size_mb: float) -> bool:

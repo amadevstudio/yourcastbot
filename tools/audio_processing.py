@@ -6,6 +6,18 @@ import datetime
 from lib.tools.logger import logger
 
 
+def audio_duration_seconds(path: str) -> int | None:
+	"""Best-effort duration of a local file, in whole seconds for Telegram."""
+	try:
+		info = mutagen.File(path, easy=True).info
+		if getattr(info, 'sketchy', False):
+			return None
+		seconds = round(info.length)
+		return seconds if 0 < seconds < 2 ** 31 else None
+	except Exception:  # unknown format, invalid length or unreadable tags never block delivery
+		return None
+
+
 def compress_audio(fname, bitrate):
 	try:
 		print(
