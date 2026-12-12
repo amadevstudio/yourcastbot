@@ -5,8 +5,9 @@ from app.i18n.messages import get_message, emojiCodes
 from app.jobs.nosub_digest import DIGEST_TOGGLE_ACTION, digest_enabled
 from app.routes.message_tools import go_back_inline_markup
 from app.routes.ptypes import ControllerParams
-from app.service.ai import auto as ai_auto, paid_models, summary as ai_summary
+from app.service.ai import auto as ai_auto, paid_models, summary as ai_summary, voice as ai_voice
 from app.service.plan import entitlements
+from app.service.studio import screens as studio_screens
 from app.service.record.text_format import (
     EPISODE_FORMAT_ACTIONS, SEPARATE, user_format)
 from config import db_path
@@ -44,30 +45,26 @@ def episode_format_buttons(language_code, value) -> list[list[InlineButtonData]]
     return rows
 
 
-def summary_language_label(language_code, preference) -> str:
-    return get_message(
-        "summaryLanguageMine" if preference == ai_summary.MINE else "summaryLanguageOriginal",
-        language_code)
+AI_LANGUAGE_ACTION = 'aiLang'
 
 
-def summary_language_buttons(language_code, preference) -> list[list[InlineButtonData]]:
-    """One button per choice; the current one is marked (the episode's language by default)."""
-    current = ai_summary.MINE if preference == ai_summary.MINE else ai_summary.ORIGINAL
-    rows: list[list[InlineButtonData]] = []
-    for action, choice in ai_summary.LANGUAGE_ACTIONS.items():
-        mark = emojiCodes['whiteHeavyCheckMark'] + " " if choice == current else ""
-        rows.append([{
-            'text': mark + summary_language_label(language_code, choice),
-            'callback_data': {'tp': action},
-        }])
+def ai_languages() -> list[tuple[str, str, str]]:
+    """The language choices of the AI page, in order: (key in the button, label, users.flags key)."""
+    rows = [('e', 'aiLangEpisodes', ai_summary.LANGUAGE_FLAG), ('v', 'aiLangVoice', ai_voice.LANGUAGE_FLAG)]
+    if studio_screens.enabled():
+        rows.append(('s', 'aiLangStudio', studio_screens.LANGUAGE_FLAG))
     return rows
 
 
-def _stored_summary_language(user, flag=ai_summary.LANGUAGE_FLAG):
+def ai_language_value(language_code, preference) -> str:
+    return get_message('aiLangMine' if preference == ai_summary.MINE else 'aiLangOriginal', language_code)
+
+
+def _flags(user) -> dict:
     try:
-        return json.loads(user['flags'] or '{}').get(flag)
+        return json.loads(user['flags'] or '{}')
     except (KeyError, IndexError, TypeError, ValueError, AttributeError):
-        return None
+        return {}
 
 
 def _stored_episode_format(user):
@@ -112,10 +109,10 @@ def open_episode_text_settings(data: ControllerParams):
         construct_episode_text_message(data['language_code'], data['chat_id']))
 
 
-def open_summary_settings(data: ControllerParams):
+def open_ai_settings(data: ControllerParams):
     render_messages(
         data['chat_id'],
-        construct_summary_message(data['language_code'], data['chat_id']))
+        construct_ai_message(data['language_code'], data['chat_id']))
 
 
 def open_reminder_settings(data: ControllerParams):
@@ -135,25 +132,7 @@ def construct_settings_message(language_code, chat_id) -> list[MessageStructures
     }
     keyboard: list[list[InlineButtonData]] = [[episode_text_button]]
     if ai_summary.enabled():
-        keyboard.append([{
-            'text': get_message("settingsSummaryTitle", language_code) + " · "
-                    + summary_language_label(language_code, _stored_summary_language(user)),
-            'callback_data': {'tp': 'settsSum'},
-        }])
-    if ai_summary.enabled():
-        keyboard.append([{
-            'text': get_message('settingsVoiceTitle', language_code) + ' · '
-                    + get_message('summaryLanguageMine' if _stored_summary_language(user, 'voice_summary_language') == 'mine'
-                                  else 'settingsVoiceOriginal', language_code),
-            'callback_data': {'tp': 'v', 'p': ':lang'},
-        }])
-    from app.service.studio import screens as studio
-    if studio.enabled():
-        studio_label = ('summaryLanguageMine' if _stored_summary_language(user, studio.LANGUAGE_FLAG) == 'mine'
-                        else 'studioLanguageOriginal')
-        keyboard.append([{'text': get_message('studioLanguage', language_code) + ' · '
-                           + get_message(studio_label, language_code),
-                          'callback_data': {'tp': studio.ACTION, 'p': ':lang'}}])
+        keyboard.append([{'text': get_message('settingsAiTitle', language_code), 'callback_data': {'tp': 'settsSum'}}])
     if show_digest_reminder_settings(has_bot_subscription):
         reminders_button: InlineButtonData = {
             'text': get_message("settingsRemindersTitle", language_code) + " · "
@@ -177,21 +156,20 @@ def construct_episode_text_message(language_code, chat_id) -> list[MessageStruct
     return _screen(text, keyboard)
 
 
-def _stored_auto_summary(user) -> bool:
-    try:
-        return bool(json.loads(user['flags'] or '{}').get(ai_auto.FLAG))
-    except (KeyError, IndexError, TypeError, ValueError, AttributeError):
-        return False
-
-
-def construct_summary_message(language_code, chat_id) -> list[MessageStructuresInterface]:
+def construct_ai_message(language_code, chat_id) -> list[MessageStructuresInterface]:
+    """Every AI choice: the summaries' language of each kind (a tap switches it), summaries of new
+    episodes, and better models for a chat that pays."""
     user, _ = _read_user(chat_id)
-    text = ("<b>" + get_message("settingsSummaryTitle", language_code) + "</b>\n\n"
-            + get_message("summaryLanguageHelp", language_code) + "\n\n"
+    flags = _flags(user)
+    text = ("<b>" + get_message("settingsAiTitle", language_code) + "</b>\n\n"
+            + get_message("settingsAiHelp", language_code) + "\n\n"
             + get_message("summaryAutoHelp", language_code))
-    keyboard = summary_language_buttons(language_code, _stored_summary_language(user))
+    keyboard: list[list[InlineButtonData]] = [[{
+        'text': get_message(label, language_code) + ' · ' + ai_language_value(language_code, flags.get(flag)),
+        'callback_data': {'tp': AI_LANGUAGE_ACTION, 'k': key},
+    }] for key, label, flag in ai_languages()]
     keyboard.append([{
-        'text': get_message('summaryAutoOn' if _stored_auto_summary(user) else 'summaryAutoOff', language_code),
+        'text': get_message('summaryAutoOn' if flags.get(ai_auto.FLAG) else 'summaryAutoOff', language_code),
         'callback_data': {'tp': ai_auto.TOGGLE_ACTION},
     }])
     # better models: a chat that paid and has a plan running sees the switch, nobody else
@@ -292,16 +270,38 @@ def set_episode_format_handler(episode_format):
     return set_episode_format
 
 
-def set_summary_language_handler(choice):
-    def set_summary_language(data: ControllerParams):
-        db_users = SQLighter(db_path)
-        try:
-            db_users.set_user_flag(data['chat_id'], ai_summary.LANGUAGE_FLAG, choice)
-        finally:
-            db_users.close()
+def _set_flag(chat_id, flag, value):
+    db_users = SQLighter(db_path)
+    try:
+        db_users.set_user_flag(chat_id, flag, value)
+    finally:
+        db_users.close()
 
-        notify(data['callback'], data['message'], summary_language_label(data['language_code'], choice))
-        _redraw(data, construct_summary_message(data['language_code'], data['chat_id']))
+
+def toggle_ai_language(data: ControllerParams):
+    """A line of the AI page: that kind's summaries switch between the original language and Telegram's."""
+    try:
+        key = json.loads(data['callback'].data)['k']
+        label, flag = next((label, flag) for k, label, flag in ai_languages() if k == key)
+    except (AttributeError, KeyError, TypeError, ValueError, StopIteration):
+        notify(data['callback'], data['message'], get_message('screenOutdated', data['language_code']))
+        _redraw(data, construct_ai_message(data['language_code'], data['chat_id']))
+        return
+    user, _ = _read_user(data['chat_id'])
+    choice = ai_summary.ORIGINAL if _flags(user).get(flag) == ai_summary.MINE else ai_summary.MINE
+    _set_flag(data['chat_id'], flag, choice)
+    notify(data['callback'], data['message'],
+           get_message(label, data['language_code']) + ': ' + ai_language_value(data['language_code'], choice))
+    _redraw(data, construct_ai_message(data['language_code'], data['chat_id']))
+
+
+def set_summary_language_handler(choice):
+    """The episodes' language buttons of the summaries page before the AI page (old messages)."""
+    def set_summary_language(data: ControllerParams):
+        _set_flag(data['chat_id'], ai_summary.LANGUAGE_FLAG, choice)
+        notify(data['callback'], data['message'], get_message('aiLangEpisodes', data['language_code']) + ': '
+               + ai_language_value(data['language_code'], choice))
+        _redraw(data, construct_ai_message(data['language_code'], data['chat_id']))
 
     return set_summary_language
 
@@ -321,7 +321,7 @@ def toggle_auto_summary(data: ControllerParams):
     if without_plan and rights.grant:
         text = get_message('aiGrantNoAi', data['language_code']) + ' ' + text
     notify(data['callback'], data['message'], text, alert=without_plan)
-    _redraw(data, construct_summary_message(data['language_code'], data['chat_id']))
+    _redraw(data, construct_ai_message(data['language_code'], data['chat_id']))
 
 
 def toggle_paid_models(data: ControllerParams):
@@ -332,14 +332,10 @@ def toggle_paid_models(data: ControllerParams):
         notify(data['callback'], data['message'], get_message('screenOutdated', data['language_code']))
     else:
         enabled = kind != paid_models.ON
-        db_users = SQLighter(db_path)
-        try:
-            db_users.set_user_flag(data['chat_id'], paid_models.FLAG, 1 if enabled else 0)
-        finally:
-            db_users.close()
+        _set_flag(data['chat_id'], paid_models.FLAG, 1 if enabled else 0)
         notify(data['callback'], data['message'],
                get_message('paidModelsOn' if enabled else 'paidModelsOff', data['language_code']))
-    _redraw(data, construct_summary_message(data['language_code'], data['chat_id']))
+    _redraw(data, construct_ai_message(data['language_code'], data['chat_id']))
 
 
 def use_separate_episode_format(data: ControllerParams):

@@ -298,6 +298,10 @@ class RouteMap:
                     'method': settingsModule.set_summary_language_handler(choice),
                     'state_independent': True,
                 } for action, choice in ai_summary.LANGUAGE_ACTIONS.items()},
+                settingsModule.AI_LANGUAGE_ACTION: {
+                    'method': settingsModule.toggle_ai_language,
+                    'state_independent': True,
+                },
                 ai_auto.TOGGLE_ACTION: {
                     'method': settingsModule.toggle_auto_summary,
                     'state_independent': True,
@@ -315,7 +319,7 @@ class RouteMap:
         },
 
         'settsSum': {
-            'method': settingsModule.open_summary_settings,
+            'method': settingsModule.open_ai_settings,
             'available_from': ['call'],
         },
 

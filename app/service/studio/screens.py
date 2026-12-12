@@ -9,12 +9,19 @@ get (the owner's call, 2026-12-09):
   its questions of the day (usage kind 'ask', ref 'studio:<ref>'); cached per text and language, and a
   cached one is free for anyone, as an episode's summary is. No AI: what each plan gives and their invoices.
 - "Full text": the text as read, a .txt file, for everyone: it costs nothing.
-- "Podcast": a plan paid for only (`studio_minutes`): the lengths that fit the minutes left; a tap reserves
-  them (one transaction: two taps reserve once) and queues it for the jobs role
-  (app/jobs/studio_watcher.py), which edits the card as it goes and sends the audio replying to the text.
+- "Podcast": a plan paid for only (`studio_minutes`): the lengths that fit the minutes left (`lengths`, by
+  the text's size); a tap reserves them (one transaction: two taps reserve once) and queues a row of its
+  own for the jobs role (app/jobs/studio_watcher.py), which edits the card as it goes, sends the audio
+  replying to the text and puts the card back, so another length can be made.
   The same text's podcast made before (same language, length, model and voices) is sent again by its
   file_id at once and charges no minutes. Without a paid plan, or with too few minutes, the button says
   why in a message of its own, with the plans or a bigger one.
+
+Summaries and podcasts come in the chat's language for links and files (users.flags `studio_language`:
+the source's or the Telegram client's). Until it is chosen the card says which and has a Language button
+(the choice is drawn on the card); the first summary or podcast keeps the source's. Then it is in
+/settings, AI. Every screen of the card is the card edited, never a message of its own; what comes as a
+message is a result (a summary, a file, the audio) or an offer with invoices.
 
 The text is kept a day for the card's buttons. Buttons carry {"tp": "st", "p": "<ref>:<action>"}: state
 independent, checked against the chat on every tap (another chat's or a forged ref does nothing). Outside
@@ -32,8 +39,10 @@ from lib.markup import telegram_html
 from lib.tools.logger import logger
 
 ACTION = 'st'
-CANCEL, SUMMARY, TEXT, PODCAST = 'x', 's', 't', 'p'
+CANCEL, SUMMARY, TEXT, PODCAST, SHOW, LANGUAGE = 'x', 's', 't', 'p', 'show', 'lang'
 LANGUAGE_FLAG = 'studio_language'
+# the podcast's lengths: one minute per so many words of the text, at most so many minutes
+LENGTH_WORDS = (350, 175)
 
 
 def enabled() -> bool:
@@ -52,10 +61,11 @@ def button(text, ref, action) -> dict:
 
 
 def lengths(text: str) -> tuple[int, ...]:
-    # Character count also covers dense scripts and text without spaces.
+    """The podcast's lengths offered for `text`, minutes: a short and a detailed one (once when they are
+    the same). Words, or characters / 8 for scripts written without spaces."""
     size = max(len(text.split()), (len(text) + 7) // 8)
-    return tuple(dict.fromkeys(max(1, min(cap, (size + step - 1) // step))
-                               for cap, step in zip(config.studio_length_caps, (350, 175))))
+    return tuple(dict.fromkeys(max(1, min(cap, -(-size // words)))
+                               for cap, words in zip(config.studio_length_caps, LENGTH_WORDS)))
 
 
 def minutes_of(level) -> int:
@@ -93,18 +103,19 @@ def text_buttons(job, lang) -> list:
     return [button(tr('studioSummary', lang), job['ref'], SUMMARY), button(tr('studioText', lang), job['ref'], TEXT)]
 
 
-def send_status(chat, text, reply_to=None) -> int | None:
-    from lib.telegram.general.message_master import outer_sender
-    sent = outer_sender(chat, [{'type': 'text', 'text': text, 'reply_to': reply_to}])
-    return sent[0].get('id') if sent else None
+def status_card(job, lang, status) -> dict:
+    """The card while its podcast is on its way: the head, the status, Summary and Full text."""
+    return {'type': 'text', 'disable_web_page_preview': True, 'text': _head(job, lang) + '\n\n' + status,
+            'reply_markup': [text_buttons(job, lang)]}
 
 
-def card(job, chat_id, lang) -> dict:
-    """The draft's card: Summary, Full text, and the podcast's lengths that fit the minutes left (else one
-    Podcast button that says why not)."""
+def card(job, chat_id, lang, note='') -> dict:
+    """The card: Summary, Full text, the podcast's lengths that fit the minutes left (else one Podcast
+    button that says why not), the language while it is not chosen, Cancel. `note`: what came of the last
+    podcast, over the offer."""
     from app.i18n.messages import get_message as tr
     from app.service.plan import entitlements
-    text = _head(job, lang) + '\n\n' + tr('studioOffer', lang) + '\n'
+    text = _head(job, lang) + '\n\n' + (note + '\n\n' if note else '') + tr('studioOffer', lang) + '\n'
     limit = int(entitlements.of(chat_id).get('studio_minutes') or 0) * 60
     podcast = [button(tr('studioPodcast', lang), job['ref'], PODCAST)]
     if not limit:
@@ -116,14 +127,26 @@ def card(job, chat_id, lang) -> dict:
         if fit:
             podcast = [button(tr('studioLength', lang).format(minutes=minutes), job['ref'], 'd%d' % minutes)
                        for minutes in fit]
+    last = [button(tr('studioCancel', lang), job['ref'], CANCEL)]
+    if language_preference(chat_id) is None:
+        text += '\n\n%s: %s' % (tr('studioLanguage', lang), tr('studioLanguageOriginal', lang))
+        last.insert(0, button(tr('studioLanguage', lang), job['ref'], LANGUAGE))
+    return {'type': 'text', 'disable_web_page_preview': True, 'text': text,
+            'reply_markup': [text_buttons(job, lang), podcast, last]}
+
+
+def language_screen(job, chat_id, lang) -> dict:
+    """The card's language choice; a choice or Back draws the card again."""
+    from app.i18n.messages import get_message as tr
+    current = language_preference(chat_id) or 'original'
+    rows = [[button(('✅ ' if choice == current else '') + tr(key, lang), job['ref'], LANGUAGE + '.' + choice)]
+            for choice, key in (('original', 'studioLanguageOriginal'), ('mine', 'summaryLanguageMine'))]
+    rows.append([button(tr('goBack', lang), job['ref'], SHOW)])
     return {'type': 'text', 'disable_web_page_preview': True,
-            'reply_markup': [text_buttons(job, lang), podcast,
-                             [button(tr('studioLanguage', lang), job['ref'], 'lang'),
-                              button(tr('studioCancel', lang), job['ref'], CANCEL)]],
-            'text': text}
+            'text': _head(job, lang) + '\n\n' + tr('studioLanguageHelp', lang), 'reply_markup': rows}
 
 
-def podcast_refusal(job, chat_id, lang) -> dict:
+def podcast_refusal(job, chat_id, lang) -> dict | None:
     """Why the Podcast button makes none: no plan paid for (the plans and their invoices), or too few
     minutes left (a bigger plan: the Stars page and change-plan; the top plan: when they come back)."""
     from app.i18n.messages import get_message as tr
@@ -138,7 +161,7 @@ def podcast_refusal(job, chat_id, lang) -> dict:
     left = max(limit - studio.used_seconds(chat_id), 0)
     offered = lengths(job['text'])
     if left >= offered[0] * 60:
-        return card(job, chat_id, lang)
+        return None  # they came back since the card was drawn
     text = tr('studioQuota', lang).format(left=left // 60, limit=limit // 60, needed=offered[0])
     if rights.level >= features.top_level():
         return {'type': 'text', 'disable_web_page_preview': True, 'text': text + ' ' + tr('studioQuotaBack', lang)}
@@ -310,36 +333,44 @@ def open_page(data, url) -> bool | None:
     return _send_card(chat, lang, found, reply_to)
 
 
-def language_preference(chat_id, choice=None):
+def language_preference(chat_id):
+    """users.flags `studio_language`: 'original', 'mine', or None until chosen."""
     from config import db_path
     from db.sqliteAdapter import SQLighter
     db = SQLighter(db_path)
     try:
-        if choice is not None:
-            db.set_user_flag(chat_id, LANGUAGE_FLAG, choice)
-            return choice
         return db.get_user_flag(chat_id, LANGUAGE_FLAG)
     finally:
         db.close()
 
 
+def remember_language(chat_id, choice):
+    from config import db_path
+    from db.sqliteAdapter import SQLighter
+    db = SQLighter(db_path)
+    try:
+        db.set_user_flag(chat_id, LANGUAGE_FLAG, choice)
+    finally:
+        db.close()
+
+
 def language(chat_id, lang) -> str:
+    """The language a summary or a podcast is made in (the source's until chosen)."""
     from app.service.ai import summary
     return summary.summary_language(language_preference(chat_id), lang)
 
 
-def language_screen(lang, preference, ref='', resume='') -> dict:
-    from app.i18n.messages import get_message as tr
-    rows = []
-    for choice, key in (('original', 'studioLanguageOriginal'), ('mine', 'summaryLanguageMine')):
-        mark = '✅ ' if choice == preference else '🌍 '
-        action = 'lang.' + choice + ('.' + resume if resume else '')
-        rows.append([button(mark + tr(key, lang), ref, action)])
-    return {'type': 'text', 'text': tr('studioLanguageHelp', lang), 'reply_markup': rows}
+def keep_language(chat_id):
+    """The first summary or podcast given keeps the language the card said (the source's): the card asks
+    no more, /settings has it."""
+    from app.service.ai import summary
+    if language_preference(chat_id) is None:
+        remember_language(chat_id, summary.ORIGINAL)
 
 
 def callback(data):
-    """Summary, Full text, Podcast (why not), a length (`m<minutes>`) or Cancel under a card."""
+    """A button of a card: Summary, Full text, Podcast (why not), a length (`d<minutes>`), Language and its
+    choices, back to the card, Cancel. Each screen is the card edited."""
     from app.controller.general.notify import notify
     from app.i18n.messages import get_message as tr
     from app.service import analytics_events
@@ -351,111 +382,126 @@ def callback(data):
         ref, action = str(json.loads(data['callback'].data)['p']).split(':', 1)
     except (KeyError, TypeError, ValueError):
         return
-    job = studio.readable(ref, chat) if ref else None
-    if not enabled() or (job is None and (ref or not action.startswith('lang'))):
-        notify(data['callback'], data['message'], tr('screenOutdated', lang))
-        return
     message_id = data['message'].message_id
-    preference = language_preference(chat)
-    if action == 'lang':
-        notify(data['callback'], data['message'], '')
-        outer_sender(chat, [language_screen(lang, preference, ref)])
-        return
-    if action.startswith('lang.'):
-        parts = action.split('.')
-        if len(parts) not in (2, 3) or parts[1] not in ('original', 'mine') or (len(parts) == 3 and not job):
-            notify(data['callback'], data['message'], tr('screenOutdated', lang))
-            return
-        preference = language_preference(chat, parts[1])
-        if len(parts) == 2:
-            notify(data['callback'], data['message'], '')
-            message_editor(chat, language_screen(lang, preference, ref), message_id)
-            return
+
+    def toast(text='', alert=False):
+        notify(data['callback'], data['message'], text, alert=alert)
+
+    def draw(message):
         try:
-            message_editor(chat, {'type': 'text', 'text': tr('studioLanguageSaved', lang)}, message_id)
-        except Exception as e:
-            logger.warn('studio/language prompt:', type(e).__name__)
-        action = parts[2]
+            message_editor(chat, message, message_id)
+        except Exception as e:  # not modified, too old: the tap is answered anyway
+            logger.warn('studio/card:', type(e).__name__, e)
+
+    if not enabled():
+        toast(tr('screenOutdated', lang))
+        return
+    if not ref and action == LANGUAGE:  # the line of /settings before the AI page
+        from app.controller.builders.settingsModule import construct_ai_message
+        toast()
+        draw(construct_ai_message(lang, chat)[0])
+        return
+    job = studio.readable(ref, chat)
     if job is None:
+        toast(tr('screenOutdated', lang))
         return
 
     def track(output, allowed=True, **extra):
         analytics_events.track(chat, 'studio_requested', dict({'kind': job['kind'], 'output': output,
                                                                'allowed': bool(allowed)}, **extra))
+    if action == SHOW:
+        toast()
+        draw(card(job, chat, lang))
+        return
+    if action == LANGUAGE:
+        toast()
+        draw(language_screen(job, chat, lang))
+        return
+    if action.startswith(LANGUAGE + '.'):
+        choice = action.split('.')[1]
+        if choice not in ('original', 'mine'):
+            toast(tr('screenOutdated', lang))
+            return
+        remember_language(chat, choice)
+        toast(tr('summaryLanguageMine' if choice == 'mine' else 'studioLanguageOriginal', lang))
+        draw(card(job, chat, lang))
+        return
     if action == CANCEL:
         if studio.in_flight(chat):
-            notify(data['callback'], data['message'], tr('studioBusy', lang), alert=True)
+            toast(tr('studioBusy', lang), alert=True)
             return
-        cancelled = studio.cancel(ref, chat)
-        notify(data['callback'], data['message'], tr('studioCancelled' if cancelled else 'screenOutdated', lang))
+        if not studio.cancel(ref, chat):
+            toast(tr('screenOutdated', lang))
+            return
+        toast()
+        draw({'type': 'text', 'text': tr('studioCancelled', lang)})
         return
     if action == SUMMARY:
-        notify(data['callback'], data['message'], '')
-        if preference is None:
-            outer_sender(chat, [language_screen(lang, preference, ref, action)])
-            return
+        toast()
         result = send_summary(job, chat, lang)
+        if result != 'refused':
+            keep_language(chat)
         track('summary', result != 'refused', cached=result == 'cached')
         return
     if action == TEXT:
-        notify(data['callback'], data['message'], '')
+        toast()
         send_text(job, chat, lang)
         track('text')
         return
     if action == PODCAST:
-        notify(data['callback'], data['message'], '')
-        outer_sender(chat, [podcast_refusal(job, chat, lang)])
-        track('podcast', False)
+        toast()
+        refusal = podcast_refusal(job, chat, lang)
+        if refusal is None:
+            draw(card(job, chat, lang))
+        else:
+            outer_sender(chat, [refusal])
+            track('podcast', False)
         return
     offered = {'d%d' % minutes: minutes for minutes in lengths(job['text'])}
-    # Keep numeric durations on cards sent before the length formula changed.
-    if job.get('card_message') == message_id:
-        offered['m5'] = 5
-        if len(job['text'].split()) >= 1200:
-            offered['m10'] = 10
     if action not in offered:
-        notify(data['callback'], data['message'], tr('screenOutdated', lang))
+        toast(tr('screenOutdated', lang))
+        draw(card(job, chat, lang))
         return
     minutes = offered[action]
     rights = entitlements.of(chat)
     limit = int(rights.get('studio_minutes') or 0) * 60
     if not limit:
-        notify(data['callback'], data['message'], '')
+        toast()
         outer_sender(chat, [podcast_refusal(job, chat, lang)])
+        draw(card(job, chat, lang))
         track('podcast', False, minutes=minutes)
         return
     if studio.in_flight(chat):
-        notify(data['callback'], data['message'], tr('studioBusy', lang), alert=True)
-        return
-    if preference is None and action.startswith('d'):
-        notify(data['callback'], data['message'], '')
-        outer_sender(chat, [language_screen(lang, preference, ref, action)])
+        toast(tr('studioBusy', lang), alert=True)
         return
     language_asked = language(chat, lang)
     variant = podcast_variant(language_asked, minutes)
     file_id = studio.cached(job['text_hash'], studio.PODCAST, variant)
     if file_id and send_cached_podcast(job, chat, lang, file_id):
-        notify(data['callback'], data['message'], '')
+        toast()
+        keep_language(chat)
         track('podcast', minutes=minutes, cached=True)
         return
     if file_id:
         studio.forget(job['text_hash'], studio.PODCAST, variant)
     spend = quota.budget(chat)
     if spend is not None and not spend.fits(minutes * config.studio_tts_usd_minute):
-        notify(data['callback'], data['message'], '')
+        toast()
         outer_sender(chat, [offer.budget_message(lang, rights.level)])
         return
-    result, job_id = studio.start(ref, chat, minutes, limit, language_asked)
+    result, new_ref = studio.start(ref, chat, minutes, limit, language_asked, message_id)
     track('podcast', result == studio.STARTED, minutes=minutes, cached=False)
     if result == studio.BUSY:
-        notify(data['callback'], data['message'], tr('studioBusy', lang), alert=True)
-        return
-    notify(data['callback'], data['message'], tr('screenOutdated', lang) if result == studio.GONE else '')
-    if result == studio.STARTED:
-        progress_id = None
-        try:
-            progress_id = send_status(chat, tr('studioQueued', lang), job.get('reply_to'))
-        finally:
-            studio.set_status_message(job_id, progress_id)
-    elif result == studio.QUOTA:
-        outer_sender(chat, [podcast_refusal(job, chat, lang)])
+        toast(tr('studioBusy', lang), alert=True)
+    elif result == studio.GONE:
+        toast(tr('screenOutdated', lang))
+    elif result == studio.QUOTA:  # the plan or the minutes changed since the card was drawn
+        toast()
+        refusal = podcast_refusal(job, chat, lang)
+        if refusal is not None:
+            outer_sender(chat, [refusal])
+        draw(card(job, chat, lang))
+    else:
+        toast()
+        keep_language(chat)
+        draw(status_card(studio.job(new_ref), lang, tr('studioQueued', lang)))

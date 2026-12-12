@@ -164,8 +164,7 @@ def worker_cases(tmp):
     if have_ffmpeg:
         ref = studio.create_draft(CHAT, 'link', 'https://example.com/foxes', 'Fox <notes>', TEXT, reply_to=55,
                                   ui_lang='en')
-        _, job_id = studio.start(ref, CHAT, 5, 20 * 60)
-        studio.set_status_message(job_id, 77)
+        studio.start(ref, CHAT, 5, 20 * 60, message_id=77)
         job = studio.claim()
         _assert(studio_watcher.handle(job, None, send=send, edit=edit), "the podcast is made")
         made = studio.job(job['ref'])
@@ -176,8 +175,9 @@ def worker_cases(tmp):
                 "charged what it lasts")
         _assert(studio.cached(made['text_hash'], studio.PODCAST, studio_watcher.screens.podcast_variant(None, 5)) == 'AUDIO-ID',
                 "the audio's file_id is cached for the same text")
-        _assert(any('part 1 of' in text for _, text, _ in edits) and 'ready' in edits[-1][1] and edits[-1][2] == 77,
-                "the card says each part, then ready")
+        _assert(any('part 1 of' in text for _, text, _ in edits) and 'ready' in edits[-1][1] and edits[-1][2] == 77
+                and all(message_id == 77 for _, _, message_id in edits),
+                "the card itself says each part, then ready: no message of its own")
         _assert(usage.ai_spent_since(CHAT, 0) > 0.004, "its cost is in the AI spend")
         _assert(events[-1][0] == 'studio_ready' and 'Fox' not in json.dumps(events[-1][1]),
                 "studio_ready says lengths, never the title or the text")
@@ -188,8 +188,7 @@ def worker_cases(tmp):
         print("--  no ffmpeg here: the MP3 part is skipped")
 
     second = studio.create_draft(CHAT, 'file', 'notes.pdf', 'Notes', TEXT, ui_lang='en')
-    _, job_id = studio.start(second, CHAT, 5, 20 * 60)
-    studio.set_status_message(job_id, 78)
+    studio.start(second, CHAT, 5, 20 * 60, message_id=78)
     openrouter.post = lambda path, session=None, **kwargs: _completion('A: only one host here')
     for attempt in (1, 2):
         job = studio.claim()
@@ -201,8 +200,7 @@ def worker_cases(tmp):
     openrouter.post = lambda path, session=None, **kwargs: _completion(DIALOGUE)
     if have_ffmpeg:
         third = studio.create_draft(OTHER, 'file', 'n.txt', 'N', TEXT, ui_lang='en')
-        _, job_id = studio.start(third, OTHER, 5, 20 * 60)
-        studio.set_status_message(job_id, 79)
+        studio.start(third, OTHER, 5, 20 * 60, message_id=79)
         job = studio.claim()
         studio_watcher.handle(job, None, send=lambda job, rec: False, edit=edit)
         _assert(studio.job(job['ref'])['status'] == studio.PENDING and studio.used_seconds(OTHER) == 300,
@@ -227,7 +225,9 @@ def card_cases():
     asked = {'left': 1}
     quota.questions = lambda chat, now=None, database=None: quota.Questions(
         plans.get(chat, 0) > 0 and asked['left'] > 0, 20 if plans.get(chat, 0) else 0, asked['left'])
-    screens.language_preference = lambda chat, choice=None: choice or 'original'
+    languages = {}
+    screens.language_preference = lambda chat: languages.get(chat)
+    screens.remember_language = lambda chat, choice: languages.__setitem__(chat, choice)
     toasts, edits, sent, files, events = [], [], [], [], []
     notify_module.notify = lambda call, message, text, alert=False, **kw: toasts.append((text, alert))
     master.message_editor = lambda chat, message, message_id: edits.append((chat, message))
@@ -298,12 +298,16 @@ def card_cases():
     tap(CHAT, short + ':d8')
     _assert(studio.job(short)['status'] == studio.DRAFT and toasts[-1][0].startswith('This screen'),
             "the detailed length of a longer card is refused for a short text")
+    count = len(sent)
     tap(CHAT, ref + ':d8')
     tap(CHAT, ref + ':d8')
     job = studio.claim()
-    _assert(studio.job(ref)['status'] == studio.DRAFT and job['minutes'] == 8
-            and studio.used_seconds(CHAT) >= 480 and 'Queued' in sent[-1]['text'],
-            "the separate queued message reserves the minutes and the card stays reusable")
+    _assert(studio.job(ref)['status'] == studio.DRAFT and job['minutes'] == 8 and job['card_message'] == 90
+            and studio.used_seconds(CHAT) >= 480 and 'Queued' in edits[-1][1]['text'] and len(sent) == count,
+            "a length reserves the minutes once and the card itself says it is queued, no message of its own")
+    _assert([b['text'] for b in edits[-1][1]['reply_markup'][0]] == ['📝 Summary', '📄 Full text']
+            and job['ref'] in edits[-1][1]['reply_markup'][0][0]['callback_data'],
+            "while it is made the card keeps Summary and Full text, carried by the podcast's row")
     studio.finish(job['id'], 60, 0)
 
     again = studio.create_draft(CHAT, 'file', 'copy.pdf', 'Notes', TEXT * 3, ui_lang='en')
@@ -313,6 +317,26 @@ def card_cases():
     before = studio.used_seconds(CHAT)
     tap(CHAT, again + ':d4')
     _assert(audio == ['FILE-ID-1'] and studio.job(again)['status'] == studio.DRAFT and studio.used_seconds(CHAT) == before, "the same text's podcast made before: sent at once, no minutes")
+
+    # the language: on the card until chosen, chosen on the card itself, then in /settings
+    languages.clear()
+    fresh = studio.create_draft(CHAT, 'file', 'lang.txt', 'Lang', TEXT * 3, ui_lang='en')
+    drawn = screens.card(studio.job(fresh), CHAT, 'en')
+    _assert('🌐 Language: In the source language' in drawn['text']
+            and drawn['reply_markup'][-1][0]['text'] == '🌐 Language', "not chosen: the card says which, and a button")
+    count = len(sent)
+    tap(CHAT, fresh + ':lang')
+    _assert(len(sent) == count and 'summaries and podcasts' in edits[-1][1]['text']
+            and edits[-1][1]['reply_markup'][0][0]['text'].startswith('✅'), "Language: the card turns into the choice")
+    tap(CHAT, fresh + ':lang.mine')
+    _assert(languages[CHAT] == 'mine' and len(sent) == count and '🌐 Language' not in edits[-1][1]['text'],
+            "a choice is kept and the card comes back, without the button")
+    languages.clear()
+    tap(CHAT, fresh + ':s')
+    _assert(languages[CHAT] == 'original', "the first summary keeps the source's language")
+    tap(CHAT, fresh + ':x')
+    _assert(studio.readable(fresh, CHAT) is None and edits[-1][1]['text'].startswith('Cancelled'),
+            "Cancel: the text goes and the card says so")
 
 
 def main():

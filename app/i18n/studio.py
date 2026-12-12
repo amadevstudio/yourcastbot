@@ -94,21 +94,17 @@ _COPY = {
     'Die Website begrenzt die Zahl der Anfragen. Sende den Link später erneut.',
     'האתר מגביל את מספר הבקשות. נסו לשלוח את הקישור מאוחר יותר.',
     'سایت تعداد درخواست‌ها را محدود کرده است. لینک را بعداً دوباره بفرستید.'),
-'studioLanguage': ('🌐 Studio language', '🌐 Язык Студии', '🌐 Idioma do Estúdio', '🌐 Idioma del Estudio',
-                   '🌐 Studio-Sprache', '🌐 שפת הסטודיו', '🌐 زبان استودیو'),
+# the card, until a language is chosen (then it is in /settings, AI)
+'studioLanguage': ('🌐 Language', '🌐 Язык', '🌐 Idioma', '🌐 Idioma', '🌐 Sprache', '🌐 שפה', '🌐 زبان'),
 'studioLanguageOriginal': ('In the source language', 'На языке источника', 'No idioma da fonte',
                            'En el idioma original', 'In der Sprache der Quelle', 'בשפת המקור', 'به زبان منبع'),
 'studioLanguageHelp': (
-    '🌐 Choose the language for podcasts and summaries made from links and files. Studio remembers your choice.',
-    '🌐 Выберите язык подкастов и пересказов из ссылок и файлов. Студия запомнит ваш выбор.',
-    '🌐 Escolha o idioma dos podcasts e resumos feitos a partir de links e arquivos. O Estúdio guarda a escolha.',
-    '🌐 Elige el idioma de los pódcast y resúmenes hechos a partir de enlaces y archivos. El Estudio guarda tu elección.',
-    '🌐 Wähle die Sprache für Podcasts und Zusammenfassungen aus Links und Dateien. Das Studio merkt sich deine Wahl.',
-    '🌐 בחרו את השפה לפודקאסטים ולסיכומים מקישורים ומקבצים. הסטודיו שומר את הבחירה.',
-    '🌐 زبان پادکست‌ها و خلاصه‌های ساخته‌شده از لینک و فایل را انتخاب کنید. استودیو انتخاب شما را ذخیره می‌کند.'),
-'studioLanguageSaved': (
-    '✅ Studio language saved.', '✅ Язык Студии сохранён.', '✅ Idioma do Estúdio salvo.',
-    '✅ Idioma del Estudio guardado.', '✅ Studio-Sprache gespeichert.', '✅ שפת הסטודיו נשמרה.',
-    '✅ زبان استودیو ذخیره شد.'),
+    '🌐 The language of summaries and podcasts made from links and files. Later it is in /settings, AI.',
+    '🌐 Язык пересказов и подкастов из ссылок и файлов. Потом его можно поменять в /settings, раздел "ИИ".',
+    '🌐 O idioma dos resumos e podcasts feitos de links e arquivos. Depois ele fica em /settings, seção "IA".',
+    '🌐 El idioma de los resúmenes y pódcast hechos de enlaces y archivos. Después está en /settings, sección "IA".',
+    '🌐 Die Sprache von Zusammenfassungen und Podcasts aus Links und Dateien. Später findest du sie in /settings unter "KI".',
+    '🌐 השפה של סיכומים ופודקאסטים מקישורים ומקבצים. אחר כך היא ב-/settings, בקטע "AI".',
+    '🌐 زبان خلاصه‌ها و پادکست‌های ساخته‌شده از لینک و فایل. بعداً در /settings، بخش "هوش مصنوعی" است.'),
 }
 TRANSLATIONS = {key: {lang: {'ro_msg': text} for lang, text in zip(LANGS, texts)} for key, texts in _COPY.items()}
