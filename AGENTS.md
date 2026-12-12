@@ -957,6 +957,17 @@ Rules:
 - **Admin broadcasts** are `admin_mail_jobs` processed by a jobs-role
   thread. Do not dump mailings onto rec/circle/send workers. The admin
   HTTP API is a fourth supervisor role (`admin`) bound to localhost.
+  A malformed recipient is recorded and skipped without stopping the job.
+  Mail events store a stable `reason_code` alongside Telegram's error text;
+  only a confirmed Bot API 403 (blocked by the user or user deactivated)
+  for a positive user ID sets `deleted_at`. Subscriptions stay in place.
+  Delivery reasons live in `lib/telegram/general/delivery_errors.py`: the
+  ordinary sender keeps its legacy Bot API text/Telethon fallback and policy;
+  the broadcast uses the strict classifier before updating users.
+  Each result, cursor and status update commits together. Restart requeues
+  running broadcasts from their cursor; the Telegram call itself happens before
+  that commit and can repeat if the worker dies in between.
+  Lock: `python app/admin_web/test_mailer.py`.
 
 ## /usersCount
 

@@ -13,6 +13,7 @@ from db.connection import connect_sqlite
 from db.dbTypes import UserDBType
 from db import payment_effects, payments, plan_grants
 from db.hot_indexes import ensure_hot_path_indexes
+from db.user_status import mark_user_deleted
 
 from lib.tools.logger import logger
 
@@ -1438,13 +1439,7 @@ class SQLighter:
     # Строка не создаётся: chat_id канала сюда тоже прилетает и не должен стать пользователем.
     def mark_user_deleted_tg(self, telegramId) -> bool:
         with self.connection:
-            self.cursor.execute(
-                'UPDATE users SET deleted_at = ? \
-                WHERE telegramId = ? AND deleted_at IS NULL',
-                (
-                    datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
-                    str(telegramId),))
-            marked = self.cursor.rowcount > 0
+            marked = mark_user_deleted(self.connection, telegramId)
             self.connection.commit()
 
             if marked:

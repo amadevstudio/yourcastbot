@@ -84,7 +84,7 @@ export type MailJob = {
   cursor_index: number;
   remaining: number;
   can_resume: boolean;
-  recent_errors: { tgid: string; error: string | null; created_at: string }[];
+  recent_errors: { tgid: string; error: string | null; reason_code?: string | null; created_at: string }[];
   last_error: string | null;
   created_at: string;
   started_at: string | null;
