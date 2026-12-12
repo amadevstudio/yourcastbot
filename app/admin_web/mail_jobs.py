@@ -3,9 +3,10 @@
 from __future__ import annotations
 
 import json
-import os
 import sqlite3
 import threading
+import uuid
+from datetime import datetime, timezone
 from typing import Any, Optional
 
 from app.admin_web.dbutil import connect, row_to_dict
@@ -20,6 +21,7 @@ STATUS_FAILED = "failed"
 STATUS_CANCELLED = "cancelled"
 STATUS_CANCEL_REQUESTED = "cancel_requested"
 STATUS_PAUSED = "paused"
+STATUS_UNCERTAIN = "uncertain"
 
 CREATE_SQL = """
 CREATE TABLE IF NOT EXISTS admin_mail_jobs (
@@ -56,6 +58,18 @@ CREATE TABLE IF NOT EXISTS admin_mail_events (
 )
 """
 
+RESOLUTIONS_SQL = """
+CREATE TABLE IF NOT EXISTS admin_mail_resolutions (
+    token TEXT PRIMARY KEY NOT NULL,
+    job_id INTEGER NOT NULL,
+    cursor_index INTEGER NOT NULL,
+    tgid TEXT NOT NULL,
+    decision TEXT NOT NULL,
+    resolved_by TEXT NOT NULL,
+    resolved_at TEXT NOT NULL DEFAULT (datetime('now'))
+)
+"""
+
 _lock = threading.Lock()
 _ready = set()
 
@@ -73,6 +87,7 @@ def ensure_table(database: Optional[str] = None) -> None:
             conn.execute("BEGIN IMMEDIATE")
             conn.execute(CREATE_SQL)
             conn.execute(EVENTS_SQL)
+            conn.execute(RESOLUTIONS_SQL)
             conn.execute(
                 "CREATE INDEX IF NOT EXISTS admin_mail_events_job "
                 "ON admin_mail_events(job_id)")
@@ -93,14 +108,10 @@ def _migrate_columns(conn) -> None:
         conn.execute(
             "ALTER TABLE admin_mail_jobs "
             "ADD COLUMN recipients_json TEXT NOT NULL DEFAULT '[]'")
+    if "pending_delivery" not in cols:
+        conn.execute("ALTER TABLE admin_mail_jobs ADD COLUMN pending_delivery TEXT")
     if "reason_code" not in {row[1] for row in conn.execute("PRAGMA table_info(admin_mail_events)")}:
         conn.execute("ALTER TABLE admin_mail_events ADD COLUMN reason_code TEXT")
-
-
-def attachments_dir(job_id: int, work_dir: str) -> str:
-    path = os.path.join(work_dir, "tmp", "admin_mail", str(job_id))
-    os.makedirs(path, exist_ok=True)
-    return path
 
 
 def enqueue(
@@ -133,23 +144,13 @@ def enqueue(
                 created_by,
             ),
         )
+        # Prepare the response before publishing. The caller still owns (and
+        # removes) staged files if creating or reading the job fails.
+        job = _present(conn.execute(
+            "SELECT * FROM admin_mail_jobs WHERE id = ?", (cur.lastrowid,)
+        ).fetchone())
         conn.commit()
-        job_id = int(cur.lastrowid)
-        return get_job(job_id, database=database)
-    finally:
-        conn.close()
-
-
-def set_attachments(job_id: int, attachments: list, database: Optional[str] = None) -> dict:
-    ensure_table(database)
-    conn = connect(database)
-    try:
-        conn.execute(
-            "UPDATE admin_mail_jobs SET attachments_json = ? WHERE id = ?",
-            (json.dumps(attachments or []), int(job_id)),
-        )
-        conn.commit()
-        return get_job(job_id, database=database)
+        return job
     finally:
         conn.close()
 
@@ -189,8 +190,9 @@ def list_jobs(limit: int = 20, database: Optional[str] = None) -> list[dict[str,
     conn = connect(database)
     try:
         rows = conn.execute(
-            "SELECT * FROM admin_mail_jobs ORDER BY id DESC LIMIT ?",
-            (int(limit),),
+            "SELECT * FROM admin_mail_jobs WHERE status IN (?, ?, ?) OR id IN "
+            "(SELECT id FROM admin_mail_jobs ORDER BY id DESC LIMIT ?) ORDER BY id DESC",
+            (STATUS_UNCERTAIN, STATUS_PAUSED, STATUS_CANCELLED, int(limit)),
         ).fetchall()
         return [_present(row) for row in rows]
     finally:
@@ -214,28 +216,58 @@ def recent_errors(job_id: int, limit: int = 8, conn=None, database: Optional[str
             conn.close()
 
 
+def begin_delivery(job_id: int, tgid, cursor_index: int, database=None) -> Optional[str]:
+    """Make an intent durable *before* Telegram. No open SQLite transaction during the RPC."""
+    ensure_table(database)
+    pending = json.dumps({
+        "token": uuid.uuid4().hex, "tgid": str(tgid), "cursor_index": int(cursor_index),
+        "started_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+    })
+    conn = connect(database)
+    try:
+        # The default (NORMAL in WAL mode) can lose the last commit on power loss.
+        conn.execute("PRAGMA synchronous=FULL")
+        with conn:
+            updated = conn.execute(
+                "UPDATE admin_mail_jobs SET pending_delivery = ? WHERE id = ? "
+                "AND cursor_index = ? AND status = ? AND pending_delivery IS NULL",
+                (pending, job_id, cursor_index, STATUS_RUNNING))
+            if updated.rowcount != 1:
+                return None  # stop requested or the caller no longer owns this position
+        return pending
+    finally:
+        conn.close()
+
+
+def _record(conn, job_id, tgid, result, cursor_index, pending, error=None, reason_code=None,
+            *, resolving=False):
+    """Advance exactly the slot this sender owns, in the same transaction as its event."""
+    counter = {"sent": "sent", "failed": "failed", "skipped": "skipped"}[result]
+    updated = conn.execute(
+        f"UPDATE admin_mail_jobs SET {counter} = {counter} + 1, pending_delivery = NULL, "
+        "cursor_index = ?, last_error = COALESCE(?, last_error) "
+        "WHERE id = ? AND cursor_index = ? AND pending_delivery IS ? "
+        "AND (pending_delivery IS NULL OR status IN (?, ?))",
+        (cursor_index, error, job_id, cursor_index - 1, pending,
+         STATUS_UNCERTAIN if resolving else STATUS_RUNNING,
+         STATUS_UNCERTAIN if resolving else STATUS_CANCEL_REQUESTED))
+    if updated.rowcount != 1:
+        raise RuntimeError("Stale admin mail outcome")
+    conn.execute(
+        "INSERT INTO admin_mail_events (job_id, tgid, result, error, reason_code) VALUES (?, ?, ?, ?, ?)",
+        (job_id, str(tgid), result, error, reason_code))
+
+
 def record_outcome(
-        job_id: int, tgid, result: str, *, cursor_index: int,
+        job_id: int, tgid, result: str, *, cursor_index: int, pending_delivery: Optional[str] = None,
         error: Optional[str] = None, reason_code: Optional[DeliveryReason] = None,
         unavailable_user_id: Optional[int] = None, database: Optional[str] = None) -> None:
     """Commit this recipient's event and cursor together; never spans a Telegram call."""
     ensure_table(database)
-    counter = {"sent": "sent", "failed": "failed", "skipped": "skipped"}[result]
     conn = connect(database)
     try:
         with conn:
-            conn.execute(
-                "INSERT INTO admin_mail_events (job_id, tgid, result, error, reason_code) "
-                "VALUES (?, ?, ?, ?, ?)",
-                (int(job_id), str(tgid), result, error, reason_code),
-            )
-            updated = conn.execute(
-                f"UPDATE admin_mail_jobs SET {counter} = {counter} + 1, "
-                "cursor_index = ?, last_error = COALESCE(?, last_error) WHERE id = ?",
-                (int(cursor_index), error, int(job_id)),
-            )
-            if updated.rowcount != 1:
-                raise RuntimeError(f"No admin mail job {job_id}")
+            _record(conn, job_id, tgid, result, cursor_index, pending_delivery, error, reason_code)
             if unavailable_user_id is not None:
                 try:
                     mark_user_deleted(conn, unavailable_user_id)
@@ -248,13 +280,50 @@ def record_outcome(
         conn.close()
 
 
+def resolve_uncertain(job_id: int, token: str, decision: str, resolved_by: str, database=None):
+    """Admin reconciliation only. Never enqueue: retry needs a separate explicit resume."""
+    if decision not in ("sent", "failed", "retry") or not resolved_by:
+        raise ValueError("Invalid resolution")
+    ensure_table(database)
+    conn = connect(database)
+    try:
+        conn.execute("PRAGMA synchronous=FULL")
+        with conn:
+            conn.execute("BEGIN IMMEDIATE")
+            row = conn.execute("SELECT * FROM admin_mail_jobs WHERE id = ?", (job_id,)).fetchone()
+            if row is None:
+                return None
+            raw = row["pending_delivery"]
+            pending = json.loads(raw) if raw else {}
+            cursor = row["cursor_index"]
+            if (row["status"] != STATUS_UNCERTAIN or not token or pending.get("token") != token
+                    or pending.get("cursor_index") != cursor):
+                raise ValueError("No matching pending delivery")
+            tgid = pending["tgid"]
+            conn.execute(
+                "INSERT INTO admin_mail_resolutions (job_id, cursor_index, tgid, token, decision, resolved_by) "
+                "VALUES (?, ?, ?, ?, ?, ?)", (job_id, cursor, tgid, token, decision, resolved_by))
+            if decision != "retry":
+                cursor += 1
+                _record(conn, job_id, tgid, decision, cursor, raw,
+                        "Manually confirmed undelivered" if decision == "failed" else None,
+                        DeliveryReason.UNKNOWN if decision == "failed" else None, resolving=True)
+            state = STATUS_DONE if cursor >= row["total"] else STATUS_PAUSED
+            conn.execute(
+                "UPDATE admin_mail_jobs SET status = ?, pending_delivery = NULL, finished_at = datetime('now'), "
+                "last_error = ? WHERE id = ?", (state, "Manual resolution: " + decision, job_id))
+        return get_job(job_id, database=database)
+    finally:
+        conn.close()
+
+
 def claim_next(database: Optional[str] = None) -> Optional[dict[str, Any]]:
     ensure_table(database)
     conn = connect(database)
     try:
         conn.execute("BEGIN IMMEDIATE")
         row = conn.execute(
-            "SELECT * FROM admin_mail_jobs WHERE status = ? ORDER BY id ASC LIMIT 1",
+            "SELECT * FROM admin_mail_jobs WHERE status = ? AND pending_delivery IS NULL ORDER BY id ASC LIMIT 1",
             (STATUS_QUEUED,),
         ).fetchone()
         if row is None:
@@ -277,20 +346,20 @@ def claim_next(database: Optional[str] = None) -> Optional[dict[str, Any]]:
         conn.close()
 
 
-def recover_interrupted(database: Optional[str] = None) -> None:
-    """jobs-процесс умер: running снова в очередь с тем же cursor. Stop → paused."""
+def recover_interrupted(database: Optional[str] = None, *, job_id: Optional[int] = None) -> None:
+    """Restart from clean checkpoints only; a live worker pauses on a local failure."""
     ensure_table(database)
     conn = connect(database)
     try:
-        conn.execute(
-            "UPDATE admin_mail_jobs SET status = ? WHERE status = ?",
-            (STATUS_QUEUED, STATUS_RUNNING),
-        )
-        conn.execute(
-            "UPDATE admin_mail_jobs SET status = ? WHERE status = ?",
-            (STATUS_PAUSED, STATUS_CANCEL_REQUESTED),
-        )
-        conn.commit()
+        with conn:
+            conn.execute(
+                "UPDATE admin_mail_jobs SET status = CASE "
+                "WHEN pending_delivery IS NOT NULL THEN ? "
+                "WHEN total > 0 AND cursor_index >= total THEN ? "
+                "WHEN status = ? OR ? IS NOT NULL THEN ? ELSE ? END "
+                "WHERE status IN (?, ?) AND (? IS NULL OR id = ?)",
+                (STATUS_UNCERTAIN, STATUS_DONE, STATUS_CANCEL_REQUESTED, job_id, STATUS_PAUSED,
+                 STATUS_QUEUED, STATUS_RUNNING, STATUS_CANCEL_REQUESTED, job_id, job_id))
     finally:
         conn.close()
 
@@ -299,6 +368,7 @@ def request_cancel(job_id: int, database: Optional[str] = None) -> Optional[dict
     ensure_table(database)
     conn = connect(database)
     try:
+        conn.execute("BEGIN IMMEDIATE")
         row = conn.execute(
             "SELECT status FROM admin_mail_jobs WHERE id = ?", (int(job_id),)
         ).fetchone()
@@ -440,8 +510,10 @@ def _present(row, events: Optional[list] = None) -> Optional[dict[str, Any]]:
     data["remaining"] = max(total - processed, 0)
     data["progress"] = _progress(data)
     data["has_snapshot"] = bool(snapshot)
+    pending = data.pop("pending_delivery", None)
+    data["uncertain_delivery"] = json.loads(pending) if pending and data["status"] == STATUS_UNCERTAIN else None
     never_started = processed == 0
-    data["can_resume"] = data.get("status") in (STATUS_PAUSED, STATUS_CANCELLED) and (
+    data["can_resume"] = not pending and data.get("status") in (STATUS_PAUSED, STATUS_CANCELLED) and (
         never_started
         or (
             data["remaining"] > 0

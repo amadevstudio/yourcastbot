@@ -75,6 +75,18 @@ def entities_parse_error(e):
 	return "can't parse entities" in str(e)
 
 
+def invalid_cached_file_id(error) -> bool:
+	"""Only a structured Bot API rejection of the file_id itself justifies dropping shared audio."""
+	from lib.telegram.telebot.types import ApiTelegramException
+	if not isinstance(error, ApiTelegramException) or error.error_code != 400 or not isinstance(error.description, str):
+		return False
+	description = error.description.strip().lower().removeprefix("bad request: ")
+	return description.partition(":")[0] in {
+		"wrong file identifier/http url specified", "wrong file identifier",
+		"wrong remote file identifier specified", "wrong remote file identifier", "file_id_invalid",
+	}
+
+
 # Telegram could not download the media we handed it: dead/blocked host, broken url,
 # non-image content or an unsupported file. The menu has to degrade to a text one instead of dying
 def media_fetch_failed(e):

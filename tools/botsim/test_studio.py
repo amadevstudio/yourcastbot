@@ -171,6 +171,10 @@ def main():
     assert '🗣 Podcasts:' in studio_page.text and 'of 45 min left' in studio_page.text, studio_page.text
     on_page = ok(user.send('https://example.com/foxes'), "the same link on the Studio page")
     assert any('Page' in m.text and 'example.com' in m.text for m in on_page.new), on_page
+    user.send('/menu')
+    ok(user.tap_data(json.dumps({'tp': 'voiceHelp'})), "Studio from an old menu's voice button")
+    legacy = ok(user.send('https://example.com/foxes'), "the same link after the old voice button")
+    assert any('Page' in m.text and 'example.com' in m.text for m in legacy.new), legacy
     print("ok  a page's card for a link, from search, the link page and the Studio page")
 
     def unreadable(url, session=None):

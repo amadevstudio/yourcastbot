@@ -18,7 +18,6 @@ from app.core.controller import construct_params, empty_state_input_state_correc
 from app.core.navigation import goBackModule
 from app.jobs.podcastsUpdater import logger
 from app.repository.storage import storage
-from app.routes import router_tools
 from app.routes.routes_list import AvailableActions
 from app.routes.ptypes import Chat, User, ForwardedFrom, Message, Callback, HandleInThreadParams, Inline
 from app.routes.routes import AvailableRoutes, RouteMap
@@ -324,12 +323,12 @@ def initialize_routes(t_answer_sender_outer: TelebotBalancer, answer_sender_queu
                 return
 
         if call is None and message is not None:
-            # Clear state on commands
-            if router_tools.is_command(message.text):
-                storage.clear_user_storage(event.chat.id)
-                storage.add_user_state(method_params['chat_id'], menu_route)
-            # Set resend on message
-            storage.set_user_resend_flag(message.chat.id)
+            # Telethon may not have event.chat. Use the same signed id as the route, including in groups.
+            chat_id = method_params['chat_id']
+            if method_params['is_command']:
+                storage.clear_user_storage(chat_id)
+                storage.add_user_state(chat_id, menu_route)
+            storage.set_user_resend_flag(chat_id)
 
         method: Callable = dict_tools.deep_get(RouteMap.ROUTES, route_name, 'method')
 

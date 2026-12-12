@@ -168,12 +168,50 @@ def test_credit_once_per_email(patreon):
             "the credits are payment rows: the shared membership once, the creator's debug one")
 
 
+def test_midnight_month_boundary(patreon):
+    import datetime
+    import sqlite3
+    path, db = _db_with_users(2001)
+    db.connection.execute("INSERT INTO payment_service_user_data "
+                          "(user_id, service_type, email, active, last_replenishment) "
+                          "SELECT id, 'patreon', 'fan@example.com', 1, '2026-12-01' FROM users WHERE telegramId=2001")
+    db.connection.commit()
+    db.close()
+
+    class Midnight(datetime.datetime):
+        @classmethod
+        def now(cls, tz=None):
+            local = cls(2027, 1, 1, 0, 0, 1, tzinfo=datetime.timezone(datetime.timedelta(hours=1)))
+            return local.astimezone(tz) if tz else local.replace(tzinfo=None)
+
+        @classmethod
+        def today(cls):
+            return cls.now()
+
+    try:
+        with patch.object(patreon, "db_path", path), patch.object(patreon, "special_paid_emails", []), \
+                patch.object(patreon, "load_patrons", return_value={"fan@example.com": {"cents": 500}}), \
+                patch.object(patreon, "outer_sender"), patch.object(patreon.analytics_events, "track"), \
+                patch.object(datetime, "datetime", Midnight):
+            patreon.check_patreon_accounts()
+            patreon.check_patreon_accounts()
+        with sqlite3.connect(path) as con:
+            row = con.execute("SELECT invoice_id, last_replenishment, date(datetime), balance "
+                              "FROM payment_history JOIN payment_service_user_data USING (user_id) "
+                              "JOIN user_tariff_cs ON uid=user_id").fetchall()
+        _assert(row == [("2027-01", "2027-01-01", "2027-01-01", 500)],
+                "midnight local renewal: same period and day, only one credit at the month boundary")
+    finally:
+        os.remove(path)
+
+
 def main():
     test_email_taken_once()
     test_credit_month()
     patreon = _patreon_module()
     if patreon is not None:
         test_credit_once_per_email(patreon)
+        test_midnight_month_boundary(patreon)
     print("all patreon credit checks passed")
 
 

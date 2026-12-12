@@ -1,5 +1,6 @@
 """Admin broadcast through its real queued job and SQLite, with a stub Bot API."""
 
+import json
 import os
 import sqlite3
 import subprocess
@@ -188,7 +189,7 @@ print(mail_jobs.recent_errors(42, database=sys.argv[1])[0]["reason_code"], flush
             self.assertEqual([row[1] for row in con.execute("PRAGMA table_info(admin_mail_events)")]
                              .count("reason_code"), 1)
             cols = {row[1] for row in con.execute("PRAGMA table_info(admin_mail_jobs)")}
-            self.assertTrue({"cursor_index", "recipients_json"} <= cols)
+            self.assertTrue({"cursor_index", "recipients_json", "pending_delivery"} <= cols)
 
     def test_failed_outcome_commit_rolls_back_then_recovers_frozen_queue(self):
         job = mail_jobs.enqueue(message="resume fixture", recipients_text="101,102,103",
@@ -221,7 +222,12 @@ print(mail_jobs.recent_errors(42, database=sys.argv[1])[0]["reason_code"], flush
             self.assertIsNone(con.execute("SELECT deleted_at FROM users WHERE telegramId=102").fetchone()[0])
             con.execute("DROP TRIGGER fail_mark")
         mailer.mailer_loop(database=self.database, send_fn=send, stop_after=1)
-        self.assertEqual(calls, [102, 102, 103])  # Telegram may receive uncommitted sends again.
+        self.assertEqual(calls, [102])
+        pending = mail_jobs.get_job(job["id"], self.database)["uncertain_delivery"]
+        mail_jobs.resolve_uncertain(job["id"], pending["token"], "retry", "admin", self.database)
+        mail_jobs.resume(job["id"], self.database)
+        mailer.mailer_loop(database=self.database, send_fn=send, stop_after=1)
+        self.assertEqual(calls, [102, 102, 103])  # Only an explicit retry may repeat the recipient.
         resumed = mail_jobs.get_job(job["id"], database=self.database)
         self.assertEqual((resumed["status"], resumed["cursor_index"], resumed["sent"], resumed["failed"]),
                          ("done", 3, 2, 1))
@@ -229,6 +235,174 @@ print(mail_jobs.recent_errors(42, database=sys.argv[1])[0]["reason_code"], flush
             self.assertEqual(con.execute("SELECT tgid FROM admin_mail_events ORDER BY id").fetchall(),
                              [("101",), ("102",), ("103",)])
             self.assertIsNotNone(con.execute("SELECT deleted_at FROM users WHERE telegramId=102").fetchone()[0])
+
+    def test_receipt_is_checkpointed_before_call_and_commit_retries_only_locally(self):
+        for crash_after_write in (False, True):
+            seen, commits = [], []
+            job = mail_jobs.enqueue(message="fixture", recipients_text="101,102", to_creator_only=False,
+                                    database=self.database)
+            original = mail_jobs.record_outcome
+
+            def flaky(*args, **kwargs):
+                commits.append(args[1])
+                if len(commits) == 1:
+                    if crash_after_write:
+                        original(*args, **kwargs)
+                    raise sqlite3.OperationalError("database is locked")
+                original(*args, **kwargs)
+
+            def send(tgid, message, *_):
+                if message == "fixture":
+                    seen.append(tgid)
+                    with closing(sqlite3.connect(self.database)) as con:
+                        marker, = con.execute(
+                            "SELECT pending_delivery FROM admin_mail_jobs WHERE id=?", (job["id"],)).fetchone()
+                        self.assertEqual(json.loads(marker)["tgid"], str(tgid))
+                return True, None
+
+            with patch.object(mail_jobs, "record_outcome", side_effect=flaky), patch.object(mailer.time, "sleep"):
+                mailer.mailer_loop(self.database, send, stop_after=1)
+            done = mail_jobs.get_job(job["id"], self.database)
+            self.assertEqual((done["status"], done["sent"], done["cursor_index"]), ("done", 2, 2))
+            self.assertEqual(seen, [101, 102])
+            with closing(sqlite3.connect(self.database)) as con:
+                self.assertEqual(con.execute(
+                    "SELECT count(*) FROM admin_mail_events WHERE job_id=?", (job["id"],)).fetchone(), (2,))
+
+    def test_acked_but_uncommitted_waits_for_manual_confirmation_across_restart(self):
+        job = mail_jobs.enqueue(message="fixture", recipients_text="101,102", to_creator_only=False,
+                                database=self.database)
+        calls = []
+
+        def send(tgid, message, *_):
+            if message == "fixture":
+                calls.append(tgid)
+            return True, None
+
+        # A persistent disk error is not fixed by just retrying the recipient.
+        with patch.object(mail_jobs, "record_outcome", side_effect=sqlite3.OperationalError("disk I/O error")), \
+                patch.object(mailer.time, "sleep"), self.assertRaises(sqlite3.OperationalError):
+            mailer.mailer_loop(self.database, send, stop_after=1)
+        pending = mail_jobs.get_job(job["id"], self.database)
+        self.assertEqual((pending["status"], pending["cursor_index"], pending["can_resume"]),
+                         ("uncertain", 0, False))
+        token = pending["uncertain_delivery"]["token"]
+        self.assertEqual(mail_jobs.resume(job["id"], self.database)["status"], "uncertain")
+        mailer.mailer_loop(self.database, send, stop_after=1)
+        self.assertEqual(calls, [101])
+        with self.assertRaises(ValueError):
+            mail_jobs.resolve_uncertain(job["id"], "stale", "sent", "admin", self.database)
+        with self.assertRaises(ValueError):
+            mail_jobs.resolve_uncertain(job["id"], token, "ignore", "admin", self.database)
+        result = mail_jobs.resolve_uncertain(job["id"], token, "sent", "admin", self.database)
+        self.assertEqual((result["status"], result["sent"], result["cursor_index"]), ("paused", 1, 1))
+        with self.assertRaises(ValueError):
+            mail_jobs.resolve_uncertain(job["id"], token, "retry", "admin", self.database)
+        mail_jobs.resume(job["id"], self.database)
+        mailer.mailer_loop(self.database, send, stop_after=1)
+        self.assertEqual(calls, [101, 102])
+        with closing(sqlite3.connect(self.database)) as con:
+            self.assertEqual(con.execute(
+                "SELECT tgid, decision, resolved_by FROM admin_mail_resolutions").fetchall(),
+                [("101", "sent", "admin")])
+
+    def test_process_death_fences_tokens_and_cancel_during_inflight(self):
+        job = mail_jobs.enqueue(message="fixture", recipients_text="101", to_creator_only=False,
+                                database=self.database)
+        jid = job["id"]
+        mail_jobs.claim_next(self.database)
+        mail_jobs.set_recipients(jid, ["101"], self.database)
+        marker = mail_jobs.begin_delivery(jid, "101", 0, self.database)
+        mail_jobs.request_cancel(jid, self.database)
+        mail_jobs.recover_interrupted(self.database)
+        pending = mail_jobs.get_job(jid, self.database)
+        self.assertEqual(pending["status"], "uncertain")
+        first = pending["uncertain_delivery"]["token"]
+        resolved = mail_jobs.resolve_uncertain(jid, first, "retry", "admin", self.database)
+        self.assertEqual((resolved["status"], resolved["cursor_index"]), ("paused", 0))
+        mail_jobs.resume(jid, self.database)
+        mail_jobs.claim_next(self.database)
+        mail_jobs.begin_delivery(jid, "101", 0, self.database)
+        with self.assertRaises(RuntimeError):
+            mail_jobs.record_outcome(jid, "101", "sent", cursor_index=1, pending_delivery=marker,
+                                     database=self.database)
+        mail_jobs.recover_interrupted(self.database)
+        second = mail_jobs.get_job(jid, self.database)["uncertain_delivery"]["token"]
+        self.assertNotEqual(first, second)
+        with self.assertRaises(ValueError):
+            mail_jobs.resolve_uncertain(jid, first, "sent", "admin", self.database)
+        done = mail_jobs.resolve_uncertain(jid, second, "failed", "admin", self.database)
+        self.assertEqual((done["status"], done["cursor_index"], done["failed"]), ("done", 1, 1))
+        with closing(sqlite3.connect(self.database)) as con:
+            self.assertEqual(con.execute("SELECT COUNT(*) FROM users WHERE deleted_at IS NOT NULL").fetchone(),
+                             (0,))
+
+    def test_retry_after_retries_only_the_rejected_part(self):
+        from unittest.mock import MagicMock
+        rate_limit = ApiTelegramException("sendPhoto", None, {
+            "error_code": 429, "description": "Too Many Requests", "parameters": {"retry_after": 12}})
+        bot = MagicMock()
+        bot.send_photo.side_effect = [True, rate_limit, True]
+        with patch.object(mailer, "_bot", return_value=bot), patch.object(mailer.time, "sleep") as sleep:
+            ok, error = mailer.telegram_send(101, "fixture", "HTML", [], "photo", file_ids=["one", "two"])
+        self.assertEqual((ok, error), (True, None))
+        sleep.assert_called_once_with(13)
+        self.assertEqual([x.args[1] for x in bot.send_photo.call_args_list], ["one", "two", "two"])
+        bot.send_message.side_effect = rate_limit
+        with patch.object(mailer, "_bot", return_value=bot), patch.object(mailer.time, "sleep") as sleep:
+            ok, error = mailer.telegram_send(101, "fixture", "", [], "", retries=1)
+        self.assertEqual((ok, error), (False, rate_limit))
+        self.assertEqual(bot.send_message.call_count, 2)
+        sleep.assert_called_once_with(13)
+
+    def test_requests_network_failure_is_transient_without_automatic_resend(self):
+        from requests.exceptions import ConnectionError, ReadTimeout
+        for exc in (ConnectionError("connection"), ReadTimeout("no ACK")):
+            calls, job = self.run_broadcast("101,102", {101: exc})
+            self.assertEqual(calls, [101, 102])
+            self.assertEqual(job["recent_errors"][0]["reason_code"], "transient")
+
+    def test_old_uncertain_job_stays_visible_until_resumed(self):
+        jid = mail_jobs.enqueue(message="fixture", recipients_text="101", to_creator_only=False,
+                                database=self.database)["id"]
+        mail_jobs.claim_next(self.database)
+        mail_jobs.set_recipients(jid, ["101"], self.database)
+        mail_jobs.begin_delivery(jid, "101", 0, self.database)
+        mail_jobs.recover_interrupted(self.database)
+        mail_jobs.enqueue("newer", database=self.database)
+
+        def old():
+            return next(row for row in mail_jobs.list_jobs(1, self.database) if row["id"] == jid)
+
+        mail_jobs.resolve_uncertain(jid, old()["uncertain_delivery"]["token"], "retry", "admin", self.database)
+        self.assertTrue(old()["can_resume"])
+
+    def test_live_worker_recovers_an_interrupted_job_before_advancing_to_next(self):
+        first, second = [mail_jobs.enqueue(message="fixture", recipients_text=tgid, to_creator_only=False,
+                                           database=self.database)["id"] for tgid in ("101", "102")]
+        original = mail_jobs.record_outcome
+        real_calls = []
+
+        def send(tgid, message, *_):
+            if message == "fixture":
+                real_calls.append(tgid)
+            return True, None
+
+        def fail_first(jid, *args, **kwargs):
+            if jid == first:
+                raise sqlite3.OperationalError("persistent local error")
+            original(jid, *args, **kwargs)
+
+        def until_idle(seconds):
+            if seconds == 1:  # no more queued work
+                raise SystemExit
+
+        with patch.object(mail_jobs, "record_outcome", side_effect=fail_first), \
+                patch.object(mailer.time, "sleep", side_effect=until_idle), self.assertRaises(SystemExit):
+            mailer.mailer_loop(self.database, send)
+        self.assertEqual(real_calls, [101, 102])
+        self.assertEqual(mail_jobs.get_job(first, self.database)["status"], "uncertain")
+        self.assertEqual(mail_jobs.get_job(second, self.database)["status"], "done")
 
     def test_repeated_confirmed_block_does_not_replace_deleted_at_or_create_user(self):
         with closing(sqlite3.connect(self.database)) as con, con:

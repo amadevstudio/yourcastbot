@@ -1,6 +1,6 @@
 import { FormEvent, useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { api, MailJob } from "@/lib/api";
+import { api, MailJob, MailResolution } from "@/lib/api";
 import { Button } from "@/components/ui/button";
 import { FileDrop, type AttachmentKind } from "@/components/FileDrop";
 import {
@@ -23,6 +23,7 @@ const STATUS: Record<
   done: { label: "готово", tone: "ok" },
   failed: { label: "ошибка", tone: "warn" },
   cancelled: { label: "остановлено", tone: "mute" },
+  uncertain: { label: "проверьте доставку", tone: "warn" },
   paused: { label: "на паузе", tone: "mute" },
   cancel_requested: { label: "останавливаем…", tone: "mute" },
 };
@@ -30,6 +31,12 @@ const STATUS: Record<
 function statusOf(value: string) {
   return STATUS[value] || { label: value, tone: "default" as const };
 }
+
+const RESOLUTIONS = [
+  ["sent", "Учесть как доставленное"],
+  ["failed", "Считать ошибкой без повтора"],
+  ["retry", "Разрешить повтор"],
+] as const;
 
 function JobCard({ job }: { job: MailJob }) {
   const queryClient = useQueryClient();
@@ -41,6 +48,12 @@ function JobCard({ job }: { job: MailJob }) {
     mutationFn: () => api.resumeMail(job.id),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ["mail"] }),
   });
+  const resolve = useMutation({
+    mutationFn: (body: MailResolution) => api.resolveMail(job.id, body),
+    onSuccess: (next) => queryClient.setQueryData(["mail", job.id], next),
+    onSettled: () => queryClient.invalidateQueries({ queryKey: ["mail"] }),
+  });
+  const uncertain = job.uncertain_delivery;
   const live = job.status === "queued" || job.status === "running";
   const status = statusOf(job.status);
   return (
@@ -77,6 +90,36 @@ function JobCard({ job }: { job: MailJob }) {
               {row.error || "ошибка"}
             </div>
           ))}
+        </div>
+      ) : null}
+      {uncertain ? (
+        <div className="space-y-2 text-sm">
+          <div>
+            Неизвестно, получил ли сообщение адресат {uncertain.tgid} ({formatWhen(uncertain.started_at)}).
+            Проверьте доставку. Если нет уверенности, оставьте задачу на паузе.
+          </div>
+          <div className="flex flex-wrap gap-2">
+            {RESOLUTIONS.map(([decision, label]) => (
+              <Button
+                key={decision}
+                size="sm"
+                variant={decision === "retry" ? "danger" : "outline"}
+                disabled={resolve.isPending}
+                onClick={() => {
+                  const caution = decision === "retry" ? "При повторе возможен дубль. " : "";
+                  if (window.confirm(
+                    `Задача #${job.id}, адресат ${uncertain.tgid}. ${label}?\n` +
+                    `${caution}Сейчас ничего не отправится. Для оставшихся отправок нажмите «Продолжить» отдельно.`,
+                  )) {
+                    resolve.mutate({ token: uncertain.token, decision });
+                  }
+                }}
+              >
+                {label}
+              </Button>
+            ))}
+          </div>
+          {resolve.isError ? <div className="text-red-400">{resolve.error.message}</div> : null}
         </div>
       ) : null}
       <div className="flex flex-wrap gap-2">
@@ -124,7 +167,7 @@ export default function Send() {
     enabled: activeId != null,
     refetchInterval: (query) => {
       const status = query.state.data?.status;
-      return status === "queued" || status === "running" ? 800 : false;
+      return status === "queued" || status === "running" || status === "cancel_requested" ? 800 : false;
     },
   });
   const send = useMutation({
@@ -202,7 +245,7 @@ export default function Send() {
 
   const current = active.data;
   const recent = useMemo(
-    () => (jobs.data?.jobs || []).slice(0, 8),
+    () => (jobs.data?.jobs || []).filter((job, i) => i < 8 || job.status === "uncertain" || job.can_resume),
     [jobs.data],
   );
 
@@ -304,8 +347,8 @@ export default function Send() {
                   : language.trim()
                     ? ` с языком «${language.trim()}».`
                     : " всем живым."}{" "}
-                Пауза 1 с каждые 50 штук. FloodWait повторяется один раз, дальше
-                человек считается ошибкой. Лимит Bot API общий с выдачей выпусков.
+                Пауза 1 с каждые 50 сообщений. Если Telegram просит подождать,
+                бот повторяет отправку после паузы. Лимит Bot API общий с выдачей выпусков.
                 Сначала прогоните тест создателю.
               </Hint>
             ) : null}

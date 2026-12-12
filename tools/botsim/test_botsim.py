@@ -83,6 +83,19 @@ def test_start(user):
             "a tap without a toast is answered when its handler is done (the button kept spinning)")
 
 
+def test_command_without_chat(user):
+    """Telethon can give us the chat id without the cached chat entity."""
+    from app.repository.storage import storage
+    from tools.botsim import fake_telegram
+
+    user.send('/settings')
+    event = fake_telegram.NewMessageEvent(user.user_id, user._user_message('/menu'), user.lang)
+    event.chat = None
+    step = user._run('/menu without a cached chat', event)
+    _assert('processor(menu)' in step.handlers and step.new and storage.get_user_states(user.user_id) == ['menu'],
+            "the command answers and resets this chat's navigation even without event.chat")
+
+
 def test_text_is_a_search(user):
     """A podcast's name typed on the welcome screen or the menu is searched, not ignored."""
     user.send('/start')
@@ -591,6 +604,7 @@ def main():
     try:
         user = sim.BotSim(USER, 'en')
         test_start(user)
+        test_command_without_chat(user)
         test_text_is_a_search(user)
         test_storefront(user)
         test_cryptobot(user)

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import sqlite3
 import time
 from typing import Callable, Optional
 
@@ -10,7 +11,7 @@ import config
 from app.admin_web import mail_jobs
 from db.sqliteAdapter import SQLighter
 from lib.telegram.general.delivery_errors import (
-    DeliveryReason, PRIVATE_USER_UNAVAILABLE, confirmed_delivery_reason,
+    DeliveryReason, PRIVATE_USER_UNAVAILABLE, api_retry_after, confirmed_delivery_reason,
 )
 from lib.tools.logger import logger
 
@@ -34,25 +35,53 @@ def is_channel_identifier(tgid) -> bool:
 
 
 def mailer_loop(database=None, send_fn: Optional[SendFn] = None, stop_after: int = 0):
-    mail_jobs.recover_interrupted(database=database)
     processed = 0
+    recovering = True
+    job_id = None
     while True:
         try:
+            if recovering:
+                # A database failure can also prevent recovery itself. Do not lose that
+                # work item or resume sending until the checkpoint is readable again.
+                mail_jobs.recover_interrupted(database=database, job_id=job_id)
+                recovering = False
+            job_id = None
             job = mail_jobs.claim_next(database=database)
             if job is None:
                 if stop_after:
                     return
                 time.sleep(1)
                 continue
+            job_id = job["id"]
             process_job(job, database=database, send_fn=send_fn)
             processed += 1
             if stop_after and processed >= stop_after:
                 return
         except Exception as e:
             logger.err("admin mailer loop:", e)
+            recovering = True
             if stop_after:
+                mail_jobs.recover_interrupted(database=database, job_id=job_id)
                 raise
             time.sleep(2)
+
+
+def _save_outcome(job_id, tgid, result, cursor_index, database, **kwargs):
+    """A busy database can retry the write, never the Telegram RPC preceding it."""
+    for attempt in range(3):
+        try:
+            mail_jobs.record_outcome(job_id, tgid, result, cursor_index=cursor_index,
+                                     database=database, **kwargs)
+            return
+        except sqlite3.OperationalError as error:
+            if attempt == 2 or not any(word in str(error).lower() for word in ("busy", "locked")):
+                raise
+            time.sleep(0.1 * (attempt + 1))
+            # The prior commit might have succeeded before its connection failed.
+            job = mail_jobs.get_job(job_id, database=database, with_events=False)
+            if (job["cursor_index"] == cursor_index
+                    and job["status"] in (mail_jobs.STATUS_RUNNING, mail_jobs.STATUS_CANCEL_REQUESTED)):
+                return
 
 
 def process_job(job: dict, database=None, send_fn: Optional[SendFn] = None):
@@ -95,32 +124,38 @@ def process_job(job: dict, database=None, send_fn: Optional[SendFn] = None):
             recipient = None
         if recipient and is_channel_identifier(recipient):
             skipped += 1
-            mail_jobs.record_outcome(
-                job_id, tgid, "skipped", cursor_index=i + 1, database=database,
-                reason_code=DeliveryReason.CHANNEL_SKIPPED)
+            _save_outcome(job_id, tgid, "skipped", i + 1, database,
+                          reason_code=DeliveryReason.CHANNEL_SKIPPED)
         else:
+            pending = None
             if not recipient:
                 ok, error = False, "Invalid Telegram recipient ID (expected a nonzero integer)"
-            elif send_fn is None and file_ids:
-                ok, error = telegram_send(
-                    recipient, message, parse_mode, attachments,
-                    attachment_type, file_ids=file_ids)
             else:
-                ok, error = send(
-                    recipient, message, parse_mode, attachments, attachment_type)
+                pending = mail_jobs.begin_delivery(job_id, tgid, i, database)
+                if pending is None:
+                    if mail_jobs.is_cancel_requested(job_id, database=database):
+                        mail_jobs.finish(job_id, mail_jobs.STATUS_PAUSED, "paused", database=database)
+                    return
+                if send_fn is None and file_ids:
+                    ok, error = telegram_send(recipient, message, parse_mode, attachments,
+                                              attachment_type, file_ids=file_ids)
+                else:
+                    ok, error = send(recipient, message, parse_mode, attachments, attachment_type)
             if ok:
                 sent += 1
-                mail_jobs.record_outcome(
-                    job_id, tgid, "sent", cursor_index=i + 1, database=database)
+                _save_outcome(job_id, tgid, "sent", i + 1, database, pending_delivery=pending)
             else:
                 failed += 1
                 reason = confirmed_delivery_reason(error) if recipient else DeliveryReason.INVALID_RECIPIENT
                 unreachable_user = (recipient if recipient and recipient > 0
                                     and reason in PRIVATE_USER_UNAVAILABLE else None)
-                detail = "%s: %s" % (type(error).__name__, error) if isinstance(error, Exception) else error
-                mail_jobs.record_outcome(
-                    job_id, tgid, "failed", cursor_index=i + 1, error=detail, database=database,
-                    reason_code=reason, unavailable_user_id=unreachable_user)
+                if reason == DeliveryReason.TRANSIENT:
+                    # Network exception details may contain the Telegram API token.
+                    detail = "%s: delivery unconfirmed, not retried" % type(error).__name__
+                else:
+                    detail = "%s: %s" % (type(error).__name__, error) if isinstance(error, Exception) else error
+                _save_outcome(job_id, tgid, "failed", i + 1, database, pending_delivery=pending,
+                              error=detail, reason_code=reason, unavailable_user_id=unreachable_user)
         i += 1
 
     mail_jobs.finish(job_id, mail_jobs.STATUS_DONE, database=database)
@@ -194,6 +229,19 @@ def _cache_file_ids(attachments: list, attachment_type: str) -> list:
     return ids
 
 
+def _on_flood_wait(call, retries):
+    """Retry the one request Telegram explicitly rejected, not a whole batch of attachments."""
+    while True:
+        try:
+            return call()
+        except Exception as error:
+            wait = api_retry_after(error)
+            if wait is None or retries <= 0:
+                raise
+            retries -= 1
+            time.sleep(wait + 1)
+
+
 def telegram_send(
         tgid: int, message: str, parse_mode: str, attachments: list,
         attachment_type: str, retries: int = FLOOD_RETRIES,
@@ -201,42 +249,26 @@ def telegram_send(
     try:
         bot = _bot()
         mode = _parse_mode(parse_mode)
-        kwargs = {}
-        if mode:
-            kwargs["parse_mode"] = mode
-        if file_ids:
-            caption = message or None
-            for index, fid in enumerate(file_ids):
-                extra = dict(kwargs)
-                if index == 0 and caption:
-                    extra["caption"] = caption
-                if attachment_type == "audio":
-                    bot.send_audio(tgid, fid, **extra)
-                else:
-                    bot.send_photo(tgid, fid, **extra)
+        kwargs = {"parse_mode": mode} if mode else {}
+        if not file_ids and (not attachments or not attachment_type):
+            _on_flood_wait(lambda: bot.send_message(tgid, message, **kwargs), retries)
             return True, None
-        if not attachments or not attachment_type:
-            bot.send_message(tgid, message, **kwargs)
-            return True, None
-        caption = message or None
-        for index, item in enumerate(attachments):
-            path = item["path"] if isinstance(item, dict) else item
+        send = bot.send_audio if attachment_type == "audio" else bot.send_photo
+        for index, item in enumerate(file_ids or attachments):
             extra = dict(kwargs)
-            if index == 0 and caption:
-                extra["caption"] = caption
-            with open(path, "rb") as fh:
-                if attachment_type == "audio":
-                    bot.send_audio(tgid, fh, **extra)
-                else:
-                    bot.send_photo(tgid, fh, **extra)
+            if index == 0 and message:
+                extra["caption"] = message
+
+            def send_part():
+                if file_ids:
+                    return send(tgid, item, **extra)
+                path = item["path"] if isinstance(item, dict) else item
+                with open(path, "rb") as fh:  # reopen at byte zero on a 429
+                    return send(tgid, fh, **extra)
+
+            _on_flood_wait(send_part, retries)
         return True, None
     except Exception as e:
-        wait = getattr(e, "retry_after", None) or getattr(e, "seconds", None)
-        if wait and retries > 0:
-            time.sleep(int(wait) + 1)
-            return telegram_send(
-                tgid, message, parse_mode, attachments, attachment_type,
-                retries=retries - 1, file_ids=file_ids)
         return False, e
 
 
