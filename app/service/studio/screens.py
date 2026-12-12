@@ -116,9 +116,9 @@ def status_card(job, lang, status) -> dict:
 
 
 def card(job, chat_id, lang, note='') -> dict:
-    """The card: Summary, Full text, the podcast's lengths that fit the minutes left (else one Podcast
-    button that says why not), the language while it is not chosen, Cancel. `note`: what came of the last
-    podcast, over the offer."""
+    """The card: Summary, Full text, podcast lengths that are cached or fit the minutes left (else one
+    Podcast button that says why not), the language while it is not chosen, Cancel. `note`: what came
+    of the last podcast, over the offer."""
     from app.i18n.messages import get_message as tr
     from app.service.plan import entitlements
     text = _head(job, lang) + '\n\n' + (note + '\n\n' if note else '') + tr('studioOffer', lang) + '\n'
@@ -128,7 +128,13 @@ def card(job, chat_id, lang, note='') -> dict:
         text += plans_text(lang)
     else:
         left = max(limit - studio.used_seconds(chat_id), 0)
-        fit = [minutes for minutes in lengths(job['text']) if minutes * 60 <= left]
+        offered = lengths(job['text'])
+        fit = [minutes for minutes in offered if minutes * 60 <= left]
+        if len(fit) < len(offered):
+            # Replaying cached audio is free; the callback checks the same variant before charging.
+            language_asked = language(chat_id, lang)
+            fit = [minutes for minutes in offered if minutes in fit or studio.cached(
+                job['text_hash'], studio.PODCAST, podcast_variant(language_asked, minutes))]
         text += tr('studioLeft', lang).format(left=left // 60, limit=limit // 60)
         if fit:
             podcast = [button(tr('studioLength', lang).format(minutes=minutes), job['ref'], 'd%d' % minutes)
