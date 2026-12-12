@@ -19,7 +19,8 @@ from app.i18n.messages import (
     get_message, get_message_rtd, emojiCodes, format_record_unavailable)
 from app.repository.storage import storage, telegram_cache
 from app.service.record.caption import (
-    DescriptionModeOptions, record_caption, record_description_message, record_rich_html)
+    DescriptionModeOptions, notice_line, record_caption, record_description_message, record_rich_html)
+from app.service.record.media import MediaEvidence
 from app.service.record.text_format import (
     BRIEF, CAPTION, DESCRIPTION_ACTION, EPISODE_FORMAT_HINT_ACTION, META, RICH, SEPARATE, user_format)
 from app.service.record.delivery import Upload, fetch_by_url_first, may_download, telegram_duration, upload_order
@@ -39,7 +40,7 @@ from lib.telegram.general.errors import get_timeout_from_error_client, get_timeo
 from lib.telegram.general.message_master import outer_sender, message_editor, message_deleter, message_master, \
     render_messages
 from lib.tools.logger import Logger
-from tools.audio_processing import audio_duration_seconds, compress_audio
+from tools.audio_processing import audio_timing, compress_audio
 
 headers = requesterModule.STD_REQUEST_HEADERS
 
@@ -87,8 +88,19 @@ class SizeUnknown(ValueError):
     """The host sent no Content-Length (HEAD and GET). Not a fault: the size comes from the file."""
 
 
-def get_file_size_HTTP(link: str) -> int:
-    meta = requester.get_headers(link)
+def get_file_size_HTTP(link: str, media: MediaEvidence | None = None, *, inline=False) -> int:
+    # Observe the existing size query only. No extra probes or shared URL cache.
+    def headers(fetch):
+        if not media or not media.episode:
+            return fetch(link)
+        try:
+            return fetch(link, verify=True, on_resolved=media.observe)
+        except requesterModule.requests.exceptions.SSLError:
+            if inline:
+                raise  # inline has no retry budget; the download button remains
+            return fetch(link)  # legacy size path, never evidence
+
+    meta = headers(requester.get_headers)
     content_type = meta.get('Content-Type') or ''
     content_length = meta.get('Content-Length')
 
@@ -96,7 +108,7 @@ def get_file_size_HTTP(link: str) -> int:
     # blow up here and the caller silently kept the 51 MB default.
     if 'audio' not in content_type or not content_length:
         logger.log("Can't get file size via headers, trying via pre downloading...")
-        meta = requester.get_headers_with_pre_download(link)
+        meta = headers(requester.get_headers_with_pre_download)
         content_length = meta.get('Content-Length')
 
     if not content_length:
@@ -185,6 +197,8 @@ class Sender:
         self.podcast_info = podcast_info
         # The player's duration is separate from the feed data used for summaries.
         self._audio_duration = telegram_duration(link, podcast_info.get('duration_sec') or 0)
+        self._media = MediaEvidence(link, podcast_info.get('media'), podcast_info.get('duration_sec'))
+        self._measured_seconds = None
         self.withStatusMessage = with_status_message
         self.consume_notify = bool(consume_notify)
         # the outbox action: 'rec' (a click, counts toward the free limit) or 'circle'
@@ -262,7 +276,7 @@ class Sender:
             if storage.enclosure_host_is_cool(self.link):
                 self.logger.warn("enclosure host cooling, skip size check")
             else:
-                self.recordSize = get_file_size_HTTP(self.link)
+                self.recordSize = get_file_size_HTTP(self.link, self._media)
                 self.recordSizeMb = self.recordSize / MB_NUMBER
                 self.__set_percent_step_dynamic()
         except SizeUnknown as e:
@@ -855,16 +869,25 @@ class Sender:
         """A file_id Telegram already has for this URL, or the episode on our disk."""
         cached_file_id = telegram_cache.get_file_id(self.link, 'audio')
         if cached_file_id is not None:
+            self._media.preview = False  # today's redirect says nothing about an old Telegram file
             self.cached_file_id = cached_file_id
             return
         name = "r%d_%d_%s.mp3" % (len(self.chats), time.time_ns() // 100, self.__get_annex())
         self._file = BudgetedDownload(
             disk_budget, os.path.join(self.work_dir, "records", name), expected_bytes=self.recordSize)
         self.__update_status_message("downloading")
-        self._file.fetch(requester, self.link, progress=self.__download_file_callback)
+        expected = self.recordSize
+        complete = self._file.fetch(requester, self.link, progress=self.__download_file_callback)
         self._refresh_size_from_disk()
-        if self._audio_duration is None:
-            self._audio_duration = audio_duration_seconds(self._file.path)
+        if not complete or self.recordSize != expected:
+            self._media.preview = False
+        check_length = complete and 'media' in self.podcast_info and self.podcast_info.get('duration_sec')
+        if self._audio_duration is None or check_length:
+            seconds, measured = audio_timing(self._file.path)
+            if self._audio_duration is None:
+                self._audio_duration = seconds
+            if complete:
+                self._measured_seconds = measured
 
     def _refresh_size_from_disk(self):
         size = self._file.size_bytes() if self._file is not None else 0
@@ -971,6 +994,7 @@ class Sender:
                     return
                 sent = bot_telethon.send_uploaded(self.thonbot, self._agent_message(chat_id, caption), uploaded)
                 self._note_audio_message(chat_id, sent)
+                self._log_media_ack(chat_id, caption)
                 self._remember_agent_file_id(sent)
                 if self._chat_format(chat_id) in (RICH, SEPARATE):
                     self._send_description_message(chat_id)
@@ -1141,6 +1165,8 @@ class Sender:
             except Exception as e:
                 self.logger.err(e, "Fail to send caption, but success record")
                 self.logger.log(record_message_text)
+        else:
+            self._log_media_ack(chat_id, record_message_text, message)
 
         self._note_audio_message(chat_id, message)
         if fmt == SEPARATE:
@@ -1168,14 +1194,36 @@ class Sender:
             self.podcast_info['descr'], self.podcast_info['service_name'], self.podcast_info['service_id'],
             show_updated_text=('show_updated_text' not in chat or chat['show_updated_text'] is True),
             bot_reference=('bot_reference' not in chat or chat['bot_reference'] is True),
-            description_chars=rich_message.DESCRIPTION_CHARS)
-        return rich_message.send_audio(
+            description_chars=rich_message.DESCRIPTION_CHARS, notice=self._media.notice(self._measured_seconds))
+        file_id = rich_message.send_audio(
             self.bot, chat_id, audio, html_text,
             duration=self._audio_duration,
             performer=telegram_html.plain_text(self.podcast_info['chName']),
             title=telegram_html.plain_text(self.podcast_info['title']),
             reply_markup=self.get_next_ep_button(lang_code=self.lang_codes_by_utg[chat_id], chat_id=chat_id),
             on_message=lambda message_id: self._note_audio_message(chat_id, {'message_id': message_id}))
+        self._log_media_ack(chat_id, html_text)
+        return file_id
+
+    def _log_media_ack(self, chat_id, markup, message=None):
+        """Only after an ACK for the annotated send. Never log text, links or recipient identifiers."""
+        try:
+            notice = self._media.notice(self._measured_seconds)
+            if not notice:
+                return
+            line = notice_line(notice, self.lang_codes_by_utg[chat_id])
+            included = line in markup
+            source = included and bool(notice.page)
+            if message is not None:
+                if getattr(message, 'caption', None) is not None:
+                    included = included and telegram_html.plain_text(line) in message.caption
+                if getattr(message, 'caption_entities', None) is not None:
+                    source = source and any(getattr(e, 'url', None) == notice.page for e in message.caption_entities)
+            seconds = getattr(getattr(message, 'audio', None), 'duration', None)
+            self.logger.log("media_notice_ack kind=%s included=%d source=%d seconds=%s" % (
+                notice.kind, included, source and included, seconds if isinstance(seconds, int) else 'unknown'))
+        except Exception:
+            pass  # Diagnostics must never turn a Telegram success into a retry.
 
     def _send_description_message(self, chat_id):
         """The description after the audio, as a collapsible quote replying to it (sent
@@ -1327,7 +1375,7 @@ class Sender:
             self.podcast_info['title'], self.podcast_info['id'],
             self.podcast_info['pubDate'], self.podcast_info['descr'],
             self.podcast_info['service_name'], self.podcast_info['service_id'],
-            on_error=on_error,
+            on_error=on_error, notice=self._media.notice(self._measured_seconds),
             show_updated_text=('show_updated_text' not in chat or chat['show_updated_text'] is True),
             bot_reference=('bot_reference' not in chat or chat['bot_reference'] is True))
 

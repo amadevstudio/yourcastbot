@@ -22,6 +22,7 @@ from app.core.message.navigationBuilder import determine_search_query_and_page, 
 from app.core.sender import outbox, send_record_helper
 from app.service import analytics_events
 from app.service.record import free_limit
+from app.service.record.media import item_media
 from app.i18n.messages import get_message, standartSymbols, emojiCodes, get_message_rtd
 from app.repository.storage import storage
 from app.routes.message_tools import go_back_inline_markup
@@ -299,6 +300,7 @@ def load_records_data(
         'isNewEpisode': [],
         'recordUniqIds': [],
         'links': [],
+        'media': [],
         'durations': [],
         'rssNumbers': [],
 
@@ -310,13 +312,10 @@ def load_records_data(
         'lastRecordTitle': "",
     }
 
+    show_page = ''
     for channelDescr in root.getchildren():
         if channelDescr.tag == "link":
-            pass
-            # try:
-            #     channel_link = quote(channelDescr.text, safe=":/?=")
-            # except Exception:
-            #     channel_link = channelDescr.text
+            show_page = channelDescr.text or ''
 
         elif channelDescr.tag == "title":
             rd['chName'] = str(channelDescr.text)
@@ -413,6 +412,8 @@ def load_records_data(
                         if rd['lastGuid'] == "":
                             rd['lastGuid'] = str(record.text)
 
+                if take_file_links:
+                    rd['media'].append(item_media(record_meta, rd['links'][-1], show_page))
                 if search_query is not None:
                     rd['rssNumbers'].append(rd['noSearchItemCounter'])
                 else:
@@ -558,7 +559,7 @@ def send_record_direct(
             if from_num is not None and i < from_num:
                 continue
 
-            record_info = collect_record_info(channelDescr.getchildren())
+            record_info = collect_record_info(channelDescr.getchildren(), channel_link if channel.get('itunes_id') else '')
             date_hash = sha256(
                 record_info['recordUniqId'].encode('utf-8')
             ).hexdigest()[0:maxPodcastDateCallDataHexLen]
@@ -638,6 +639,7 @@ def send_record_direct(
         'chName': ch_name,
         'pubDate': pub_date,
         'duration_sec': duration_sec,
+        'media': record_info['media'],
         'service_name': service_name,
         'service_id': service_id,
         'itunes_listed': bool(channel.get('itunes_id')),
@@ -778,7 +780,7 @@ def send_record_thread(input_data, thonbot):
     sender.send_record()
 
 
-def collect_record_info(channel_descr_children):
+def collect_record_info(channel_descr_children, show_page=''):
     result = {
         'link': '', 'descr': '', 'title': '',
         'pubDate': '', 'recordUniqId': '', 'duration': 0
@@ -815,5 +817,6 @@ def collect_record_info(channel_descr_children):
     result['recordUniqId'] = app.service.record.helpers.get_record_uniq_id(
         guid, full_pub_date, result['title'])
     result['guid'] = guid.strip()
+    result['media'] = item_media(channel_descr_children, result['link'], show_page)
 
     return result

@@ -30,6 +30,7 @@ from app.routes.ptypes import ControllerParams, InlineControllerParams
 from app.routes.routes_list import AvailableRoutes
 from app.service.podcast import apple_episode, catalog, ivoox, opml
 from app.service.record.caption import record_caption
+from app.service.record.media import MediaEvidence
 from app.service.record.delivery import fetch_by_url_first, telegram_duration
 from config import db_path, botName, server, maxPodcastDateCallDataHexLen
 from db.connection import connect_sqlite
@@ -467,12 +468,13 @@ def construct_inline_podcast_searcher_records(podcast_data, rd, founded_count, l
         # lastUpdate = app.service.podcast.podcast.prepare_podcast_update_time(podcastData['releaseDate'])
 
         duration_sec = transform_duration(rd['durations'][i])
+        media = MediaEvidence(rd['links'][i], rd['media'][i] if rd.get('media') else None, duration_sec)
 
         # создание кнопок
         inline_channel_actions = types.InlineKeyboardMarkup()
 
         try:
-            record_size = get_file_size_HTTP(rd['links'][i]) / 1048576  # 1024 * 1024
+            record_size = get_file_size_HTTP(rd['links'][i], media, inline=True) / 1048576  # 1024 * 1024
         except Exception:
             record_size = 51
 
@@ -493,7 +495,7 @@ def construct_inline_podcast_searcher_records(podcast_data, rd, founded_count, l
                 language_code, 'default', rd['channelLink'], rd['chName'],
                 rd['title'][i], channel['id'] if channel is not None else None,
                 rd['pubDatesFormatted'][i], rd['descrs'][i],
-                'itunes', podcast_data['collectionId'], bot_reference_botname=False)
+                'itunes', podcast_data['collectionId'], bot_reference_botname=False, notice=media.notice())
 
             button = types.InlineQueryResultAudio(
                 id=inline_id, audio_url=rd['links'][i],
@@ -518,7 +520,7 @@ def construct_inline_podcast_searcher_records(podcast_data, rd, founded_count, l
                 language_code, 'short', rd['channelLink'], rd['chName'],
                 rd['title'][i], channel['id'] if channel is not None else None,
                 rd['pubDatesFormatted'][i], rd['descrs'][i],
-                'itunes', podcast_data['collectionId'], bot_reference_botname=False)
+                'itunes', podcast_data['collectionId'], bot_reference_botname=False, notice=media.notice())
 
             # получение картинки
             thumb_url = None

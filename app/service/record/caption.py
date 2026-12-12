@@ -3,6 +3,7 @@ from typing import Literal
 
 from app.i18n.messages import get_message
 from app.service.record.helpers import prepare_podcast_update_time
+from app.service.record.media import Notice
 from config import botName
 from lib.markup import telegram_html
 
@@ -56,7 +57,8 @@ def prepare_message_text(text, max_length=1024, clear_markup=True, whole_sentenc
 def record_caption(
         lang_code, mode: DescriptionModeOptions,
         channel_link, ch_name, title, channel_id, pub_date, descr, service_name, service_id,
-        on_error=False, show_updated_text=True, bot_reference=True, bot_reference_botname=True) -> str:
+        on_error=False, show_updated_text=True, bot_reference=True, bot_reference_botname=True,
+        notice: Notice | None = None) -> str:
     """Episode caption: our HTML around feed text that is escaped, never parsed.
 
     The header is never cut. The description gets what is left of the limit,
@@ -65,7 +67,7 @@ def record_caption(
     header = _record_header(
         lang_code, channel_link, ch_name, title, channel_id, pub_date, service_name, service_id,
         on_error=on_error, show_updated_text=show_updated_text,
-        bot_reference=bot_reference, bot_reference_botname=bot_reference_botname)
+        bot_reference=bot_reference, bot_reference_botname=bot_reference_botname, notice=notice)
     if mode == 'none':
         return header.rstrip()
 
@@ -92,13 +94,13 @@ def _full_description(descr, limit) -> str:
 def record_rich_html(
         lang_code, channel_link, ch_name, title, channel_id, pub_date, descr, service_name, service_id,
         show_updated_text=True, bot_reference=True, bot_reference_botname=True,
-        description_chars=20000) -> str:
+        description_chars=20000, notice: Notice | None = None) -> str:
     """Episode text for a rich message (HTML of Bot API rich messages): header, then the whole
     description in paragraphs. Feed text is escaped, never parsed."""
     header = _record_header(
         lang_code, channel_link, ch_name, title, channel_id, pub_date, service_name, service_id,
         on_error=False, show_updated_text=show_updated_text,
-        bot_reference=bot_reference, bot_reference_botname=bot_reference_botname)
+        bot_reference=bot_reference, bot_reference_botname=bot_reference_botname, notice=notice)
     blocks = [block for block in header.strip().split('\n\n') if block.strip()]
     result = ''.join('<p>' + block.replace('\n', '<br>') + '</p>' for block in blocks)
     # Our bot link has no scheme; a rich message wants an absolute URL.
@@ -132,9 +134,28 @@ def record_description_message(descr, limit=SEPARATE_DESCRIPTION_CHARS) -> str:
     return '<blockquote expandable>' + telegram_html.escape(text) + '</blockquote>'
 
 
+def _clock(seconds):
+    hours, seconds = divmod(seconds, 3600)
+    minutes, seconds = divmod(seconds, 60)
+    return (f'{hours}:' if hours else '') + f'{minutes:02d}:{seconds:02d}'
+
+
+def notice_line(notice, lang):
+    parts = []
+    if notice.kind == 'sample':
+        parts.append(get_message('audioSample', lang))
+    if notice.actual and notice.declared:
+        parts.append(get_message('audioShorter', lang).format(
+            actual=_clock(notice.actual), declared=_clock(notice.declared)))
+    if notice.page:
+        parts.append('<a href="' + telegram_html.href(notice.page) + '">'
+                     + get_message('audioEpisodePage', lang) + '</a>')
+    return ' · '.join(parts)
+
+
 def _record_header(
         lang_code, channel_link, ch_name, title, channel_id, pub_date, service_name, service_id,
-        on_error, show_updated_text, bot_reference, bot_reference_botname) -> str:
+        on_error, show_updated_text, bot_reference, bot_reference_botname, notice) -> str:
     name = telegram_html.text(ch_name)
     if channel_link:
         message = '<a href="' + telegram_html.href(channel_link) + '">' + name + '</a>'
@@ -175,4 +196,8 @@ def _record_header(
         elif bot_reference_botname:
             message += f"@{botName}" + "\n\n"
 
+    if notice and not on_error:
+        annotated = message + notice_line(notice, lang_code) + '\n\n'
+        if telegram_html.visible_length(annotated) <= CAPTION_LIMITS['default']:
+            return annotated
     return message

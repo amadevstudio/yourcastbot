@@ -120,7 +120,7 @@ class BudgetedDownload:
             if progress is not None:
                 progress(done, total)
 
-        requester.download_chunked(url, self.path, chunk_size=self.CHUNK_BYTES, callback=on_chunk)
+        return requester.download_chunked(url, self.path, chunk_size=self.CHUNK_BYTES, callback=on_chunk)
 
     def size_bytes(self):
         return os.path.getsize(self.path) if os.path.isfile(self.path) else 0

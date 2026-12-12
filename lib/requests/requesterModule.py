@@ -108,7 +108,10 @@ class Requester:
                         if callback is not None:
                             callback(downloaded, file_size)
                     r.close()
-                    return
+                    # A clean EOF is not proof of completeness for a partial or sizeless response.
+                    return (not resumes and r.status_code == 200 and not r.headers.get("Content-Range")
+                            and not r.headers.get("Content-Encoding") and not r.headers.get("Transfer-Encoding")
+                            and downloaded == file_size and downloaded > 0)
                 except (requests.exceptions.ConnectionError,
                         requests.exceptions.ChunkedEncodingError,
                         requests.exceptions.Timeout):
@@ -153,7 +156,19 @@ class Requester:
             return None
         return r
 
-    def get_headers(self, link, verify=False, headers=None, timeout=None):
+    @staticmethod
+    def _headers(response, on_resolved, verify):
+        """Optionally observe the final location of a verified audio response, never the body."""
+        if (on_resolved and verify and response.status_code == 200
+                and response.headers.get('Content-Type', '').partition(';')[0].strip().lower() == 'audio/mpeg'
+                and str(response.headers.get('Content-Length', '')).isdigit()
+                and str(response.headers.get('Content-Length')).strip('0')
+                and not response.headers.get('Transfer-Encoding')
+                and not response.headers.get('Content-Range')):
+            on_resolved(response.url)
+        return response.headers
+
+    def get_headers(self, link, verify=False, headers=None, timeout=None, on_resolved=None):
         # HEAD with no timeout hangs a rec worker forever: heartbeat keeps the
         # lease, new clicks stay pending, and the user never gets a status
         # message (that is sent only after prepare() returns).
@@ -164,9 +179,9 @@ class Requester:
         response = session.head(
             link, verify=verify, allow_redirects=True,
             headers=session_headers, timeout=timeout)
-        return response.headers
+        return self._headers(response, on_resolved, verify)
 
-    def get_headers_with_pre_download(self, link, verify=False, headers=None):
+    def get_headers_with_pre_download(self, link, verify=False, headers=None, on_resolved=None):
         timeout = (10, 10)
         session_headers = self.__decide_request_headers(headers)
         session = self.__get_session()
@@ -175,4 +190,4 @@ class Requester:
             timeout=timeout, allow_redirects=True)
         r.close()
 
-        return r.headers
+        return self._headers(r, on_resolved, verify)

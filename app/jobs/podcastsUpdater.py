@@ -21,6 +21,7 @@ from app.core.sender.send_record_helper import ChatParamsType, DescriptionModeOp
 from app.routes.message_tools import go_back_inline_markup
 from app.service.payment.paymentSafeModule import is_subscription_active
 from app.service.record.free_limit import plans_offer
+from app.service.record.media import item_media
 from lib.telegram.general.message_master import message_master, outer_sender, render_messages
 import lib.tools.time_tools.general
 from app.controller.builders.adminModule import send_message_to_creator
@@ -487,6 +488,7 @@ def send_new_records_by_channel(
     flag_have_users = 0
     i = 0
     links = []
+    media = []
     descrs = []
     titles = []
     pub_dates = []
@@ -566,6 +568,7 @@ def send_new_records_by_channel(
                 elif record.tag == "guid":
                     guids[len(guids) - 1] = str(record.text)
 
+            media.append(item_media(channelDescr, links[-1], channel_link if channel['itunes_id'] else ''))
             # Core logic!
             # подготавливаем для данного guid массив юзеров
             # pgd = guids[-1] + "_" + pubDatesStrped[-1]
@@ -617,6 +620,7 @@ def send_new_records_by_channel(
     # удалить тот, который уже был отправлен, если были такие пользователи
     if flag_have_users != 0:
         links.pop()
+        media.pop()
         descrs.pop()
         titles.pop()
         pub_dates.pop()
@@ -626,6 +630,7 @@ def send_new_records_by_channel(
 
     # хронологический порядок
     links.reverse()
+    media.reverse()
     descrs.reverse()
     titles.reverse()
     pub_dates.reverse()
@@ -710,6 +715,7 @@ def send_new_records_by_channel(
             'chName': ch_name,
             'pubDate': pubDate,
             'duration_sec': duration_sec,
+            'media': media[i],
             'service_name': service_name,
             'service_id': service_id,
             'itunes_listed': bool(channel['itunes_id']),

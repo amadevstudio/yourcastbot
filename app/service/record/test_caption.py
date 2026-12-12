@@ -14,6 +14,7 @@ if _ROOT not in sys.path:
 
 from app.service.record.caption import (  # noqa: E402
     CAPTION_LIMITS, prepare_message_text, record_caption)
+from app.service.record.media import Notice  # noqa: E402
 from lib.markup import telegram_html  # noqa: E402
 from lib.telegram import limits  # noqa: E402
 
@@ -81,6 +82,15 @@ def caption(mode='default', **fields):
 
 
 def main():
+    notice = Notice('sample', 'https://show.example/episode', 130, 3621)
+    for lang in ('en', 'ru', 'pt-BR', 'es', 'de', 'he', 'fa'):
+        for mode in ('default', 'short', 'none'):
+            text = caption(mode, lang_code=lang, notice=notice, descr='Story. ' * 300)
+            assert text.count('https://show.example/episode') == 1
+            assert '02:10' in text and '1:00:21' in text
+            assert not telegram_rejects(text)
+            assert telegram_html.visible_length(text) <= CAPTION_LIMITS.get(mode, 1024)
+    _assert('Preview' not in caption(notice=notice, on_error=True), 'no preview notice in a delivery error')
     _assert(max(CAPTION_LIMITS.values()) <= limits.CAPTION_CHARS, "caption budgets fit Telegram's limit")
 
     # The production failure: the old html_mrkd_cleaner left "<span data-".

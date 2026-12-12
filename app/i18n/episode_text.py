@@ -1,6 +1,13 @@
 """Copy for the brief episode format and its show-notes button (all supported languages)."""
 LANGUAGES = ('ru', 'en', 'pt-BR', 'es', 'de', 'he')
 ROWS = {
+    'audioSample': ('Фрагмент', 'Preview', 'Trecho', 'Fragmento', 'Hörprobe', 'קטע לדוגמה'),
+    'audioShorter': (
+        'В файле {actual}, в RSS {declared}', 'Audio {actual}, RSS {declared}',
+        'Áudio {actual}, RSS {declared}', 'Audio {actual}, RSS {declared}',
+        'Audio {actual}, RSS {declared}', 'אודיו {actual}, RSS {declared}'),
+    'audioEpisodePage': (
+        'Открыть выпуск', 'Open episode', 'Abrir episódio', 'Abrir episodio', 'Folge öffnen', 'פתיחת הפרק'),
     'episodeFormatBrief': (
         'Кратко: заголовок и кнопки',
         'Brief: title and buttons',
@@ -63,3 +70,11 @@ ROWS = {
 }
 TRANSLATIONS = {key: {lang: {'ro_msg': value} for lang, value in zip(LANGUAGES, row)}
                 for key, row in ROWS.items()}
+
+# These notice strings are local to the episode renderer in every language.
+for _key, _persian in {
+    'audioSample': 'نمونه',
+    'audioShorter': 'صدا {actual}، RSS {declared}',
+    'audioEpisodePage': 'باز کردن قسمت',
+}.items():
+    TRANSLATIONS[_key]['fa'] = {'ro_msg': _persian}

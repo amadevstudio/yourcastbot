@@ -14,6 +14,7 @@ import sys
 import tempfile
 import threading
 import time
+from unittest.mock import Mock, patch
 
 _ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 if _ROOT not in sys.path:
@@ -102,7 +103,34 @@ def _download(server):
     return data, error, seen, time.time() - started
 
 
+def _check_transfer_evidence():
+    client = Requester(attempts=0, total_attempts=0)
+    response = Mock(status_code=200, url='https://cdn.example/episode.mp3')
+    response.iter_content.return_value = [BODY]
+    headers = {'Content-Length': str(len(BODY)), 'Content-Type': 'audio/mpeg'}
+    with tempfile.TemporaryDirectory() as tmp, patch.object(client, '_Requester__get_session') as session:
+        session.return_value.get.return_value = session.return_value.head.return_value = response
+        for status, extra, complete in [(200, {}, True), (206, {}, False), (200, {'Content-Range': 'bytes 0-5/15'}, False),
+                                        (200, {'Content-Length': '0'}, False), (200, {'Content-Length': None}, False),
+                                        (200, {'Content-Length': '123'}, False), (200, {'Transfer-Encoding': 'chunked'}, False)]:
+            response.status_code, response.headers = status, {**headers, **extra}
+            assert client.download_chunked(response.url, os.path.join(tmp, 'file')) is complete
+        resolved = []
+        for status, extra, verified in [(404, {}, True), (200, {}, False), (206, {}, True),
+                                        (200, {'Content-Type': 'text/html'}, True),
+                                        (200, {'Content-Length': '0'}, True)]:
+            response.status_code, response.headers = status, {**headers, **extra}
+            client.get_headers(response.url, verify=verified, on_resolved=resolved.append)
+        assert not resolved
+        response.headers = headers
+        client.get_headers(response.url, verify=True, on_resolved=resolved.append)
+        client.get_headers_with_pre_download(response.url, verify=True, on_resolved=resolved.append)
+        assert resolved == [response.url, response.url]
+    print('ok  only verified audio redirects and complete known-size GETs are evidence')
+
+
 def main():
+    _check_transfer_evidence()
     s = _Server(["half", "full"])
     data, error, seen, _ = _download(s)
     _assert_eq((data == BODY, error), (True, None), "a stall in the middle resumes and the file is whole")
