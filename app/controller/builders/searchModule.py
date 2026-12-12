@@ -30,7 +30,7 @@ from app.routes.ptypes import ControllerParams, InlineControllerParams
 from app.routes.routes_list import AvailableRoutes
 from app.service.podcast import apple_episode, catalog, ivoox, opml
 from app.service.record.caption import record_caption
-from app.service.record.delivery import fetch_by_url_first
+from app.service.record.delivery import fetch_by_url_first, telegram_duration
 from config import db_path, botName, server, maxPodcastDateCallDataHexLen
 from db.connection import connect_sqlite
 from db.sqliteAdapter import SQLighter
@@ -500,7 +500,7 @@ def construct_inline_podcast_searcher_records(podcast_data, rd, founded_count, l
                 title=telegram_html.plain_text(rd['title'][i]),
                 caption=record_message_text,
                 parse_mode="HTML", performer=telegram_html.plain_text(rd['chName']),
-                audio_duration=duration_sec,
+                audio_duration=telegram_duration(rd['links'][i], duration_sec),
                 reply_markup=inline_channel_actions)
 
         else:

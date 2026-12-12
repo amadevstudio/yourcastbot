@@ -220,6 +220,21 @@ def test_opml_offline(user):
     _assert('opml_file (stop)' not in other.handlers, "other documents are not taken for OPML")
 
 
+def test_inline_audio_duration():
+    from app.controller.builders import searchModule
+    links = ['https://ivoox.com/story_mf_123_feed_1.mp3', 'https://other.example/story.mp3']
+    records = {'links': links, 'guids': ['one', 'two'], 'title': ['First', 'Second'],
+               'channelLink': 'https://example.com', 'chName': 'Show', 'durations': ['1:00:00'] * 2,
+               'pubDates': ['2026-09-15T10:00:00'] * 2, 'pubDatesFormatted': ['2026-09-15'] * 2,
+               'descrs': ['Story.'] * 2}
+    with patch.object(searchModule, 'get_file_size_HTTP', return_value=2000000):
+        cards = searchModule.construct_inline_podcast_searcher_records({'collectionId': 4321}, records, 2, 'en')
+    first, second = [json.loads(card.to_json()) for card in cards]
+    _assert('audio_duration' not in first and second['audio_duration'] == 3600
+            and [first['audio_url'], second['audio_url']] == links,
+            "inline audio: iVoox skips the feed duration, other hosts keep it, both links stay intact")
+
+
 def test_link_page(user):
     """The menu's link page takes any podcast link (it used to take three hosts only)."""
     from app.controller.builders import searchModule
@@ -634,6 +649,7 @@ def main():
         test_storefront(user)
         test_cryptobot(user)
         test_opml_offline(user)
+        test_inline_audio_duration()
         test_link_page(user)
         test_summary_and_question(user)
         test_transcript_alone(user)
