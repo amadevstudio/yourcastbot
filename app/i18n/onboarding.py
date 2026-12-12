@@ -3,23 +3,23 @@ LANGUAGES = ('ru', 'en', 'pt-BR', 'es', 'de', 'he')
 ROWS = {
     'welcomeIntro': (
         '🎧 <b>Добро пожаловать в Yourcast!</b> Подписывайтесь на любимые подкасты и получайте новые выпуски прямо в Telegram.\n\n'
-        '📝 ИИ сделает краткий пересказ выпуска или голосового сообщения, чтобы вы быстро узнали главное.\n\n'
-        '🎙 В Студии можно превратить статью с сайта, файл или даже репозиторий GitHub в подкаст с двумя ведущими.',
+        '📝 ИИ сделает краткий пересказ выпуска, чтобы вы быстро узнали главное.\n\n'
+        '🪄 В Студии из голосового, статьи, файла или репозитория GitHub получится пересказ, полный текст или подкаст с двумя ведущими.',
         '🎧 <b>Welcome to Yourcast!</b> Subscribe to your favorite podcasts and get new episodes right here in Telegram.\n\n'
-        '📝 Use AI to get the key points from a podcast episode or a voice message.\n\n'
-        '🎙 In Studio, turn a web article, a file, or even a GitHub repository into a podcast with two hosts.',
+        '📝 Use AI to get the key points of a podcast episode.\n\n'
+        '🪄 In Studio, a voice message, an article, a file or a GitHub repository becomes a summary, the full text or a podcast with two hosts.',
         '🎧 <b>Boas-vindas ao Yourcast!</b> Assine seus podcasts favoritos e receba novos episódios aqui no Telegram.\n\n'
-        '📝 Use a IA para obter um resumo de um episódio de podcast ou de uma mensagem de voz.\n\n'
-        '🎙 No Estúdio, transforme um artigo da web, um arquivo ou até um repositório do GitHub em um podcast com duas vozes.',
+        '📝 Use a IA para obter um resumo de um episódio de podcast.\n\n'
+        '🪄 No Estúdio, uma mensagem de voz, um artigo, um arquivo ou um repositório do GitHub vira um resumo, o texto completo ou um podcast com duas vozes.',
         '🎧 <b>¡Te damos la bienvenida a Yourcast!</b> Suscríbete a tus pódcast favoritos y recibe los nuevos episodios aquí en Telegram.\n\n'
-        '📝 Usa la IA para resumir un episodio de pódcast o un mensaje de voz.\n\n'
-        '🎙 En el Estudio, convierte un artículo web, un archivo o incluso un repositorio de GitHub en un pódcast con dos voces.',
+        '📝 Usa la IA para resumir un episodio de pódcast.\n\n'
+        '🪄 En el Estudio, un mensaje de voz, un artículo, un archivo o un repositorio de GitHub se convierte en un resumen, el texto completo o un pódcast con dos voces.',
         '🎧 <b>Willkommen bei Yourcast!</b> Abonniere deine Lieblingspodcasts und erhalte neue Folgen direkt hier in Telegram.\n\n'
-        '📝 Lass dir Podcastfolgen oder Sprachnachrichten von der KI zusammenfassen.\n\n'
-        '🎙 Im Studio machst du aus einem Webartikel, einer Datei oder sogar einem GitHub-Repository einen Podcast mit zwei Stimmen.',
+        '📝 Lass dir Podcastfolgen von der KI zusammenfassen.\n\n'
+        '🪄 Im Studio wird aus einer Sprachnachricht, einem Artikel, einer Datei oder einem GitHub-Repository eine Zusammenfassung, der volle Text oder ein Podcast mit zwei Stimmen.',
         '🎧 <b>ברוכים הבאים ל־Yourcast!</b> הירשמו לפודקאסטים האהובים עליכם וקבלו פרקים חדשים כאן בטלגרם.\n\n'
-        '📝 אפשר להשתמש בבינה מלאכותית כדי לסכם פרקי פודקאסט או הודעות קוליות.\n\n'
-        '🎙 בסטודיו אפשר להפוך כתבה מהאינטרנט, קובץ או אפילו מאגר GitHub לפודקאסט עם שני מנחים.'),
+        '📝 אפשר להשתמש בבינה מלאכותית כדי לסכם פרקי פודקאסט.\n\n'
+        '🪄 בסטודיו, הודעה קולית, כתבה, קובץ או מאגר GitHub הופכים לסיכום, לטקסט המלא או לפודקאסט עם שני מנחים.'),
     'welcomeSkipIntro': ('⏭ Пропустить', '⏭ Skip', '⏭ Pular', '⏭ Saltar', '⏭ Überspringen', '⏭ דילוג'),
     'welcomeNext': ('➡️ Далее', '➡️ Next', '➡️ Avançar', '➡️ Siguiente', '➡️ Weiter', '➡️ הבא'),
     'welcomePickSearch': (

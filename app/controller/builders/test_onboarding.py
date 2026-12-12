@@ -79,7 +79,7 @@ def _fake_popular(onboarding):
 def test_intro_icons(onboarding):
     for language in ('ru', 'en', 'pt-BR', 'es', 'de', 'he', 'fa'):
         intro = onboarding.intro_message(language)
-        _assert([part.split()[0] for part in intro[0]['text'].split('\n\n')] == ['🎧', '📝', '🎙']
+        _assert([part.split()[0] for part in intro[0]['text'].split('\n\n')] == ['🎧', '📝', '🪄']
                 and [button['text'].split()[0] for button in _buttons(intro)] == ['⏭', '➡️'],
                 f"the welcome paragraphs and both buttons use their icons in {language}")
 

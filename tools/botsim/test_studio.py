@@ -56,6 +56,12 @@ def main():
     pdf = _pdf(['Fox line %d about the river, the dog and the quiet bank today' % i for i in range(60)])
     user = sim.BotSim(user_id=USER, lang='en')
     ok(user.send('/start'), "start")
+    ok(user.send('/menu'), "the menu")
+    studio_page = ok(user.tap('🪄 Studio'), "the menu's Studio page without a plan").edited[-1]
+    assert all(line in studio_page.text for line in ('🎙 Voice messages', '🔗 A link to an article',
+                                                     '📦 A link to a GitHub repository', '📄 A PDF, DOCX'))
+    assert 'The full text of links and files is free' in studio_page.text, studio_page.text
+    print("ok  the Studio page: voice, links, GitHub, files; without a plan, what is free")
 
     offer = ok(user.send_file('notes.pdf', pdf, 'application/pdf'), "a PDF from a chat without a plan")
     card = offer.new[-1]
@@ -143,7 +149,12 @@ def main():
     page = ok(user.send('https://example.com/foxes'), "the same link on the link page")
     assert any('Page' in m.text and 'example.com' in m.text for m in page.new) and \
         not any('does not match' in t for t in page.texts), page
-    print("ok  a page's card for a link, from search and from the link page")
+    user.send('/menu')
+    studio_page = ok(user.tap('🪄 Studio'), "the Studio page on a paid plan").edited[-1]
+    assert '🗣 Podcasts:' in studio_page.text and 'of 45 min left' in studio_page.text, studio_page.text
+    on_page = ok(user.send('https://example.com/foxes'), "the same link on the Studio page")
+    assert any('Page' in m.text and 'example.com' in m.text for m in on_page.new), on_page
+    print("ok  a page's card for a link, from search, the link page and the Studio page")
 
     def unreadable(url, session=None):
         raise source.Unreadable(source.EMPTY if url.endswith('/short') else source.ACCESS_DENIED)

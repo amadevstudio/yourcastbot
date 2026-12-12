@@ -1,7 +1,7 @@
 """Private voice collections: download without AI; explicitly confirm output and grouping.
 
-These handlers live outside the route map, so they say to Amplitude themselves: the menu's
-button (`voice_help`), each recording sent (`voice_received {seconds}` or `{rejected}`) and each
+These handlers live outside the route map, so they say to Amplitude themselves (the menu's page is
+the route `studio`, counted as any route): each recording sent (`voice_received {seconds}` or `{rejected}`) and each
 start (`voice_requested {output, mode, recordings, seconds, allowed}`); what comes of it is the
 worker's `summary_ready` / `transcript_ready` with `source: voice`.
 Lock: python tools/botsim/test_voice.py"""
@@ -176,26 +176,6 @@ def refresh(ref, chat_id, lang, gap=0.0):
         batches.set_message(ref, sent[0]['id'])
 
 
-def help_screen(lang):
-    """The menu's voice page: how it works and Back. The summaries' language is in /settings, AI."""
-    from app.i18n.messages import get_message as tr
-    return {'type': 'text', 'text': tr('voiceHelp', lang), 'reply_markup': [[button('voiceBack', lang, ':menu')]]}
-
-
-def help_message(data):
-    from app.service import analytics_events
-    from lib.telegram.general.message_master import message_editor, outer_sender
-    from lib.tools.logger import logger
-    chat, screen = data['chat_id'], help_screen(data['language_code'])
-    try:
-        # the menu's button: the help replaces the menu, as every button of the help screen edits
-        message_editor(chat, screen, data['message'].message_id)
-    except Exception as e:
-        logger.warn("voice help edit:", chat, type(e).__name__, e)
-        outer_sender(chat, [screen])
-    analytics_events.track(chat, 'voice_help')
-
-
 def language_screen(chat_id, lang, ref):
     """The card's language choice, until the first summary (then /settings, AI); Back to the card."""
     from app.i18n.messages import get_message as tr
@@ -255,9 +235,15 @@ def callback(data):
         message_editor(chat, construct_menu_message(lang, chat)[0], data['message'].message_id)
         return
     if action in ('help', 'helpLang'):  # helpLang: the help's language button before it moved to /settings
+        # the menu's Studio page (studioModule), Back on it the menu: a card is no screen of the stack
+        from app.controller.builders.studioModule import construct_studio_message
+        from app.repository.storage import storage
         if ref:
             batches.set_message(ref, None)
-        message_editor(chat, help_screen(lang), data['message'].message_id)
+        storage.clear_user_storage(chat)
+        storage.add_user_state(chat, 'menu')
+        storage.add_user_state(chat, 'studio')
+        message_editor(chat, construct_studio_message(lang, chat), data['message'].message_id)
         return
     if action == 'lang' and not ref:  # the voice line of /settings before the AI page
         from app.controller.builders.settingsModule import construct_ai_message

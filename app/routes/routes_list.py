@@ -16,6 +16,7 @@ AvailableRoutes = Literal[
     'bs_stars', 'bs_stars_pay', 'bs_pack', 'bs_stars_sub', 'bs_recur', 'bs_once', 'bs_chan', 'bs_ref', 'bs_long',
     'bs_robokassa', 'bs_robokassa_input',
     'help',
+    'studio', 'voiceHelp',
     'setts', 'settsText', 'settsSum', 'settsRem',
     'addChByRss', 'addBRss',
     'MyTgChannels', 'addTgChannel', 'myTgChnlList', 'myTgChannel', 'myTgChSubs',

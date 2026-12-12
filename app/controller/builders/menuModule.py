@@ -83,6 +83,12 @@ def construct_menu_message(language_code, chat_id) -> list[MessageStructuresInte
     menu_keyboard.append([
         {'text': get_message("add_by_rss", language_code), 'callback_data': "{\"tp\": \"addChByRss\"}"}])
 
+    # Studio (studioModule): voice messages, links, files and GitHub, a row of its own while AI is on
+    from app.service.ai import summary
+    if summary.enabled():
+        menu_keyboard.append([{'text': get_message('studioMenuButton', language_code),
+                               'callback_data': "{\"tp\": \"studio\"}"}])
+
     menu_keyboard.append([
         {'text': get_message("update", language_code), 'callback_data': "{\"tp\": \"update\"}"},
         {'text': get_message("another_projects", language_code), 'callback_data': "{\"tp\": \"another\"}"}])
@@ -97,13 +103,8 @@ def construct_menu_message(language_code, chat_id) -> list[MessageStructuresInte
         {'text': get_message("donation", language_code), 'callback_data': "{\"tp\": \"donate\"}"},
         {'text': get_message("help", language_code), 'callback_data': "{\"tp\": \"help\"}"}])
 
-    channels_row: list[InlineButtonData] = [
-        {'text': get_message("channelConnect", language_code), 'callback_data': "{\"tp\": \"myTgChannels\"}"}]
-    from app.service.ai import summary
-    if summary.enabled():
-        channels_row.append({'text': get_message('voiceButton', language_code),
-                             'callback_data': {'tp': 'voiceHelp'}})
-    menu_keyboard.append(channels_row)
+    menu_keyboard.append([
+        {'text': get_message("channelConnect", language_code), 'callback_data': "{\"tp\": \"myTgChannels\"}"}])
 
     b1: InlineButtonData = {'text': get_message("bot_subscription", language_code),
                             'callback_data': "{\"tp\": \"botSub\"}"}
