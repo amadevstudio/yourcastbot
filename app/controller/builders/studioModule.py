@@ -58,3 +58,25 @@ def construct_studio_message(lang, chat_id) -> dict:
 
 def open_studio(data: ControllerParams):
     render_messages(data['chat_id'], [construct_studio_message(data['language_code'], data['chat_id'])])
+
+
+def show_in_place(chat_id, lang, message_id, route='studio'):
+    """A message outside the route map (a studio card, a voice card) becomes the chat's screen: the Studio
+    page (stack menu, studio) or the menu, drawn on it, and it is the message route taps edit from now on
+    (else "AI settings" or Back on it would edit the screen stored before, up the chat)."""
+    from app.controller.builders.menuModule import construct_menu_message
+    from app.repository.storage import storage
+    from lib.telegram.general.message_master import message_editor
+    screen = (construct_studio_message(lang, chat_id) if route == 'studio'
+              else construct_menu_message(lang, chat_id)[0])
+    storage.clear_user_storage(chat_id)
+    storage.add_user_state(chat_id, 'menu')
+    if route == 'studio':
+        storage.add_user_state(chat_id, 'studio')
+    try:
+        message_editor(chat_id, screen, message_id)
+    except Exception:  # too old to edit: the screen as a message of its own
+        render_messages(chat_id, [screen], resending=True)
+        return
+    storage.set_user_message_structures(chat_id, [{'id': message_id, 'type': screen['type']}])
+    storage.del_user_resend_flag(chat_id)

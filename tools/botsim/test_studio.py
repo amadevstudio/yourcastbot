@@ -11,6 +11,7 @@ repository's; a photo is not taken, a broken PDF is said.
 Needs the bot's and botsim's requirements (and ffmpeg). Run from the repo root:
 python tools/botsim/test_studio.py
 """
+import json
 import os
 import shutil
 import sys
@@ -20,6 +21,20 @@ if _ROOT not in sys.path:
     sys.path.insert(0, _ROOT)
 
 USER = 8301
+
+
+NAV = ['🪄 Studio', '❮❮ Go back to menu']
+
+
+def first_text(message) -> str:
+    """What the message said when it was sent (tgsim keeps the earlier versions)."""
+    first = message.history[0] if message.history else message
+    return first.text if hasattr(first, 'text') else first.get('text')
+
+
+def repo_card_ref(message) -> str:
+    data = json.loads(message.buttons[0][0]['callback_data'])
+    return data['p'].split(':')[0]
 
 
 def ok(step, label):
@@ -66,6 +81,8 @@ def main():
     offer = ok(user.send_file('notes.pdf', pdf, 'application/pdf'), "a PDF from a chat without a plan")
     card = offer.new[-1]
     assert 'studio_file (stop)' in offer.handlers, offer.handlers
+    assert len(offer.new) == 1 and first_text(card) == '⏳ Reading the file…', \
+        "a line at once, edited into the card: nothing new"
     assert 'File' in card.text and 'Fox notes' in card.text and '45 on Relay' in card.text, card.text
     assert card.button_texts()[:3] == ['📝 Summary', '📄 Full text', '🎙 Podcast'], card.button_texts()
     assert [e for e, _, _ in offer.analytics] == ['studio_card'], offer.analytics
@@ -163,6 +180,15 @@ def main():
     user.send('/menu')
     short = ok(user.send('https://example.com/short'), "a page with too little text")
     assert len(short.new) == 1 and 'too little readable text' in short.new[0].text, short
+    assert first_text(short.new[0]) == '⏳ Opening the link…', "the link's line is edited into why not"
+    assert short.new[0].button_texts() == NAV, "an error leads on: Studio and the menu"
+    lead = ok(user.tap('🪄 Studio', short.new[0]), "Studio from the error")
+    assert not lead.new and user.last().button_texts() == ['⚙️ AI settings', 'Back'], "the page, in place"
+    lead = ok(user.tap('⚙️ AI settings'), "AI settings from that page")
+    assert not lead.new and lead.edited[-1].message_id == short.new[0].message_id, \
+        "route taps edit the message that became the screen"
+    ok(user.tap('Back'), "back to Studio")
+    assert user.last().button_texts() == ['⚙️ AI settings', 'Back']
     user.send('/menu')
     user.tap('Apple Podcasts, RSS')
     denied = ok(user.send('https://example.com/private'), "an inaccessible page on the link screen")
@@ -175,7 +201,19 @@ def main():
     user.send('/menu')
     repo = ok(user.send('https://github.com/acme/foxes'), "a GitHub repository link")
     assert any('GitHub repository' in m.text and 'github.com/acme/foxes' in m.text for m in repo.new), repo
+    repo_card = repo.new[-1]
+    assert first_text(repo_card) == '⏳ Reading the repository…', "a repository's own line"
     print("ok  a repository's card")
+
+    cancelled = ok(user.tap('Cancel', repo_card), "Cancel")
+    assert not cancelled.new and 'Cancelled' in cancelled.edited[-1].text, cancelled
+    assert cancelled.edited[-1].button_texts() == NAV, "after Cancel: Studio and the menu, not a dead end"
+    menu = ok(user.tap('Go back to menu', cancelled.edited[-1]), "the menu from a cancelled card")
+    assert not menu.new and any('Studio' in t for t in user.last().button_texts()), "the menu, in place"
+    stale = ok(user.tap_data(json.dumps({'tp': 'st', 'p': repo_card_ref(repo_card) + ':s'}), message=repo_card),
+               "an old button of the cancelled card")
+    assert not stale.new and 'no longer active' in user.last().text and user.last().button_texts() == NAV
+    print("ok  Cancel and an old card lead on: Studio and the menu, drawn on the card")
 
     photo = ok(user.send_file('photo.jpg', b'\xff\xd8\xff', 'image/jpeg'), "a photo")
     assert 'studio_file (stop)' not in photo.handlers, photo.handlers

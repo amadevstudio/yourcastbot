@@ -227,23 +227,13 @@ def callback(data):
         notify(data['callback'], data['message'], tr('screenOutdated', lang))
         return
     notify(data['callback'], data['message'], '')
-    if action == 'menu' and not ref:
-        from app.controller.builders.menuModule import construct_menu_message
-        from app.repository.storage import storage
-        storage.clear_user_storage(chat)
-        storage.add_user_state(chat, 'menu')
-        message_editor(chat, construct_menu_message(lang, chat)[0], data['message'].message_id)
-        return
-    if action in ('help', 'helpLang'):  # helpLang: the help's language button before it moved to /settings
-        # the menu's Studio page (studioModule), Back on it the menu: a card is no screen of the stack
-        from app.controller.builders.studioModule import construct_studio_message
-        from app.repository.storage import storage
+    if (action == 'menu' and not ref) or action in ('help', 'helpLang'):
+        # the menu, or the menu's Studio page (studioModule; helpLang: the help's language button before it
+        # moved to /settings), drawn on the card, which becomes the chat's screen
+        from app.controller.builders.studioModule import show_in_place
         if ref:
             batches.set_message(ref, None)
-        storage.clear_user_storage(chat)
-        storage.add_user_state(chat, 'menu')
-        storage.add_user_state(chat, 'studio')
-        message_editor(chat, construct_studio_message(lang, chat), data['message'].message_id)
+        show_in_place(chat, lang, data['message'].message_id, 'menu' if action == 'menu' else 'studio')
         return
     if action == 'lang' and not ref:  # the voice line of /settings before the AI page
         from app.controller.builders.settingsModule import construct_ai_message

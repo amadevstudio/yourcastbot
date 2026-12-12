@@ -270,12 +270,16 @@ def initialize_routes(t_answer_sender_outer: TelebotBalancer, answer_sender_queu
         message = await get_message(event)
         method_params = construct_params(None, message, None)
         method_params.update(studio_name=file.name, studio_mime=file.mime_type, studio_file=None)
+        # "Reading the file…" at once, before the download: the card, or why not, is this line edited
+        method_params['studio_status'] = await asyncio.get_running_loop().run_in_executor(
+            None, studio_screens.reading_status, method_params['chat_id'], method_params['language_code'], None,
+            getattr(message, 'message_id', None))
         if (file.size or 0) <= studio_source.MAX_FILE_BYTES:
             try:
                 method_params['studio_file'] = await event.message.download_media(file=bytes)
             except Exception as e:
                 logger.warn("studio download:", event.chat_id, type(e).__name__, e)
-                return
+                method_params['studio_broken'] = True  # the status line says the file could not be read
         handle_event_in_thread({'action': studio_screens.receive_file, 'data': method_params})
         raise events.StopPropagation
     thonbot.add_event_handler(studio_file, events.NewMessage(
