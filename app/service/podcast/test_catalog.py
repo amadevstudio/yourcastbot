@@ -10,6 +10,7 @@ import json
 import os
 import sys
 import threading
+from unittest.mock import patch
 
 _ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
 if _ROOT not in sys.path:
@@ -79,6 +80,40 @@ def test_search():
         _assert(False, "neither answering raises")
     except catalog.CatalogUnavailable:
         _assert(True, "neither answering is CatalogUnavailable")
+
+
+def test_search_input():
+    for term in ('a' * 257, 'текст статьи\n' * 200, '漢' * 200 + 'x', '🎧' * 160):
+        get = directory([], [])
+        try:
+            catalog.search(term, get=get)
+        except ValueError as exc:
+            _assert(term not in str(exc), "validation errors carry no user text")
+        else:
+            raise AssertionError("an oversized search was accepted")
+        _assert(not get.calls, "oversized text is not sent to either directory")
+
+    terms = []
+
+    def capture(url, params, **kwargs):
+        terms.append(params['term'])
+        return Response([])
+
+    for name in ('Психология 🎧 世界の話', 'я' * 256, '漢' * 200):
+        terms.clear()
+        catalog.search(name, get=capture)
+        _assert(terms == [name, name], "a Unicode title is passed intact to both directories")
+
+    private = 'search-canary'
+    failed = directory(IOError('?term=' + private), TimeoutError(private))
+    with patch.object(catalog.logger, 'warn') as warn:
+        try:
+            catalog.search(private, get=failed)
+        except catalog.CatalogUnavailable as exc:
+            _assert(private not in str(exc) and private not in str(warn.call_args_list),
+                    "no search term in a provider warning or catalog exception")
+        else:
+            raise AssertionError("both directories failed")
 
 
 def test_lookup():
@@ -161,6 +196,7 @@ def test_subscribe():
 
 def main():
     test_search()
+    test_search_input()
     test_lookup()
     test_page_lookup()
     test_subscribe()

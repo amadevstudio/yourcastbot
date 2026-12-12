@@ -1578,6 +1578,15 @@ messages = {
         }
 
     },
+    "searchTooLong": {
+        "ru": {"ro_msg": "Слишком длинный запрос. Пришлите только название подкаста."},
+        "en": {"ro_msg": "That search is too long. Send just the podcast title."},
+        "pt-BR": {"ro_msg": "A busca é longa demais. Envie só o nome do podcast."},
+        "es": {"ro_msg": "La búsqueda es demasiado larga. Envía solo el título del pódcast."},
+        "de": {"ro_msg": "Die Suchanfrage ist zu lang. Sende nur den Titel des Podcasts."},
+        "he": {"ro_msg": "החיפוש ארוך מדי. שלחו רק את שם הפודקאסט."},
+        "fa": {"ro_msg": "عبارت جست‌وجو خیلی طولانی است. فقط نام پادکست را بفرست."}
+    },
     "searchAdv": {
         "ru": {
             "ro_msg": (
