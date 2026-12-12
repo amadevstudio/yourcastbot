@@ -6,16 +6,36 @@ import datetime
 from lib.tools.logger import logger
 
 
-def audio_duration_seconds(path: str) -> int | None:
-	"""Best-effort duration of a local file, in whole seconds for Telegram."""
+def audio_timing(path: str) -> tuple[int | None, int | None]:
+	"""Player duration and a separate, conservative value for comparing against RSS."""
 	try:
 		info = mutagen.File(path, easy=True).info
-		if getattr(info, 'sketchy', False):
-			return None
 		seconds = round(info.length)
-		return seconds if 0 < seconds < 2 ** 31 else None
+		if getattr(info, 'sketchy', False) or not 0 < seconds < 2 ** 31:
+			return None, None
 	except Exception:  # unknown format, invalid length or unreadable tags never block delivery
-		return None
+		return None, None
+
+	# Mutagen may estimate MP3 length from the first frame's bitrate and total bytes.
+	# Keep that player behavior, but require a real frame count for an editorial notice.
+	try:
+		from mutagen.mp3 import MPEGFrame, MPEGInfo
+		if isinstance(info, MPEGInfo):
+			with open(path, 'rb') as audio:
+				audio.seek(info.frame_offset)
+				frame = MPEGFrame(audio)
+				if frame.sketchy or round(frame.length) != seconds:
+					return seconds, None
+		elif type(info).__module__ not in ('mutagen.mp4', 'mutagen.flac', 'mutagen.oggopus', 'mutagen.oggvorbis'):
+			return seconds, None
+	except Exception:
+		return seconds, None
+	return seconds, seconds
+
+
+def audio_duration_seconds(path: str) -> int | None:
+	"""Best-effort duration of a local file, in whole seconds for Telegram."""
+	return audio_timing(path)[0]
 
 
 def compress_audio(fname, bitrate):
@@ -53,6 +73,3 @@ def compress_audio(fname, bitrate):
 	except Exception as e:
 		logger.err(e)
 		return fname
-
-
-# compress_audio("/home/kinton/Downloads/08 Blood in the Cut.flac", int('64'))

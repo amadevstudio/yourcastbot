@@ -76,6 +76,7 @@ def _feed_xml(version):
     items = "".join(
         "<item><title>%s</title><guid>%s</guid><pubDate>%s</pubDate>"
         "<enclosure url='http://127.0.0.1/%s.mp3' length='1000' type='audio/mpeg'/>"
+        "<m:content xmlns:m='http://search.yahoo.com/mrss/' expression='sample' url='http://127.0.0.1/ep-2.mp3'/>"
         "</item>" % (EPISODES[i][2], EPISODES[i][0], _pub_date(i), EPISODES[i][0])
         for i in range(version, 0, -1))
     build = ("<lastBuildDate>%s</lastBuildDate>" % FEED["build_date"]
@@ -213,9 +214,12 @@ def main():
     server = HTTPServer(("127.0.0.1", 0), _Feed)
     threading.Thread(target=server.serve_forever, daemon=True).start()
     feed_url = "http://127.0.0.1:%d/feed.xml" % server.server_port
-    updater.outbox.enqueue = lambda job, **_kwargs: SENT.append((
-        job['func_params']['podcastInfo']['title'],
-        sorted(job['func_params']['chat_ids'])))
+    def capture(job, **_kwargs):
+        info = job['func_params']['podcastInfo']
+        # The updater drops seen episodes and reverses the remainder into chronological order.
+        assert info['media']['sample'] == (info['title'] == 'Tuesday')
+        SENT.append((info['title'], sorted(job['func_params']['chat_ids'])))
+    updater.outbox.enqueue = capture
     try:
         FEED["version"] = 1
         _setup(feed_url)

@@ -33,6 +33,7 @@ class RecordsDataType(TypedDict):
     isNewEpisode: list
     recordUniqIds: list
     links: list
+    media: list[dict]
     durations: list
     rssNumbers: list
     lastDate: str

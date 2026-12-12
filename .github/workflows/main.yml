@@ -134,6 +134,7 @@ jobs:
           python3 app/admin_web/test_admin_web.py
           python3 app/admin_web/test_mailer.py
           python3 app/service/studio/test_studio_pipeline.py
+          python3 app/jobs/test_updater_not_modified.py
           python3 tools/botsim/test_botsim.py
           python3 tools/botsim/test_studio.py
 

@@ -235,6 +235,8 @@ class FakeRequester:
         self.downloads = 0
 
     def get_headers(self, link, **kwargs):
+        if kwargs.get('on_resolved') and hasattr(self, 'resolved'):
+            kwargs['on_resolved'](self.resolved)
         if self.head_error:
             raise RuntimeError(self.head_error)
         if not self.size_known:
@@ -251,6 +253,7 @@ class FakeRequester:
             f.truncate(self.size)  # sparse: the size without the bytes
         if callback is not None:
             callback(self.size, self.size)
+        return getattr(self, 'complete', False)
 
 
 class FakeOutbox:
@@ -375,6 +378,68 @@ class World:
 
     def records_left(self):
         return [name for name in os.listdir(os.path.join(self.tmp, "records"))]
+
+
+def _check_media_notice():
+    link = 'https://www.ivoox.com/story_mf_123_feed_1.mp3'
+    cdn = 'https://audio.ivoox.com/audio/1/preview-1234567890_story-ivoox123.mp3?secret=1'
+    world = World(size_mb=2, formats={2: ('rich', True)})
+    world.requester.resolved = cdn
+    sent = world.sender(link=link, chats=(1, 2)).send_record()
+    _assert(sorted(sent) == [1, 2] and 'Preview' in world.bot.captions[1]
+            and 'Preview' in world.rich.sent[0][2] and 'secret' not in world.bot.captions[1]
+            and world.requester.downloads == 0 and not world.bot.messages, 'preview in the same caption and rich header')
+    acks = [text for _, text in world.logger.lines if 'media_notice_ack' in text]
+    _assert(acks == ['media_notice_ack kind=sample included=1 source=0 seconds=unknown'] * 2,
+            'only redacted diagnostics for ordinary and rich confirmations')
+
+    with patch.object(srh, 'get_file_size_HTTP', return_value=2 * MB):
+        world = World(size_mb=2)
+        sender = world.sender(link=link, chats=(1,))
+        sender._media.page, sender._media.sample = 'https://www.ivoox.com/story_rf_123_1.html', True
+        ack = _ns(audio=_ns(file_id='FID', duration=145), message_id=1,
+                  caption='Preview · Open episode', caption_entities=[_ns(url=sender._media.page)])
+        with patch.object(world.bot, 'send_audio', return_value=ack):
+            sender.send_record()
+        _assert(('log', 'media_notice_ack kind=sample included=1 source=1 seconds=145') in world.logger.lines,
+                'confirmed episode source and Telegram duration, no chat or source URL')
+        world = World(size_mb=2)
+        sender = world.sender(link=link, chats=(1,))
+        sender._media.sample = True
+        with patch.object(world.bot, 'send_audio', side_effect=[ApiTelegramException("bad caption"), ack]):
+            sender.send_record()
+        _assert(not any('media_notice_ack' in text for _, text in world.logger.lines),
+                'a rejected caption followed by bare audio is not a notice ACK')
+
+    for size in (2, 34):
+        world = World(size_mb=size, formats={2: ('rich', True)},
+                      url_error='Bad Request: failed to get HTTP URL content')
+        world.rich.url_error = world.bot.url_error
+        world.requester.resolved = cdn
+        srh.telegram_cache.get_file_id = lambda *a: 'KNOWN_FID'
+        world.sender(link=link, chats=(1, 2)).send_record()
+        _assert('Preview' not in world.bot.captions[1] and world.rich.sent[-1][1] == 'file_id'
+                and 'Preview' not in world.rich.sent[-1][2] and world.requester.downloads == 0,
+                'an old file_id is not the inspected CDN file, even after a URL refusal')
+
+    world = World(size_mb=2)
+    ssl_error = srh.requesterModule.requests.exceptions.SSLError('no trust')
+    headers = {'Content-Type': 'audio/mpeg', 'Content-Length': str(2 * MB)}
+    with patch.object(world.requester, 'get_headers', side_effect=[ssl_error, headers]) as head:
+        world.sender(link=link, chats=(1,)).send_record()
+        _assert(head.call_args_list[0].kwargs['verify'] and not head.call_args_list[1].kwargs
+                and world.bot.audio == [(1, 'url')] and 'Preview' not in world.bot.captions[1],
+                'SSL error: preserve the old size route without assigning a preview label')
+
+    for complete in (False, True):
+        world = World(size_mb=34)
+        world.requester.complete = complete
+        sender = world.sender(chats=(1,))
+        sender.podcast_info['media'] = {'sample': False}
+        with patch.object(srh, 'audio_timing', return_value=(124, 124)):
+            sender.send_record()
+        _assert(('02:04' in world.bot.captions[1]) == complete and 'Preview' not in world.bot.captions[1]
+                and world.bot.durations == [3600], 'only a complete local audio can show a neutral length mismatch')
 
 
 def _check_ivoox_duration():
@@ -907,6 +972,7 @@ def main():
     _assert(sorted(sent) == list(chats) and world.outbox.touches >= len(chats) + 1,
             "fanout by URL touches the outbox for every chat")
 
+    _check_media_notice()
     _check_ivoox_duration()
     _check_episode_text_formats()
     _check_summary_button()

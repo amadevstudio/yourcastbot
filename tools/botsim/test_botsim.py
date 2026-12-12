@@ -235,6 +235,39 @@ def test_inline_audio_duration():
             "inline audio: iVoox skips the feed duration, other hosts keep it, both links stay intact")
 
 
+def test_inline_media_evidence():
+    from lxml import etree
+    from app.controller.builders import recsModule, searchModule
+    from app.core.sender import send_record_helper
+    channel = etree.fromstring(b"""<channel xmlns:m="http://search.yahoo.com/mrss/">
+        <title>Show</title><link>https://show.example/</link>
+        <item><title>First</title><guid>first</guid><pubDate>Tue, 29 Sep 2026 23:00:00 +0000</pubDate>
+        <link>https://www.ivoox.com/story_rf_123_1.html</link>
+        <enclosure url="https://www.ivoox.com/story_mf_123_feed_1.mp3"/></item>
+        <item><title>Second</title><guid>second</guid><pubDate>Mon, 28 Sep 2026 23:00:00 +0000</pubDate>
+        <link>https://show.example/second</link><enclosure url="https://cdn.example/episode.mp3"/>
+        <m:group><m:content expression="sample" url="https://cdn.example/episode.mp3"/></m:group></item>
+        </channel>""")
+    records = recsModule.load_records_data(channel, take_file_links=True)
+    for i, item in enumerate(channel.findall('item')):
+        direct = recsModule.collect_record_info(item.getchildren(), 'https://show.example/')
+        assert direct['media'] == records['media'][i]
+
+    def head(link, **options):
+        if 'ivoox' in link:
+            assert options['verify']
+            options['on_resolved']('https://audio.ivoox.com/preview-1234567890_test-ivoox123.mp3?private=1')
+        return {'Content-Type': 'audio/mpeg', 'Content-Length': '2000000'}
+
+    with patch.object(send_record_helper.requester, 'get_headers', side_effect=head) as calls:
+        cards = searchModule.construct_inline_podcast_searcher_records({'collectionId': 4321}, records, 2, 'es')
+    captions = [json.loads(card.to_json())['caption'] for card in cards]
+    _assert(calls.call_count == 2 and 'story_rf_123_1.html' in captions[0] and 'private' not in captions[0]
+            and 'https://show.example/second' in captions[1]
+            and all(c.count('Fragmento') == 1 and 'Abrir episodio' in c for c in captions),
+            "inline and direct XML: verified iVoox, exact Media RSS, one caption line per item, no extra I/O")
+
+
 def test_link_page(user):
     """The menu's link page takes any podcast link (it used to take three hosts only)."""
     from app.controller.builders import searchModule
@@ -650,6 +683,7 @@ def main():
         test_cryptobot(user)
         test_opml_offline(user)
         test_inline_audio_duration()
+        test_inline_media_evidence()
         test_link_page(user)
         test_summary_and_question(user)
         test_transcript_alone(user)

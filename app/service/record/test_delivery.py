@@ -22,7 +22,60 @@ def _assert_eq(got, expected, label):
     print("ok  %s = %r" % (label, got))
 
 
+def _check_media():
+    from xml.etree import ElementTree
+    from app.service.record.media import MediaEvidence, item_media
+
+    url = 'https://cdn.example/ep.mp3?edition=2'
+    def read(elements, page='https://show.example/episode/first'):
+        item = ElementTree.fromstring(
+            '<item xmlns:m="http://search.yahoo.com/mrss/"><link>' + page + '</link>'
+            '<enclosure url="' + url + '"/>' + elements + '</item>')
+        return item_media(item, url, 'https://show.example/')
+
+    sample = '<m:content url="' + url + '" expression="sample"/>'
+    info = read('<m:group>' + sample + '</m:group>')
+    _assert_eq(info, {'page': 'https://show.example/episode/first', 'sample': True}, 'exact Media RSS sample')
+    for bad in [sample.replace('edition=2', 'edition=1'), sample.replace('m:content', 'content'),
+                sample + sample.replace('sample', 'full'), '<m:content expression="sample"/>']:
+        assert not read(bad)['sample']
+    for page in ['javascript:evil', 'https://show.example/123?token=secret', 'https://user@show.example/path',
+                 'https://other.example/episode', 'https://show.example/ep.mp3', 'https://show.example/']:
+        assert not read(sample, page)['page'], page
+    assert MediaEvidence(url, info, 3600).notice().kind == 'sample'
+    media = MediaEvidence(url, read(''), 3600)
+    assert media.notice() is None
+    assert media.notice(3340) is None
+    assert media.notice(0) is None
+    assert media.notice(180).kind == 'short'
+    assert MediaEvidence(url, read(''), 100).notice(70) is None
+
+    enclosure = 'https://www.ivoox.com/story_mf_123_feed_1.mp3?d=123'
+    item = ElementTree.fromstring('<item><link>https://www.ivoox.com/story_rf_123_1.html</link></item>')
+    feed = item_media(item, enclosure)
+    assert feed['page'] == item[0].text
+    assert not item_media(item, enclosure.replace('_123_', '_124_'))['page']
+    cdn = 'https://audio.ivoox.com/audio/0/1/preview-1234567890_story-ivoox123.mp3?token=no'
+    for final in [cdn, cdn.replace('audio.', 'podcastcdn-19.')]:
+        media = MediaEvidence(enclosure, feed, 3600)
+        media.observe(final)
+        assert media.notice().kind == 'sample'
+        assert media.notice(3599) is None
+        assert 'token' not in repr(media.notice(300))
+    for final in [cdn.replace('audio.', 'evil.'), cdn.replace('.com/', '.com.bad/'),
+                  cdn.replace('123.mp3', '987.mp3'), cdn.replace('https:', 'http:'),
+                  cdn.replace('preview-', 'episode-preview-'), cdn.replace('audio.', 'person@audio.')]:
+        media = MediaEvidence(enclosure, feed, 3600)
+        media.observe(final)
+        assert media.notice() is None, final
+    media = MediaEvidence(enclosure, feed, 3600)
+    media.observe('https://audio.ivoox.com/spot-show-ivoox222.mp3')
+    assert media.notice() is None and media.notice(83).kind == 'short'
+    print('ok  source checks, no promo guesses, no weak markers, no duration-only preview')
+
+
 def main():
+    _check_media()
     _assert_eq(fetch_by_url_first(12), True, "12 MB: Telegram fetches the URL")
     _assert_eq(fetch_by_url_first(limits.URL_FETCH_MB), True, "exactly the URL limit still fetches")
     _assert_eq(fetch_by_url_first(20.9), False, "just over 20 MB: we download")
