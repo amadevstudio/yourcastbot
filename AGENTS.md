@@ -1766,7 +1766,8 @@ its two voices. Check the provider first on the server: `python -m app.service.s
   reaches the model; a sender's title stays on their own card. A file_id Telegram
   refuses is forgotten and the podcast made anew. The cache keeps no source text; 180 days.
 - Minutes: the profile's `studio_minutes` in any 30 days (`config.studio_minutes_per_month`: Bronze 10,
-  Silver 20, Relay 45; trial, none and grants 0; the admin's "Tariffs" edits it). A tap reserves the
+  Silver 20, Relay 45; none and grants 0; the trial 0 in config and 10 set in the admin's "Tariffs", the owner's call
+  2026-12-13: newcomers try a podcast; its worst month is ~$0.39 at the rates made, no budget). A tap reserves the
   length in the transaction that checks what is left (`db/studio.start`: two taps reserve once, one
   podcast at a time per chat); done is charged what it lasts, never more than reserved; a failure
   nothing. The plan's AI budget (`quota.budget`) stops it too; its cost goes to the usage ledger (kind
