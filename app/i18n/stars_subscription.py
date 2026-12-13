@@ -1,6 +1,20 @@
 """Copy for the pay menus (subscription / one-time) and plans by a Telegram Stars subscription (all supported languages)."""
 LANGUAGES = ('ru', 'en', 'pt-BR', 'es', 'de', 'he')
 ROWS = {
+    'deliveryOfferButton': (
+        '🔔 Новые выпуски автоматически · {price} за 30 дней',
+        '🔔 Auto-deliver new episodes · {price} for 30 days',
+        '🔔 Novos episódios automáticos · {price} por 30 dias',
+        '🔔 Episodios automáticos · {price} por 30 días',
+        '🔔 Neue Folgen automatisch · {price} für 30 Tage',
+        '🔔 פרקים חדשים אוטומטית · {price} ל-30 יום'),
+    'deliveryOfferBody': (
+        '🔔 Новые выпуски будут приходить сюда аудиофайлами. До {count} за 30 дней на все подкасты с уведомлениями.',
+        '🔔 New episodes arrive here as audio files. Up to {count} every 30 days across shows with notifications on.',
+        '🔔 Os episódios novos chegam aqui em áudio. Até {count} a cada 30 dias no total para os podcasts com notificações.',
+        '🔔 Los episodios nuevos llegan aquí como archivos de audio. Hasta {count} cada 30 días entre todos los pódcasts con avisos.',
+        '🔔 Neue Folgen kommen als Audiodateien in diesen Chat. Bis zu {count} in 30 Tagen für alle Podcasts mit Benachrichtigungen zusammen.',
+        '🔔 פרקים חדשים יגיעו לכאן כקובצי שמע. עד {count} בכל 30 יום לכל הפודקאסטים עם התראות פעילות יחד.'),
     'payRecurringButton': (
         '🔁 Подписка: продлевается сама',
         '🔁 Subscription: renews itself',

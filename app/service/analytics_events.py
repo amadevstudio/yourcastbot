@@ -34,7 +34,7 @@ SURVEY_SOURCE = 'why'  # the offer under "what stops you from taking a plan?"
 GRANT_SOURCE = 'chn'  # the pay buttons under "free Bronze is off" (app/service/plan/channels.py)
 SOURCES = {DIGEST_SOURCE: 'digest', REMINDER_SOURCE: 'reminder', PLAN_OFF_SOURCE: 'plan_off',
            WINBACK_SOURCE: 'winback', LIMIT_SOURCE: 'free_limit', SURVEY_SOURCE: 'survey',
-           GRANT_SOURCE: 'channels_plan'}
+           GRANT_SOURCE: 'channels_plan', 'st': 'studio', 'ad': 'delivery_offer'}
 
 
 def _analytics():

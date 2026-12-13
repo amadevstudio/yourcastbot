@@ -26,6 +26,9 @@ def go_back(data: ControllerParams, custom_prev: AvailableRoutes = None):
     if active_prev is None:
         return
 
+    # A route that changes a plan cannot be replayed. Reopen its list instead.
+    stack_entry = active_prev
+    active_prev = (RouteMap.ROUTES.get(stack_entry) or {}).get('back_screen', stack_entry)
     if not is_screen(active_prev, RouteMap.ROUTES):
         # Nothing to go back to: the main menu, on a clean stack (as a command does)
         logger.warn("Back to a screen that does not exist:", active_prev)
@@ -42,7 +45,11 @@ def go_back(data: ControllerParams, custom_prev: AvailableRoutes = None):
     all_states = storage.get_user_states(data['chat_id'])
     if all_states is not None:
         for state in reversed(all_states):
-            if state == active_prev:
+            if state == stack_entry:
+                if stack_entry != active_prev:
+                    storage.del_user_curr_state(data['chat_id'])
+                    # add_user_state keeps one copy if the list already precedes the operation.
+                    storage.add_user_state(data['chat_id'], active_prev)
                 break
             storage.del_user_curr_state(data['chat_id'])
 

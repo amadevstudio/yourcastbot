@@ -108,6 +108,7 @@ def test_does_not_overwrite_existing_sent_at(db_path):
                 row, now=datetime(2026, 9, 5, 0, 0, 0)),
             "opt-out skips even when due")
         db.set_nosub_digest_enabled(2001, True)
+        db.set_user_flag(2001, "keep_me", 1)
         db.mark_nosub_digest_sent(
             2001, datetime(2026, 9, 5, 0, 0, 0))
         row = db.get_user_by_tg(2001)
@@ -119,7 +120,11 @@ def test_does_not_overwrite_existing_sent_at(db_path):
             should_send_nosub_digest(
                 row, now=datetime(2026, 9, 5, 0, 0, 0) + timedelta(days=7)),
             "due again after a week")
+        _assert_eq(db.get_user_flag(2001, "digest_delivered_at"), "2026-09-05 00:00:00",
+                   "a confirmed delivery has a timestamp independent of the cooldown")
+        _assert_eq(db.get_user_flag(2001, "keep_me"), 1, "other flags stay")
         created = db.get_user_by_tg(3001)
+        _assert_eq(db.get_user_flag(3001, "digest_delivered_at"), None, "registration is no delivery")
         _assert(
             created["nosub_digest_sent_at"] not in (None, ""),
             "new user is stamped as just sent")

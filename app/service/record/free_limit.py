@@ -127,12 +127,14 @@ def wait_text(seconds, language_code) -> str:
     return get_message("freeEpisodesNextDays", language_code).format(days=math.ceil(hours / 24))
 
 
-def plans_offer(language_code, source=None, free_bronze=False) -> tuple[str, list]:
+def plans_offer(language_code, source=None, free_bronze=False, *, purchase_level=None) -> tuple[str, list]:
     """(text, keyboard rows): every plan with its Stars price, Relay first, then the
     page of plans for the other ways to pay. Shared by the limits that sell a plan.
     source: the message's key in analytics_events.SOURCES, on every button (`s`).
     free_bronze: a limit of a chat with no plan, which the free Bronze for channels lifts
-    too: its screen, before change-plan, while it is on."""
+    too: its screen, before change-plan, while it is on.
+    purchase_level: with a running plan, only its own invoice. Other plans open change-plan
+    because paying any invoice would just top up the running plan. Grants count as 0."""
     from app.i18n.messages import get_message
     from app.service.payment.paymentModule import get_tariff_description_and_button_text
     from app.service.payment.starsPaymentModule import get_stars_withdraw_rate_x1000, stars_for_balance
@@ -152,10 +154,14 @@ def plans_offer(language_code, source=None, free_bronze=False) -> tuple[str, lis
     for tariff in tariffs_for_storefront(tariffs):
         texts = get_tariff_description_and_button_text(tariff, {'id': 0}, language_code)
         text += texts['text'] + "\n\n"
-        rows.append([{
-            'text': "%s – %d ⭐" % (texts['button_text'], stars_for_balance(tariff['price'], rate_x1000)),
-            'callback_data': {'tp': 'bs_stars_pay', 'v': tariff['id'], **tag},
-        }])
+        label = "%s – %d ⭐" % (texts['button_text'], stars_for_balance(tariff['price'], rate_x1000))
+        action = {'tp': 'bs_stars_pay', 'v': tariff['id'], **tag}
+        if purchase_level is not None:
+            action['from_level'] = purchase_level
+        if purchase_level and int(tariff['level']) != purchase_level:
+            label = "%s → %s" % (get_message('tariffs', language_code), label)
+            action = {'tp': 'bs_trf_v', 'v': tariff['id'], 'from_level': purchase_level, **tag}
+        rows.append([{'text': label, 'callback_data': action}])
     if free_bronze:
         from app.service.plan import channels
         rows += channels.entry_row(0, language_code)

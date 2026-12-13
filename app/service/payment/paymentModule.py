@@ -286,6 +286,34 @@ def _stars_top_up_row(language_code) -> list[InlineButtonData]:
     return [{'text': get_message('topUpStarsButton', language_code), 'callback_data': {'tp': 'bs_stars'}}]
 
 
+def _invoice_row(tariff, language, from_level):
+    from app.service.payment.starsPaymentModule import get_stars_withdraw_rate_x1000, stars_for_balance
+
+    stars = stars_for_balance(tariff['price'], get_stars_withdraw_rate_x1000())
+    action = {'tp': 'bs_stars_pay', 'v': tariff['id'], 'from_level': from_level}
+    if from_level:
+        action['s'] = 'st'
+    return [{'text': f"{decode_tariff(tariff['level'], language)} – {stars} ⭐", 'callback_data': action}]
+
+
+def _show_inactive_plan(data, tariff, balance, notice=None, rows=()):
+    """The chosen plan has no days yet. Offer its own invoice, including on the first choice."""
+    language = data['language_code']
+    name = decode_tariff(tariff['level'], language)
+    text = get_message('tariffActivatedNotEnoughMoney', language).format(
+        missing=money_text(tariff['price'] - balance))
+    keyboard = [
+        _invoice_row(tariff, language, 0),
+        _stars_top_up_row(language),
+        [{'text': get_message('payOnceButton', language), 'callback_data': {'tp': 'bs_once'}}],
+        *rows,
+        [go_back_inline_button(language)],
+    ]
+    render_messages(data['chat_id'], [{
+        'type': 'text', 'text': f"<b>{name}</b>\n\n{text}" + ("\n\n" + notice if notice else ""),
+        'reply_markup': keyboard}])
+
+
 def downgrade_text(chat_id, current_tariff, desire_tariff, time_left, language_code, bundle_back=0) -> str:
     """The question before a move to a cheaper plan or off: the days, what comes back to the balance
     (the chat ever paid: the same half as the move gives), the prepaid months' discount that leaves
@@ -322,8 +350,11 @@ def confirm_bot_subscription_tariff(data: ControllerParams):
 
 
 def choose_bot_subscription_tariff(data: ControllerParams, confirmed=False):
+    # Back can revisit this route even after a top-up. Never replay a plan change.
+    if data['is_step_back'] or 'v' not in data['united_data']:
+        return open_subscription_tariffs_page(data)
+
     db = SQLighter(db_path)
-    # tariffs = db.getTariffs()
     current_subscription = db.getUserSubscriptionByTg(data['chat_id'])
     if current_subscription is None or current_subscription['tariff_id'] == 0:
         current_tariff = {'id': 0, 'price': 0, 'level': 0, 'notify_count': 0}
@@ -350,6 +381,13 @@ def choose_bot_subscription_tariff(data: ControllerParams, confirmed=False):
 
     after_action_keyboard: list[list[InlineButtonData]] = [[go_back_inline_button(data['language_code'])]]
 
+    current_balance, hours_left = ((int(current_subscription['balance'] or 0), int(current_subscription['time_left'] or 0))
+                                   if current_subscription is not None else (0, 0))
+    # Studio offers a switch from a specific level. Its price can change after the trial ends.
+    purchase_level = int(current_tariff['level']) if hours_left > 0 else 0
+    if data['united_data'].get('from_level', purchase_level) != purchase_level:
+        return open_subscription_tariffs_page(data)
+
     if grant and int(desire_tariff['id']) == 0:
         # "Disable": the grant's plan ends and no plan is left, as for anyone (the plan it replaced would
         # come back with no days, and the tick would renew it from the balance)
@@ -362,8 +400,6 @@ def choose_bot_subscription_tariff(data: ControllerParams, confirmed=False):
         notify(data['callback'], data['message'], get_message('tariffSuccessChanged', data['language_code']))
         return open_subscription_tariffs_page(data)
 
-    current_balance, hours_left = ((int(current_subscription['balance'] or 0), int(current_subscription['time_left'] or 0))
-                                   if current_subscription is not None else (0, 0))
     # текущий тариф; the same plan with no days and the money for it is turned on below, as any plan
     if int(data['united_data']['v']) == int(current_tariff['id']) and not (
             int(desire_tariff['id']) > 0 and current_balance >= int(desire_tariff['price']) and hours_left <= 0):
@@ -378,16 +414,7 @@ def choose_bot_subscription_tariff(data: ControllerParams, confirmed=False):
                 data['callback'], data['message'],
                 get_message('youAlreadySubscribedOnTariff', data['language_code']), alert=True)
             return False
-        else:
-            if current_subscription is None:
-                current_subscription = {'balance': 0}
-            render_messages(data['chat_id'], [{
-                'type': 'text',
-                'text': get_message('tariffActivatedNotEnoughMoney', data['language_code']).format(
-                    missing=money_text(desire_tariff['price'] - current_subscription['balance'], 0.5)),
-                'reply_markup': [_stars_top_up_row(data['language_code'])] + after_action_keyboard
-            }])
-            return
+        return _show_inactive_plan(data, desire_tariff, current_balance)
 
     else:
         # A tap on a cheaper plan or off was a switch at once: a trial's curious tap on Bronze cost
@@ -404,14 +431,15 @@ def choose_bot_subscription_tariff(data: ControllerParams, confirmed=False):
             yes = (get_message('planOffYes', data['language_code']) if int(desire_tariff['id']) == 0
                    else get_message('planDowngradeYes', data['language_code']).format(
                        plan=decode_tariff(desire_tariff['level'], data['language_code'])))
+            confirm = {'tp': CONFIRM_TARIFF_ACTION, 'v': desire_tariff['id'], 'c': current_tariff['id']}
+            if 'from_level' in data['united_data']:
+                confirm['from_level'] = purchase_level
             render_messages(data['chat_id'], [{
                 'type': 'text',
                 'text': downgrade_text(data['chat_id'], current_tariff, desire_tariff,
                                        int(current_subscription['time_left']), data['language_code'],
                                        bundle_back),
-                'reply_markup': [[{'text': yes, 'callback_data': {
-                    'tp': CONFIRM_TARIFF_ACTION, 'v': desire_tariff['id'], 'c': current_tariff['id']}}]]
-                + after_action_keyboard}])
+                'reply_markup': [[{'text': yes, 'callback_data': confirm}]] + after_action_keyboard}])
             return
         if bundle_back:
             current_subscription = dict(current_subscription, balance=int(current_subscription['balance']) - bundle_back)
@@ -503,6 +531,12 @@ def choose_bot_subscription_tariff(data: ControllerParams, confirmed=False):
         if current_subscription is not None \
                 and int(data['united_data']['v']) == current_subscription['tariff_id']:
 
+            # a Stars subscription paid for the old plan: canceled, one for the new plan offered
+            from app.service.payment.starsPaymentModule import plan_change_notice
+            notice, rows = plan_change_notice(data['chat_id'], desire_tariff, data['language_code'])
+            if current_tariff['id'] and not current_subscription['time_left']:
+                return _show_inactive_plan(data, current_tariff, current_subscription['balance'], notice, rows)
+
             message_str = get_message(
                 "tariffSuccessChanged", data['language_code']) + "\n\n"
             tariff_str = decode_tariff(current_tariff['level'], data['language_code'])
@@ -516,9 +550,9 @@ def choose_bot_subscription_tariff(data: ControllerParams, confirmed=False):
             if bundle_back:
                 message_str += "\n\n" + get_message('bundleDiscountBack', data['language_code']).format(
                     amount=money_text(bundle_back))
-            # a Stars subscription paid for the old plan: canceled, one for the new plan offered
-            from app.service.payment.starsPaymentModule import plan_change_notice
-            notice, rows = plan_change_notice(data['chat_id'], desire_tariff, data['language_code'])
+            if 'from_level' in data['united_data'] and current_tariff['id']:
+                # Finish the Studio purchase without making the listener reopen the file.
+                rows.insert(0, _invoice_row(current_tariff, data['language_code'], current_tariff['level']))
             if notice:
                 message_str += "\n\n" + notice
             render_messages(data['chat_id'], [{

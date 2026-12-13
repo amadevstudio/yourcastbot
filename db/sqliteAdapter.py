@@ -1283,8 +1283,10 @@ class SQLighter:
             stamp = str(when)
         with self.connection:
             self.cursor.execute(
-                "UPDATE users SET nosub_digest_sent_at = ? WHERE telegramId = ?",
-                (stamp, str(telegramId)))
+                # The cooldown also starts on registration. Only a real send sets this flag.
+                "UPDATE users SET nosub_digest_sent_at = ?, "
+                "flags = json_set(COALESCE(flags, '{}'), '$.digest_delivered_at', ?) WHERE telegramId = ?",
+                (stamp, stamp, str(telegramId)))
             self.connection.commit()
 
     def get_all_users(

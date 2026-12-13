@@ -91,11 +91,17 @@ def send_winback_messages(now=None, database=None):
         with_offer = offer_open(telegram_id, WINBACK_OFFER, database=db_file)
         message = winback_message(stage, language, with_offer)
         try:
-            _send(telegram_id, [message])
+            accepted = _send(telegram_id, [message])
         except OutboxRetryableError as e:
             winback.give_back(telegram_id, stage, database=db_file)
             logger.warn("winback/flood:", e)
             break  # Telegram asks to wait: the rest go next hour
+        if not accepted:
+            # An ambiguous send (e.g. a timeout) still consumes the claim. Only a
+            # confirmed flood wait above is safe to retry.
+            analytics_events.track(telegram_id, 'winback_unconfirmed',
+                                   {'stage': stage, 'offer': with_offer}, database=db_file)
+            continue
         analytics_events.winback_sent(telegram_id, stage, with_offer, database=db_file)
         sent += 1
     return sent

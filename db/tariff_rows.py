@@ -62,14 +62,18 @@ def running_plan_level(chat_id, database=None) -> int:
         from config import db_path as database
     connection = connect_sqlite(database)
     try:
-        row = connection.execute(
-            "SELECT t.level FROM user_tariff_cs ut JOIN users u ON u.id = ut.uid "
-            "JOIN tariffs t ON t.id = ut.tariff_id "
-            "WHERE u.telegramId = ? AND ut.tariff_id > 0 AND ut.time_left > 0",
-            (int(chat_id),)).fetchone()
-        return int(row[0]) if row else 0
+        return _running_plan_level(connection, chat_id)
     finally:
         connection.close()
+
+
+def _running_plan_level(connection, chat_id):
+    row = connection.execute(
+        "SELECT t.level FROM user_tariff_cs ut JOIN users u ON u.id = ut.uid "
+        "JOIN tariffs t ON t.id = ut.tariff_id "
+        "WHERE u.telegramId = ? AND ut.tariff_id > 0 AND ut.time_left > 0",
+        (int(chat_id),)).fetchone()
+    return int(row[0]) if row else 0
 
 
 def running_plan(chat_id, database=None) -> tuple:
@@ -140,9 +144,48 @@ def ever_paid(chat_id, database=None) -> bool:
         from config import db_path as database
     connection = connect_sqlite(database)
     try:
-        return connection.execute(
-            "SELECT 1 FROM payment_history p JOIN users u ON u.id = p.user_id "
-            "WHERE u.telegramId = ? AND p.status = 'paid'" + payments.not_pack_sql(connection) + " LIMIT 1",
-            (int(chat_id),)).fetchone() is not None
+        return _ever_paid(connection, chat_id)
     finally:
         connection.close()
+
+
+def _ever_paid(connection, chat_id):
+    return connection.execute(
+        "SELECT 1 FROM payment_history p JOIN users u ON u.id = p.user_id "
+        "WHERE u.telegramId = ? AND p.status = 'paid'" + payments.not_pack_sql(connection) + " LIMIT 1",
+        (int(chat_id),)).fetchone() is not None
+
+
+def start_pending_trial(connection, chat_id, flag):
+    """Claim the pending hours and grant Relay together. Return hours only to the caller that started it."""
+    from db import plan_grants
+    with connection:
+        connection.execute("BEGIN IMMEDIATE")
+        key = '$.' + flag
+        user = connection.execute(
+            "SELECT id, json_extract(COALESCE(flags, '{}'), ?) FROM users WHERE telegramId = ?",
+            (key, int(chat_id))).fetchone()
+        if user is None or not user[1] or _running_plan_level(connection, chat_id):
+            return None  # a running plan keeps the trial for later
+        uid, hours = user
+        claimed = connection.execute("UPDATE users SET flags = json_remove(flags, ?) WHERE id = ?", (key, uid))
+        if not claimed.rowcount:
+            return None
+        if _ever_paid(connection, chat_id):
+            return None  # a past payer loses the pending offer
+        relay = connection.execute("SELECT id, notify_count FROM tariffs ORDER BY level DESC LIMIT 1").fetchone()
+        if not relay or not relay[0]:
+            raise RuntimeError("Missing trial tariff")
+        hours = int(hours)
+        plan_grants.end(connection.execute, uid, 'replaced')
+        if connection.execute("SELECT 1 FROM user_tariff_cs WHERE uid = ?", (uid,)).fetchone():
+            written = connection.execute(
+                "UPDATE user_tariff_cs SET tariff_id = ?, time_left = ?, notify_count = ? WHERE uid = ?",
+                (relay[0], hours, relay[1], uid))
+        else:
+            written = connection.execute(
+                "INSERT INTO user_tariff_cs (uid, tariff_id, balance, time_left, notify_count) VALUES (?, ?, 0, ?, ?)",
+                (uid, relay[0], hours, relay[1]))
+        if not written.rowcount:
+            raise RuntimeError("Trial plan write was ignored")
+        return hours

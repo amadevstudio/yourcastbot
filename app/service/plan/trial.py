@@ -13,7 +13,7 @@ welcome period, a friend's link's days on top). A newcomer who already subscribe
 own (a first command other than /start) gets the plan at once, as before. The first subscription
 to any show but the welcome one (`subscription.add_sub_rss`: the podcast page, the welcome screen,
 an OPML import, a link) starts it (`on_subscribed`): Relay for those hours, one message that says
-so. Claimed once (the flag is taken in one statement; two subscriptions at once start it once).
+so. Claimed once (the flag and plan change in one transaction).
 A plan running then (paid, or a grant) keeps the flag for later; a chat that ever paid drops it.
 Never fails the subscription.
 Lock: python app/service/plan/test_trial.py
@@ -62,45 +62,17 @@ def pending_hours(telegram_id, database=None) -> Optional[int]:
     return int(hours) if hours else None
 
 
-def _claim(db, telegram_id) -> Optional[int]:
-    """Takes the flag; its hours for the one caller that took it, else None."""
-    with db.connection:
-        row = db.cursor.execute(
-            "SELECT json_extract(COALESCE(flags, '{}'), ?) FROM users WHERE telegramId = ?",
-            ('$.' + PENDING_FLAG, str(telegram_id))).fetchone()
-        if row is None or not row[0]:
-            return None
-        taken = db.cursor.execute(
-            "UPDATE users SET flags = json_remove(flags, ?) WHERE telegramId = ? "
-            "AND json_extract(COALESCE(flags, '{}'), ?) IS NOT NULL",
-            ('$.' + PENDING_FLAG, str(telegram_id), '$.' + PENDING_FLAG)).rowcount
-    return int(row[0]) if taken else None
-
-
 def start(telegram_id, channel_id, database=None) -> Optional[int]:
     """Relay for the pending hours when `channel_id` is a show of the chat's own; the hours, or None."""
     if channel_id is None or int(channel_id) == WELCOME_CHANNEL_ID:
         return None
-    from db.tariff_rows import ever_paid, running_plan_level
-    from config import db_path
-    path = db_path if database is None else database
-    if pending_hours(telegram_id, path) is None:
-        return None
-    if running_plan_level(telegram_id, path):
-        return None  # a plan runs (paid, a grant): the trial waits for it to end
-    db = _db(path)
+    from db.tariff_rows import start_pending_trial
+    db = _db(database)
     try:
-        if ever_paid(telegram_id, path):
-            _claim(db, telegram_id)  # paid once: no free trial after
+        # Keep the common case (no trial) read-only. The transaction checks again.
+        if not db.get_user_flag(telegram_id, PENDING_FLAG):
             return None
-        hours = _claim(db, telegram_id)
-        if hours is None:
-            return None
-        current = db.getUserSubscriptionByTg(telegram_id)
-        relay = db.getExtremeTariff('max')
-        db.subscribeUserToTariffByTg(telegram_id, relay['id'], current['balance'] if current else 0,
-                                     hours, relay['notify_count'])
-        return hours
+        return start_pending_trial(db.connection, telegram_id, PENDING_FLAG)
     finally:
         db.close()
 

@@ -218,6 +218,7 @@ class Sender:
         self._rich_hint_pending: set[int] = set()
         # chats that got a note in this delivery: one note at a time
         self._hinted: set[int] = set()
+        self._delivery_buttons = {}
 
         self.successfully_sent_to = []
         # chat id -> the delivered audio's message: an automatic summary answers it
@@ -647,6 +648,10 @@ class Sender:
         self._sync_outbox_recipients()
         self._record_usage()
         self._track_deliveries()
+        for chat_id in set(self.successfully_sent_to):
+            if self._delivery_buttons.get(chat_id):
+                from app.service.payment import delivery_offer
+                delivery_offer.record(chat_id, 'offer')
         self._queue_auto_summaries()
         self._send_summary_hints()
         complete = self._outbox_job_complete()
@@ -1397,6 +1402,16 @@ class Sender:
                 and str(self.podcast_info.get('descr') or '').strip()):
             rows.append([(get_message("descriptionButton", lang_code),
                           json.dumps({'tp': DESCRIPTION_ACTION, 'r': self._episode_ref}))])
+        if user_chat and self.usage_kind == 'rec' and self.podcast_info.get('requested'):
+            if chat_id not in self._delivery_buttons:
+                try:
+                    from app.service.payment import delivery_offer
+                    self._delivery_buttons[chat_id] = delivery_offer.button(chat_id, self.podcast_info, lang_code)
+                except Exception as exc:
+                    self.logger.warn('delivery offer', type(exc).__name__)
+                    self._delivery_buttons[chat_id] = None
+            if self._delivery_buttons[chat_id]:
+                rows.append([self._delivery_buttons[chat_id]])
         return rows
 
     def get_next_ep_button(self, lang_code='en', chat_id=None):

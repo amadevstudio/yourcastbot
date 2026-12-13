@@ -644,6 +644,7 @@ def send_record_direct(
         'service_id': service_id,
         'itunes_listed': bool(channel.get('itunes_id')),
         'with_next_ep_button': True,
+        'requested': not quiet,
         'recNum': i,
         'recordUniqId': record_uniq_id
     }

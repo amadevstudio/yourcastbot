@@ -43,6 +43,59 @@ def ok(step, label):
     return step
 
 
+def studio_payments(sim, pdf):
+    from app.service.plan import channels, entitlements, trial
+    from db import plan_grants
+
+    def offer(user):
+        card = ok(user.send_file('notes.pdf', pdf, 'application/pdf'), "PDF for Studio").new[-1]
+        plans = ok(user.tap('Podcast', card), "Studio payment options").new[-1]
+        buttons = {button['text']: json.loads(button['callback_data'])
+                   for row in plans.buttons for button in row}
+        assert all(action['s'] == 'st' for action in buttons.values())
+        assert {'bs_once', 'bs_trfs'} <= {action['tp'] for action in buttons.values()}
+        return plans, {name: next(action for text, action in buttons.items() if name in text)
+                       for name in ('Relay', 'Silver', 'Bronze')}
+
+    user = sim.BotSim(USER + 1, 'en')
+    ok(user.send('/start'), "a newcomer")
+    assert trial.start(user.user_id, 1234)
+    plans, actions = offer(user)
+    assert 'Your current plan is <b>Relay</b>' in plans.text and 'remaining days' in plans.text
+    assert actions['Relay']['tp'] == 'bs_stars_pay'
+    assert all(actions[name]['tp'] == 'bs_trf_v' for name in ('Bronze', 'Silver'))
+    ask = ok(user.tap('Bronze', plans), "switching from trial Relay to Bronze asks first")
+    assert 'Going back to' in ask.texts[0] and not any(m.kind == 'invoice' for m in ask.new)
+    confirmation = (ask.new + ask.edited)[-1].buttons[0][0]['callback_data']
+    assert json.loads(confirmation)['from_level'] == 3 and len(confirmation.encode()) <= 64
+    assert entitlements.of(user.user_id).purchase_level == 3
+    changed = ok(user.tap('Yes, change plan'), "confirm Bronze")
+    next_step = (changed.new + changed.edited)[-1]
+    invoice = json.loads(next_step.buttons[0][0]['callback_data'])
+    assert invoice['tp'] == 'bs_stars_pay' and invoice['v'] == actions['Bronze']['v']
+    assert len(next_step.buttons[0][0]['callback_data'].encode()) <= 64
+    assert entitlements.of(user.user_id).purchase_level == 1
+    for old in (confirmation, json.dumps(actions['Silver']), json.dumps(actions['Relay'])):
+        stale = ok(user.tap_data(old), "an old Studio button reopens the plan picker")
+        assert not any(m.kind == 'invoice' for m in stale.new)
+        choices = user.last(with_buttons=True).button_texts()
+        assert all(any(name in label for label in choices) for name in ('Relay', 'Silver', 'Bronze'))
+        assert entitlements.of(user.user_id).purchase_level == 1
+    ok(user.tap_data(json.dumps(invoice)), "the invoice from the confirmed change")
+    ok(user.pay(), "pay Bronze")
+    rights = entitlements.of(user.user_id)
+    assert rights.paid and rights.level == 1 and rights.get('studio_minutes') == 10
+
+    holder = sim.BotSim(USER + 2, 'en')
+    ok(holder.send('/start'), "a grant holder")
+    assert plan_grants.start(holder.user_id, channels.KIND, channels.LEVEL) == plan_grants.STARTED
+    plans, actions = offer(holder)
+    assert all(action['tp'] == 'bs_stars_pay' for action in actions.values())
+    ok(holder.tap('Silver', plans), "Silver's invoice under a grant")
+    ok(holder.pay(), "buy Silver in place of the grant")
+    assert entitlements.of(holder.user_id).purchase_level == 2
+
+
 def main():
     try:
         from tools.botsim import sim
@@ -244,6 +297,7 @@ def main():
     replay = ok(user.tap(short, reupload_card), "play the cached duration with zero minutes left")
     assert any(m.kind == 'audio' for m in replay.new), replay
     assert studio.used_seconds(USER) == limit and studio.claim() is None, "no charge and no queued job"
+    studio_payments(sim, pdf)
     print("all studio walk checks passed")
 
 

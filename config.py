@@ -167,6 +167,8 @@ affiliate_months = 12
 max_subscriptions_without_tariff = 15
 # episodes a listener without a plan gets by click in any 7 days (app/service/record/free_limit.py)
 free_rec_per_week = 10
+# Pilot under individual episodes for returning free listeners.
+delivery_offer_enabled = bool(getattr(constants, 'deliveryOfferEnabled', False))
 # a pack of episodes by click sold for Stars at that limit (db/click_packs.py): its episodes, which do not
 # expire, and its price in cents (Stars at the withdraw rate: 65 cents is ~50 Stars). 0 episodes: not sold
 click_pack_episodes = 30

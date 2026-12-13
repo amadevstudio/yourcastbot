@@ -27,6 +27,7 @@ class RouteInterface(TypedDict, total=False):
     available_from: Required[list[Literal['command', 'message', 'call']]]  # Which types of action trigger the route
     commands: Optional[list[AvailableCommands]]  # Commands that triggers the route
     routes: Optional[list[AvailableRoutes]]  # Routes that can be reached directly
+    back_screen: AvailableRoutes  # Replace this route on Back when its method performs an operation
     waits_for_input: Optional[bool]  # If the route may trigger 'empty' state and the route waits for input, auto goback
     states_for_input: Optional[list[AvailableRoutes]]  # States for message input (for example, its own name)
     actions: Optional[Dict[AvailableActions, RouteActionsInterface]]  # Buttons which don't change pages
@@ -201,6 +202,7 @@ class RouteMap:
         },
         'bs_trf_v': {
             'method': paymentModule.choose_bot_subscription_tariff,
+            'back_screen': 'bs_trfs',
             'available_from': ['call'],
             'actions': {
                 paymentModule.CONFIRM_TARIFF_ACTION: {

@@ -220,7 +220,7 @@ def card_cases():
 
     plans = {CHAT: 3}
     entitlements.of = lambda chat, database=None: entitlements.for_plan(plans.get(chat, 0), paid=True, price=500)
-    free_limit.plans_offer = lambda lang, source=None, free_bronze=False: ('PLANS', [[{'text': 'Relay', 'callback_data': 'x'}]])
+    free_limit.plans_offer = lambda lang, **kwargs: ('PLANS', [[{'text': 'Relay', 'callback_data': 'x'}]])
     quota.budget = lambda chat, now=None, database=None: None
     asked = {'left': 1}
     quota.questions = lambda chat, now=None, database=None: quota.Questions(
