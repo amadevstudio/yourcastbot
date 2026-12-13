@@ -1448,7 +1448,8 @@ into broken English, and a Persian show's feed says "en" (2026-11-02).
   `affiliate_months`; the owner's call, 2026-12-12: a win-back month and an affiliate's commission together
   brought less than the budget allowed; lock `python db/test_brought_share.py`); a call
   starts only if what it is reckoned to cost (`ai_transcribe_usd_hour`,
-  `ai_paid_transcribe_usd_hour`, `ai_call_usd`) fits, else `aiBudgetSpent`
+  `ai_paid_transcribe_usd_hour` at the dearest model of the speaker chain: a
+  fallback may make the hour, `ai_call_usd`) fits, else `aiBudgetSpent`
   (`offer.budget_message`). The paid model past its hours or the budget:
   Whisper's file with the line why (`paid_models.speakers_fit`; the seconds it
   made are `ai_requests.paid_seconds`). A trial has neither (its few hours and
