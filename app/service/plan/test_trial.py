@@ -8,6 +8,8 @@ import os
 import sqlite3
 import sys
 import tempfile
+from concurrent.futures import ThreadPoolExecutor
+from threading import Barrier
 
 _ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
 if _ROOT not in sys.path:
@@ -108,21 +110,52 @@ def test_start():
         os.remove(path)
 
 
+def test_failed_write():
+    path = _db()
+    db = SQLighter(path)
+    try:
+        db.subscribeUserToTariffByTg(7302, 0, 123, 0, 0)
+        db.connection.executescript("""
+            CREATE TRIGGER reject_trial BEFORE UPDATE OF tariff_id ON user_tariff_cs
+            BEGIN SELECT RAISE(ABORT, 'trial write failed'); END;
+        """)
+        try:
+            trial.start(7302, 77, path)
+        except sqlite3.IntegrityError as exc:
+            assert 'trial write failed' in str(exc)
+        else:
+            raise AssertionError("expected failed plan write")
+        _assert(trial.pending_hours(7302, path) == WEEKS_2 and _plan(path, 7302) == (0, 0),
+                "a failed plan write rolls back the claim")
+        db.connection.execute("DROP TRIGGER reject_trial")
+        _assert(trial.start(7302, 78, path) == WEEKS_2 and _plan(path, 7302) == (3, WEEKS_2),
+                "a later subscription can still start the trial")
+        row = db.getUserSubscriptionByTg(7302)
+        _assert(row['balance'] == 123 and row['notify_count'] == -1, "balance stays and Relay deliveries apply")
+    finally:
+        db.close()
+        os.remove(path)
+
+
 def test_claim_once():
     path = _db()
+    ready = Barrier(2)
+
+    def subscribe(channel_id):
+        ready.wait(timeout=10)
+        return trial.start(7302, channel_id, path)
+
     try:
-        first, second = SQLighter(path), SQLighter(path)
-        try:
-            _assert((trial._claim(first, 7302), trial._claim(second, 7302)) == (WEEKS_2, None),
-                    "two subscriptions at once claim it once")
-        finally:
-            first.close()
-            second.close()
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            results = list(pool.map(subscribe, [77, 78]))
+        _assert(results.count(WEEKS_2) == results.count(None) == 1 and _plan(path, 7302) == (3, WEEKS_2)
+                and trial.pending_hours(7302, path) is None, "two concurrent subscriptions start it once")
     finally:
         os.remove(path)
 
 
 if __name__ == '__main__':
     test_start()
+    test_failed_write()
     test_claim_once()
     print("all trial checks passed")

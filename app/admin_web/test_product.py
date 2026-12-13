@@ -85,6 +85,11 @@ def _setup(path, now):
                       (5, 'd', 'paid', 500, stamp(1)),         # the creator's own test
                       (6, 'e', 'paid', 500, stamp(38)),        # day 2 after joining
                       (7, 'f', 'paid', 500, stamp(40))])       # day 40: not in the first 30
+    # Signup stamps the cooldown even if nothing went to Telegram.
+    conn.execute("UPDATE users SET nosub_digest_sent_at = created_at WHERE id = 1")
+    conn.execute("UPDATE users SET flags = json_set(flags, '$.digest_delivered_at', ?) WHERE id = 2",
+                 (product._stamp(now - 86400, utc=True),))
+    conn.execute("UPDATE users SET created_at = datetime(created_at, 'utc') WHERE created_at IS NOT NULL")
     conn.commit()
     conn.close()
     at = now - 3600
@@ -136,7 +141,7 @@ def main():
         _assert_eq(got['ai_usd'], 0.016, 'AI spend: summaries, questions and transcripts')
         _assert_eq(report['activity'], {'clickers': 1, 'clicks': 1, 'automatic': 2, 'listeners': 2},
                    'who got episodes')
-        _assert_eq(report['digest'], {'last_week': 1, 'muted': 0}, 'digest: last week, a blocked user left out')
+        _assert_eq(report['digest'], {'last_week': 1, 'muted': 0}, 'digest: confirmation only, no signup stamp')
         _assert_eq(report['survey'], {'holdout': 0, 'groups': [], 'answers': [], 'texts': []},
                    "the survey: nobody asked yet")
         conn = sqlite3.connect(path)
@@ -163,6 +168,9 @@ def main():
         _assert_eq(report['paid_first_days'], {'days': 30, 'matured': 0, 'paid': 0, 'own_sub': 0,
                                                'own_sub_paid': 0},
                    "30 days back: nobody's first 30 days are over yet")
+        _assert_eq(report['matured_plan_payments'],
+                   {'days': 30, 'matured': 2, 'paid': 1, 'own_sub': 2, 'own_sub_paid': 1},
+                   "the latest 30 complete cohorts are visible by default")
         quarter = product.product(days=90, database=path, now=later)
         _assert_eq(quarter['paid_first_days'], {'days': 30, 'matured': 3, 'paid': 1, 'own_sub': 2,
                                                 'own_sub_paid': 1},
@@ -177,6 +185,25 @@ def main():
         conn.close()
         _assert_eq(product.product(days=30, database=path, now=later)['payments']['revenue_usd'], 8.5,
                    "revenue is what a payment charged: an offer's month counts 70%")
+
+        conn = sqlite3.connect(path)
+        conn.executescript("""
+            INSERT INTO payment_history(user_id, service_type, invoice_id, status, amount, datetime)
+            SELECT 8, 'telegramStarsPack', 'pack', 'paid', 65, datetime(created_at, '+1 day', 'localtime')
+            FROM users WHERE id = 8;
+            INSERT INTO payment_history(user_id, service_type, invoice_id, status, amount, datetime)
+            SELECT 8, 'telegramStars', 'boundary', 'paid', 100, datetime(created_at, '+30 days', 'localtime')
+            FROM users WHERE id = 8;
+            INSERT INTO payment_history(user_id, service_type, invoice_id, status, amount, datetime)
+            SELECT 2, 'telegramStarsPack', 'trial-pack', 'paid', 65, datetime(created_at, '+1 day', 'localtime')
+            FROM users WHERE id = 2;
+            UPDATE plan_grants SET ended_at = 1 WHERE user_id = 2;
+        """)
+        conn.close()
+        packs = product.product(days=30, database=path, now=later)
+        _assert_eq(packs['matured_plan_payments']['paid'], 1, 'neither packs nor day 31 count as early plan money')
+        _assert_eq(packs['plans']['trial'], 2, 'buying a pack leaves a trial a trial')
+        _assert_eq(packs['payments']['revenue_usd'], 10.15, 'all charges, including packs, remain revenue')
 
         week = product.product(days=7, database=path, now=later)
         _assert_eq(week['newcomers']['new'], 3, 'a shorter period, fewer newcomers')

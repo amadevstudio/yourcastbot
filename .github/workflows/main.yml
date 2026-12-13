@@ -42,8 +42,6 @@ jobs:
           python3 app/service/payment/test_days_left.py
           python3 app/service/payment/test_referral_award.py
           python3 scripts/payment/test_webhook_credit.py
-          python3 app/service/payment/test_paywall.py
-          python3 app/service/payment/test_stars_invoice.py
           python3 app/i18n/test_relay_copy.py
           python3 app/i18n/test_routed_fallback.py
           python3 app/jobs/test_circle_health.py
@@ -97,7 +95,6 @@ jobs:
           python3 db/test_plan_counts.py
           python3 db/test_admin_counts.py
           python3 app/service/plan/test_channels.py
-          python3 app/service/plan/test_trial.py
           python3 app/controller/builders/test_onboarding.py
           python3 app/controller/builders/test_latest_episode.py
           python3 app/service/ai/test_summary.py
@@ -119,6 +116,7 @@ jobs:
           python3 app/service/studio/test_source.py
           python3 app/service/studio/test_github.py
           python3 app/jobs/test_quiet_start.py
+          python3 db/test_nosub_digest.py
           python3 app/jobs/test_nosub_rule.py
           python3 app/jobs/test_updater_resume.py
           python3 app/core/test_start_notice.py
@@ -130,12 +128,16 @@ jobs:
           sudo apt-get update -qq
           sudo apt-get install -y --no-install-recommends ffmpeg
           python3 -m pip install -r requirements.txt -r tools/botsim/requirements.txt
+          python3 app/service/payment/test_paywall.py
+          python3 app/service/payment/test_stars_invoice.py
+          python3 app/service/plan/test_trial.py
           python3 app/service/payment/test_patreon_credit.py
           python3 app/admin_web/test_admin_web.py
           python3 app/admin_web/test_mailer.py
           python3 app/service/studio/test_studio_pipeline.py
           python3 app/jobs/test_updater_not_modified.py
           python3 tools/botsim/test_botsim.py
+          python3 tools/botsim/test_delivery_offer.py
           python3 tools/botsim/test_studio.py
 
   # The server builds the admin after `git reset --hard`: a build that fails

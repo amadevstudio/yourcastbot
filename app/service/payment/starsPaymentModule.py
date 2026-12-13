@@ -24,10 +24,10 @@ from app.service.payment.paymentModule import (
 from app.service.payment.paymentSafeModule import (
     award_referrer_for_payment, get_tariff_info_message, get_tariff_params_by_tg,
     is_subscription_active, money_text)
-from app.service.payment import purchase, stars_subscription
+from app.service.payment import delivery_offer, purchase, stars_subscription
 from app.service.payment.referral import invite_row
 from app.service.payment.offers import (
-    BUNDLES_CALLBACK, BUNDLES_CRYPTO, charged_cents, longest_bundle, offer_open, prepaid_months_sold)
+    BUNDLES_CALLBACK, BUNDLES_CRYPTO, charged_cents, longest_bundle, offer_open, plan_terms_open, prepaid_months_sold)
 from app.service.payment.storefront import (
     CHANGE_PLAN_CALLBACK, plan_name, showcase_tariff, tariffs_for_storefront)
 from app.service.plan import channels as channel_plan
@@ -65,6 +65,7 @@ class StarsPayload(TypedDict):
     o: str  # offer the discount comes from ("" or offers.WINBACK_OFFER)
     v: int  # plan the invoice is for, turned on if none runs (0: an invoice from before)
     u: int  # 1: a Stars subscription, Telegram charges this payload every 30 days
+    x: str  # source of a plan-specific purchase, absent on ordinary top-ups
     k: int  # a pack of this many episodes by click (db/click_packs.py), no balance; 0: not a pack
 
 
@@ -147,7 +148,7 @@ def stars_to_charge(balance_amount: int, rate_x1000: int, discount: int = 0) -> 
 
 def create_payload(chat_id: int, balance_amount: int, stars_amount: int, rate_x1000: int,
                    months: int = 1, discount: int = 0, offer: str = "", plan_id: int = 0,
-                   subscription: bool = False, pack: int = 0) -> str:
+                   subscription: bool = False, pack: int = 0, source: str = "") -> str:
     payload = {
         "t": int(chat_id),
         "b": int(balance_amount),
@@ -164,6 +165,8 @@ def create_payload(chat_id: int, balance_amount: int, stars_amount: int, rate_x1
         payload["v"] = int(plan_id)
     if subscription:
         payload["u"] = 1
+    if source:
+        payload["x"] = source
     if pack:
         payload["k"] = int(pack)
     return json.dumps(payload, separators=(",", ":"))
@@ -190,6 +193,7 @@ def parse_payload(payload: bytes | str) -> StarsPayload | None:
             "v": int(data.get("v", 0)),
             "u": int(data.get("u", 0)),
             "k": int(data.get("k", 0)),
+            "x": str(data.get("x", "")),
         }
     except Exception:
         return None
@@ -226,6 +230,10 @@ def validate_precheckout_payload(
     reason = purchase.refusal(user_id, purchase.from_payload(data, data["b"]))
     if reason is not None:
         return False, PRECHECKOUT_REFUSALS[reason]
+    # The listener can change plans between opening the invoice and paying.
+    # A targeted plan button must not silently buy credit for a different plan.
+    if data["x"] and not plan_terms_open(user_id, data["v"]):
+        return False, PRECHECKOUT_REFUSALS['plan']
     if data["u"] and stars_subscription.second_subscription(user_id, data["p"]):
         # Telegram would charge both every month; a renewal (same payload) passes
         return False, "Subscription is already active"
@@ -386,6 +394,12 @@ def send_invoice(data: ControllerParams):
     current_level = next((t['level'] for t in tariffs if subscription is not None
                           and t['id'] == subscription['tariff_id']), 0)
 
+    # A previous screen may still be open when the listener changes plans.
+    if 'from_level' in data['united_data'] and data['united_data']['from_level'] != (
+            int(current_level) if plan_running else 0):
+        from app.service.payment.paymentModule import open_subscription_tariffs_page
+        return open_subscription_tariffs_page(data)
+
     if 'v' not in data['united_data']:
         # RELAY_INVOICE_CALLBACK: a paywall button bills Relay without naming it
         selected_tariff = showcase_tariff(tariffs)
@@ -409,6 +423,11 @@ def send_invoice(data: ControllerParams):
         notify(data['callback'], data['message'], get_message('offerNotAvailable', data['language_code']), alert=True)
         return False
 
+    source = ''
+    if 'from_level' in data['united_data']:
+        source = 'st' if data['united_data'].get('s') == 'st' else 'pick'
+        if data['united_data'].get('s') == delivery_offer.SOURCE and selected_tariff['level'] == 1:
+            source = delivery_offer.SOURCE
     amount_balance = terms.credit
     try:
         rate_x1000 = get_invoice_stars_withdraw_rate_x1000()
@@ -420,7 +439,7 @@ def send_invoice(data: ControllerParams):
 
     payload = create_payload(
         data['chat_id'], amount_balance, amount_stars, rate_x1000, months, discount, offer,
-        selected_tariff['id'])
+        selected_tariff['id'], source=source)
     title = get_message("telegram_stars_invoice_title", data['language_code'])
     description = get_message(
         "telegram_stars_bundle_description" if discount else "telegram_stars_invoice_description",
@@ -439,6 +458,8 @@ def send_invoice(data: ControllerParams):
             "",
             STARS_CURRENCY,
             [types.LabeledPrice(label=title, amount=amount_stars)])
+        if source == delivery_offer.SOURCE:
+            delivery_offer.record(data['chat_id'], 'invoice', json.loads(payload)['p'])
     except Exception as e:
         logger.err(e)
         notify(data['callback'], data['message'], get_message('telegram_stars_invoice_error', data['language_code']), alert=True)
@@ -601,6 +622,12 @@ def send_subscription_offer(data: ControllerParams):
     if not plan_id and subscription is not None:
         plan_id = int(subscription['tariff_id'] or 0)
     plan = next((_t for _t in tariffs if int(_t['id']) == plan_id), None) if plan_id else None
+    delivery = data['united_data'].get('s') == delivery_offer.SOURCE
+    if delivery:
+        delivery_offer.record(data['chat_id'], 'tap')
+        if not plan or plan['level'] != 1 or is_subscription_active(subscription):
+            from app.service.payment.paymentModule import open_subscription_tariffs_page
+            return open_subscription_tariffs_page(data)
     plan = plan if plan is not None else showcase_tariff(tariffs)
     if plan is None or int(plan['price']) <= 0:
         notify(data['callback'], data['message'], get_message('parsingError', language_code), alert=True)
@@ -615,7 +642,7 @@ def send_subscription_offer(data: ControllerParams):
         rate_x1000 = get_invoice_stars_withdraw_rate_x1000()
         stars = stars_for_balance(plan['price'], rate_x1000)
         payload = create_payload(data['chat_id'], int(plan['price']), stars, rate_x1000,
-                                 plan_id=plan['id'], subscription=True)
+                                 plan_id=plan['id'], subscription=True, source=delivery_offer.SOURCE if delivery else '')
         name = plan_name(plan['level'], language_code) or 'Yourcast'
         link = create_subscription_link(
             get_message('starsSubTitle', language_code).format(plan=name)[:32],
@@ -625,11 +652,21 @@ def send_subscription_offer(data: ControllerParams):
         logger.err(e)
         notify(data['callback'], data['message'], get_message('telegram_stars_invoice_error', language_code), alert=True)
         return False
-    outer_sender(data['chat_id'], [{
-        'type': 'text',
-        'text': get_message('starsSubOffer', language_code).format(plan=name, stars=stars),
-        'reply_markup': [[{'text': get_message('starsSubPayButton', language_code).format(stars=stars),
-                           'url': link}]]}])
+    text = get_message('starsSubOffer', language_code).format(plan=name, stars=stars)
+    rows = [[{'text': get_message('starsSubPayButton', language_code).format(stars=stars), 'url': link}]]
+    if delivery:
+        from app.service.payment.storefront import pay_abroad_row
+        text = get_message('deliveryOfferBody', language_code).format(count=plan['notify_count']) + '\n\n' + text
+        rows.extend([
+            [{'text': f"{get_message('payOnceButton', language_code)} · {stars} ⭐",
+              'callback_data': {'tp': 'bs_stars_pay', 'v': plan['id'], 'from_level': 0, 's': delivery_offer.SOURCE}}],
+            pay_abroad_row(language_code, delivery_offer.SOURCE),
+            [{'text': get_message('tariffs', language_code),
+              'callback_data': {'tp': CHANGE_PLAN_CALLBACK, 's': delivery_offer.SOURCE}}],
+        ])
+    sent = outer_sender(data['chat_id'], [{'type': 'text', 'text': text, 'reply_markup': rows}])
+    if delivery and sent:
+        delivery_offer.record(data['chat_id'], 'subscription', json.loads(payload)['p'])
 
 
 def _payment_result_message(result, current_tariff, current_subscription, language_code):
@@ -701,6 +738,8 @@ def process_successful_payment(
     finally:
         db.close()
 
+    if payload_data['x'] == delivery_offer.SOURCE and recurring != 'renewal' and result_data['result_mode'] == 2:
+        delivery_offer.record(chat_id, 'activated', payload_data['p'])
     if subscription:
         try:
             stars_subscription.note_charge(

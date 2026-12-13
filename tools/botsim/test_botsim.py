@@ -540,6 +540,44 @@ def _notify_left(user_id):
                          "WHERE u.telegramId = ?", (user_id,)).fetchone()[0]
 
 
+def test_inactive_plan_payment():
+    import config
+    from app.service.payment.paymentSafeModule import money_text
+    db = _db()
+    bronze, price = db.execute("SELECT id, price FROM tariffs WHERE level = 1").fetchone()
+    db.close()
+    user = sim.BotSim(2021, 'en')
+    user.send('/subscription')
+    user.tap('Change plan')
+    first = user.tap('Bronze')
+    invoice = {'tp': 'bs_stars_pay', 'v': bronze, 'from_level': 0}
+    _assert(tuple(_plan_row(2021)) == (bronze, 0, 0) and 'Bronze' in first.texts[0]
+            and get_message('tariffSuccessChanged', 'en') not in first.texts[0]
+            and get_message('tariffActivatedNotEnoughMoney', 'en').format(missing=money_text(price)) in first.texts[0]
+            and invoice in _callbacks(first) and {'tp': 'bs_once'} in _callbacks(first),
+            "first choice: Bronze stays inactive, with the shortfall, its own invoice and other payment methods")
+    once = user.tap('One-time payment')
+    _assert({'tp': 'bs_cryptobot'} in _callbacks(once), "other payment methods are reachable")
+    user.tap('Back')
+    again = user.tap('Bronze')
+    _assert(invoice in _callbacks(again), "the inactive plan still offers its invoice")
+    user.tap('Top up with Telegram Stars')
+    _set_plan(2021, bronze, price, 0, 0)
+    back = user.tap('Back')
+    _assert(not back.errors and {'tp': 'bs_trf_v', 'v': bronze} in _callbacks(back)
+            and tuple(_plan_row(2021)) == (bronze, price, 0),
+            "Back from Stars shows the list without spending newly available balance")
+    _assert({'tp': 'bs_trfs'} in _callbacks(user.tap('Back')),
+            "the next Back opens /subscription without repeating the plan list")
+    user.tap('Change plan')
+    _set_plan(2021, bronze, 0, 0, 0)
+    user.tap('Bronze')
+    user.tap('Bronze')
+    paid = user.pay()
+    _assert(not paid.errors and tuple(_plan_row(2021)) == (bronze, 0, config.tariff_period),
+            "paying the Bronze invoice activates Bronze for a period")
+
+
 def test_plan_switch_holes():
     """The change-plan page turns a plan on as the tick does: at balance >= price, for a full period with
     the plan's own deliveries; the plan already chosen with no days is turned on too; days on no plan
@@ -691,6 +729,7 @@ def main():
         test_show_question(user)
         test_show_notes(user)
         test_downgrade_refund()
+        test_inactive_plan_payment()
         test_plan_switch_holes()
         test_bundles()
         test_free_bronze_for_channels()

@@ -30,12 +30,16 @@ PAY_DAYS = 30  # "paid within the first N days": the share of newcomers that pay
 _FMT = '%Y-%m-%d %H:%M:%S'
 
 
-def _stamp(ts: float) -> str:
-    return datetime.datetime.fromtimestamp(ts).strftime(_FMT)
+def _stamp(ts: float, *, utc=False) -> str:
+    return datetime.datetime.fromtimestamp(ts, datetime.timezone.utc if utc else None).strftime(_FMT)
 
 
-_PAID = ("EXISTS(SELECT 1 FROM payment_history p WHERE p.user_id = u.id "
-         "AND p.status = 'paid' AND u.telegramId != :creator)")
+def _paid_sql(extra="") -> str:
+    return ("EXISTS(SELECT 1 FROM payment_history p WHERE p.user_id = u.id "
+            "AND p.status = 'paid' AND u.telegramId != :creator" + extra + ")")
+
+
+_PAID = _paid_sql()
 _OWN_SUB = ("EXISTS(SELECT 1 FROM user_channel_cs s WHERE s.user_telegram_id = u.telegramId "
             "AND s.channel_id != :welcome)")
 _GOT_EPISODE = ("EXISTS(SELECT 1 FROM usage_events e WHERE e.user_id = u.telegramId "
@@ -101,16 +105,24 @@ def _survey(conn, params) -> dict:
     }
 
 
-def _paid_first_days(conn, params) -> dict:
+def _paid_first_days(conn, params, *, plans_only=False) -> dict:
     """Newcomers of the period whose first PAY_DAYS are over, and who paid in them: all of
     them, and those who subscribed to a show of their own. A share over a fixed window does
     not move when a trial starts later or ends sooner; "paid" over the period would."""
+    # Keep the original all-purchases series. The plan funnel uses the latest
+    # complete cohorts, without episode packs, groups or the test account.
+    payment_filter = payments.not_pack_sql(conn) if plans_only else ""
+    audience = (" AND typeof(u.telegramId) = 'integer' AND u.telegramId > 0 AND u.telegramId != :creator"
+                if plans_only else "")
+    # Registrations are UTC. The payment adapters write datetime.now() in server local time.
     row = conn.execute(
         "SELECT COUNT(*) matured, COALESCE(SUM(paid), 0) paid, COALESCE(SUM(own_sub), 0) own_sub, "
         "COALESCE(SUM(own_sub AND paid), 0) own_sub_paid FROM (SELECT %s own_sub, "
         "EXISTS(SELECT 1 FROM payment_history p WHERE p.user_id = u.id AND p.status = 'paid' "
-        "AND u.telegramId != :creator AND p.datetime < datetime(u.created_at, :window)) paid "
-        "FROM users u WHERE u.created_at >= :since AND u.created_at < :matured)" % _OWN_SUB,
+        "AND u.telegramId != :creator AND p.datetime >= datetime(u.created_at, 'localtime') "
+        "AND p.datetime < datetime(u.created_at, :window, 'localtime')%s) paid "
+        "FROM users u WHERE u.created_at >= :since AND u.created_at < :matured%s)"
+        % (_OWN_SUB, payment_filter, audience),
         {**params, 'window': '+%d days' % PAY_DAYS}).fetchone()
     return {'days': PAY_DAYS, **{key: int(row[key]) for key in ('matured', 'paid', 'own_sub', 'own_sub_paid')}}
 
@@ -127,7 +139,7 @@ def _plans(conn, params) -> dict:
         "FROM users u JOIN user_tariff_cs utc ON utc.uid = u.id "
         "JOIN tariffs t ON t.id = utc.tariff_id "
         "WHERE utc.tariff_id > 0 AND utc.time_left > 0 AND u.deleted_at IS NULL"
-        % {'paid': _PAID, 'held': held}, params).fetchone()
+        % {'paid': _paid_sql(payments.not_pack_sql(conn)), 'held': held}, params).fetchone()
     return {key: int(row[key]) for key in ('paid', 'trial', 'trial_ending', 'granted')}
 
 
@@ -181,11 +193,55 @@ def _activity(conn, since: float, until: float) -> dict:
     return {key: int(row[key]) for key in ('clickers', 'clicks', 'automatic', 'listeners')}
 
 
+def _delivery_offer(conn, since, until):
+    """Distinct listeners at each step within seven days of a delivered button.
+    An activation must match this offer's invoice and a charge still paid.
+    A subscription reuses its nonce, so a later renewal cannot replace a refund.
+    """
+    row = conn.execute("""
+        WITH funnel AS (
+            SELECT DISTINCT o.user_id, o.at AS shown_at, t.user_id AS tapped, i.user_id AS invoiced,
+                   i.kind AS method, p.rowid AS charge, p.status, %s AS cents
+            FROM usage_events o JOIN users u ON u.telegramId = o.user_id
+            LEFT JOIN usage_events t ON t.user_id = o.user_id AND t.kind = 'delivery_tap'
+              AND t.at >= o.at AND t.at < MIN(o.at + :week, :until)
+            LEFT JOIN usage_events i ON i.user_id = o.user_id
+              AND i.kind IN ('delivery_invoice', 'delivery_subscription')
+              AND i.at >= t.at AND i.at < MIN(o.at + :week, :until)
+            LEFT JOIN usage_events a ON a.user_id = o.user_id AND a.kind = 'delivery_activated'
+              AND a.ref = i.ref AND a.at >= i.at AND a.at < MIN(o.at + :week, :until)
+            LEFT JOIN payment_history p ON p.user_id = u.id AND p.service_type = 'telegramStars'
+              AND substr(p.invoice_hash, 1, 17) = a.ref || ':'
+              AND p.datetime >= datetime(o.at, 'unixepoch', 'localtime')
+              AND p.datetime < datetime(o.at + :week, 'unixepoch', 'localtime')
+            WHERE o.kind = 'delivery_offer' AND o.at >= :since AND o.at < :until
+              AND o.user_id > 0 AND o.user_id != :creator
+        ), sales AS (
+            SELECT DISTINCT charge, cents, method FROM funnel WHERE status = 'paid' AND cents > 0
+        )
+        SELECT COUNT(DISTINCT user_id) shown,
+               COUNT(DISTINCT CASE WHEN shown_at + :week <= :until THEN user_id END) matured,
+               COUNT(DISTINCT tapped) tapped, COUNT(DISTINCT invoiced) invoiced,
+               COUNT(DISTINCT CASE WHEN status = 'paid' AND cents > 0 THEN user_id END) activated,
+               COUNT(DISTINCT CASE WHEN status = 'paid' AND cents > 0
+                 AND shown_at + :week <= :until THEN user_id END) matured_paid,
+               COUNT(DISTINCT CASE WHEN status = 'refunded' THEN charge END) refunds,
+               (SELECT COUNT(*) FROM sales WHERE method = 'delivery_subscription') subscriptions,
+               (SELECT COUNT(*) FROM sales WHERE method = 'delivery_invoice') one_time,
+               (SELECT COALESCE(SUM(cents), 0) FROM sales) / 100.0 revenue_usd
+        FROM funnel
+    """ % payments.revenue_sql(conn), {'since': since, 'until': until, 'week': 7 * 86400,
+                                       'creator': int(config.creatorId)}).fetchone()
+    return dict(row)
+
+
 def _digest(conn, now: float) -> dict:
+    # The scheduler also sets nosub_digest_sent_at on signup and backfill.
+    # Only the sender records Telegram's acceptance. Never infer past sends.
     row = conn.execute(
-        "SELECT COALESCE(SUM(nosub_digest_sent_at >= :week), 0) last_week, "
+        "SELECT COALESCE(SUM(json_extract(flags, '$.digest_delivered_at') BETWEEN :week AND :now), 0) last_week, "
         "COALESCE(SUM(nosub_digest_enabled = 0), 0) muted FROM users WHERE deleted_at IS NULL",
-        {'week': _stamp(now - 7 * 86400)}).fetchone()
+        {'week': _stamp(now - 7 * 86400, utc=True), 'now': _stamp(now, utc=True)}).fetchone()
     return {'last_week': int(row['last_week']), 'muted': int(row['muted'])}
 
 
@@ -195,8 +251,8 @@ def product(days: int = 30, database: Optional[str] = None, now: Optional[float]
     since = until - days * 86400
     usage.connect(database).close()  # the ledger and the AI queue exist even before their first row
     ai.connect(database).close()
-    params = {'since': _stamp(since), 'until': _stamp(until), 'creator': int(config.creatorId),
-              'matured': _stamp(until - PAY_DAYS * 86400),
+    params = {'since': _stamp(since, utc=True), 'until': _stamp(until, utc=True), 'creator': int(config.creatorId),
+              'matured': _stamp(until - PAY_DAYS * 86400, utc=True),
               'welcome': WELCOME_CHANNEL_ID, 'ending': ENDING_HOURS}
     conn = connect(database)
     try:
@@ -206,12 +262,15 @@ def product(days: int = 30, database: Optional[str] = None, now: Optional[float]
             'newcomers': newcomers,
             'weeks': weeks,
             'plans': _plans(conn, params),
-            'payments': _payments(conn, params),
+            'payments': _payments(conn, {**params, 'since': _stamp(since), 'until': _stamp(until)}),
             'paid_first_days': _paid_first_days(conn, params),
+            'matured_plan_payments': _paid_first_days(
+                conn, {**params, 'since': _stamp(since - PAY_DAYS * 86400, utc=True)}, plans_only=True),
             'survey': _survey(conn, params),
             'ai': _ai(conn, since, until),
             'activity': _activity(conn, since, until),
             'digest': _digest(conn, until),
+            'delivery_offer': _delivery_offer(conn, since, until),
             'ledger_since': _ledger_since(conn),
         }
     finally:

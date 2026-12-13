@@ -128,6 +128,16 @@ def flood(path):
     _assert_eq(_run(path, telegram, T0 + 7 * DAY + 3600), 1, "the next hour sends it")
 
 
+def unconfirmed(path):
+    winback.start(702, now=T0, database=path)
+    before = len(EVENTS)
+    _assert_eq(_run(path, lambda *_: [], T0 + 7 * DAY), 0, "an empty Telegram answer is not a delivery")
+    _assert_eq(EVENTS[before:], [(702, 'winback_unconfirmed', {'stage': 0, 'offer': True})],
+               "an uncertain attempt is tracked separately")
+    _assert_eq(_run(path, _Telegram(), T0 + 8 * DAY), 0, "never duplicate an uncertain send")
+    _assert_eq(winback.messages_sent(702, database=path), 1, "the claim stays taken")
+
+
 def back_or_gone(path):
     telegram = _Telegram()
     winback.start(705, now=T0, database=path)
@@ -184,6 +194,7 @@ def main():
         schedule(path)
         at_most_once(path)
         flood(path)
+        unconfirmed(path)
         back_or_gone(path)
         spent_offer(path)
         trial_end_offer(path)

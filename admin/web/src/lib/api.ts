@@ -154,13 +154,28 @@ export type ProductFunnel = {
   blocked: number;
 };
 
+type PaymentCohort = { days: number; matured: number; paid: number; own_sub: number; own_sub_paid: number };
+
 export type Product = {
   days: number;
   newcomers: ProductFunnel;
   weeks: (ProductFunnel & { week: string })[];
   plans: { paid: number; trial: number; trial_ending: number; granted: number };
   payments: { payments: number; payers: number; first_time: number; revenue_usd: number };
-  paid_first_days: { days: number; matured: number; paid: number; own_sub: number; own_sub_paid: number };
+  paid_first_days: PaymentCohort;
+  matured_plan_payments: PaymentCohort;
+  delivery_offer: {
+    shown: number;
+    matured: number;
+    tapped: number;
+    invoiced: number;
+    activated: number;
+    matured_paid: number;
+    subscriptions: number;
+    one_time: number;
+    refunds: number;
+    revenue_usd: number;
+  };
   survey: {
     holdout: number;
     groups: { group: string; sent: number; answered: number; rewarded: number; blocked: number; paid: number }[];

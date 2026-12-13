@@ -158,6 +158,17 @@ def language_screen(job, chat_id, lang) -> dict:
             'text': _head(job, lang) + '\n\n' + tr('studioLanguageHelp', lang), 'reply_markup': rows}
 
 
+def _plans_offer(lang, rights):
+    from app.i18n.messages import get_message as tr
+    from app.service.payment.storefront import plan_name
+    from app.service.record.free_limit import plans_offer
+    level = rights.purchase_level
+    text, rows = plans_offer(lang, source=ACTION, purchase_level=level)
+    if level:
+        text = tr('studioPlanRenewal', lang).format(plan=plan_name(level, lang)) + '\n\n' + text
+    return text, rows
+
+
 def podcast_refusal(job, chat_id, lang) -> dict | None:
     """Why the Podcast button makes none: no plan paid for (the plans and their invoices), or too few
     minutes left (a bigger plan: the Stars page and change-plan; the top plan: when they come back)."""
@@ -166,8 +177,7 @@ def podcast_refusal(job, chat_id, lang) -> dict | None:
     rights = entitlements.of(chat_id)
     limit = int(rights.get('studio_minutes') or 0) * 60
     if not limit:
-        from app.service.record.free_limit import plans_offer
-        offer_text, rows = plans_offer(lang)
+        offer_text, rows = _plans_offer(lang, rights)
         return {'type': 'text', 'disable_web_page_preview': True, 'reply_markup': rows,
                 'text': plans_text(lang) + '\n\n' + offer_text.strip()}
     left = max(limit - studio.used_seconds(chat_id), 0)
@@ -189,13 +199,13 @@ def summary_message(job, lang, text) -> dict:
                                              telegram_html.escape(text))}
 
 
-def summary_refusal(lang, questions) -> dict:
+def summary_refusal(chat_id, lang, questions) -> dict:
     """No summary now: no AI (the plans and their invoices), the plan's budget, or today's (the 30 days')
     count, which summaries share with questions."""
     from app.i18n.messages import get_message as tr
     if not questions.limit:
-        from app.service.record.free_limit import plans_offer
-        offer_text, rows = plans_offer(lang)
+        from app.service.plan import entitlements
+        offer_text, rows = _plans_offer(lang, entitlements.of(chat_id))
         return {'type': 'text', 'disable_web_page_preview': True, 'reply_markup': rows,
                 'text': (tr('aiGrantNoAi', lang) + ' ' if questions.grant else '') + tr('studioSummaryForPlans', lang)
                 + '\n\n' + offer_text.strip()}
@@ -225,7 +235,7 @@ def send_summary(job, chat_id, lang) -> str:
         return 'cached'
     questions = quota.questions(chat_id)
     if not questions.allowed:
-        outer_sender(chat_id, [summary_refusal(lang, questions)])
+        outer_sender(chat_id, [summary_refusal(chat_id, lang, questions)])
         return 'refused'
     sent = outer_sender(chat_id, [dict({'type': 'text', 'text': tr('studioSummaryWriting', lang)}, **reply)])
     status = sent[0].get('id') if sent else None

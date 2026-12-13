@@ -13,7 +13,7 @@ const funnel: { key: keyof ProductFunnel; label: string; hint: string }[] = [
     label: "Подписались сами",
     hint: "Хотя бы один подкаст, кроме приветственного (на него бот подписывает всех).",
   },
-  { key: "got_episode", label: "Получили выпуск", hint: "По клику или автоматически." },
+  { key: "got_episode", label: "Получили выпуск", hint: "По запросу, при подписке на подкаст или автоматически." },
   { key: "asked_summary", label: "Просили пересказ", hint: "Кнопкой или автопересказом." },
   { key: "paid", label: "Заплатили", hint: "Хотя бы одна оплата, без ваших тестовых." },
   { key: "blocked", label: "Заблокировали бота", hint: "Остановили или удалили чат." },
@@ -23,8 +23,54 @@ function pct(part: number, whole: number) {
   return whole ? Math.round((part / whole) * 100) : 0;
 }
 
+function CohortMetrics({ cohort }: { cohort: ProductData["paid_first_days"] }) {
+  if (!cohort.matured) return <Hint>За это время новых пользователей не было.</Hint>;
+  const rows: [string, number, number][] = [
+    ["Все новички", cohort.paid, cohort.matured],
+    ["Со своим подкастом", cohort.own_sub_paid, cohort.own_sub],
+  ];
+  return (
+    <div className="grid gap-4 sm:grid-cols-2">
+      {rows.map(([label, paid, total]) => (
+        <Metric
+          key={label}
+          label={label}
+          value={total ? `${((paid / total) * 100).toLocaleString("ru", { maximumFractionDigits: 2 })}%` : "—"}
+          hint={`${paid} из ${total}`}
+        />
+      ))}
+    </div>
+  );
+}
+
 function usd(value: number) {
   return `$${value < 1 && value > 0 ? value.toFixed(3) : value.toFixed(2)}`;
+}
+
+function DeliveryOffer({ stats }: { stats: ProductData["delivery_offer"] }) {
+  const conversion = stats.matured
+    ? ((100 * stats.matured_paid) / stats.matured).toLocaleString("ru", { maximumFractionDigits: 2 }) + "%"
+    : "—";
+  return (
+    <Card className="min-w-0">
+      <h2 className="mb-1 font-semibold">Автодоставка под выпуском</h2>
+      <Hint className="mb-4">
+        Уникальные чаты за выбранный период. Учитываем оплату Бронзы в Stars по кнопке за 7 дней
+        после доставки выпуска. Пополнения и продления исключены.
+      </Hint>
+      <div className="grid gap-4 sm:grid-cols-4">
+        <Metric label="Получили кнопку" value={stats.shown} />
+        <Metric label="Нажали" value={stats.tapped} />
+        <Metric label="Получили счёт" value={stats.invoiced} />
+        <Metric label="Включили Бронзу" value={stats.activated} />
+        <Metric label="Конверсия за 7 дней" value={conversion}
+          hint={`${stats.matured_paid} из ${stats.matured} чатов с полной неделей наблюдения`} />
+        <Metric label="Подписки" value={stats.subscriptions} hint="С автопродлением" />
+        <Metric label="Разовые оплаты" value={stats.one_time} />
+        <Metric label="Выручка" value={usd(stats.revenue_usd)} hint={`Исключено возвратов — ${stats.refunds}`} />
+      </div>
+    </Card>
+  );
 }
 
 const SURVEY_GROUPS: Record<string, string> = {
@@ -192,27 +238,23 @@ export default function Product() {
 
           <Card className="min-w-0">
             <h2 className="mb-1 font-semibold">
-              Заплатили в первые {data.paid_first_days.days} дн.
+              Оплата без пакетов за первые {data.matured_plan_payments.days} дн.
             </h2>
             <Hint className="mb-4">
-              Новички периода, у которых эти {data.paid_first_days.days} дн. уже прошли. Доля не
-              меняется от того, когда начинается и кончается пробный период.
+              Личные чаты, зарегистрированные от {data.matured_plan_payments.days} до{" "}
+              {data.matured_plan_payments.days + data.days} дней назад. У всех прошло полных{" "}
+              {data.matured_plan_payments.days} дней. Учитываем пополнения баланса, даже если тариф ещё не активирован.
             </Hint>
-            {data.paid_first_days.matured === 0 ? (
-              <Hint>Среди пришедших за {data.days} дн. таких ещё нет: выберите 90 дн.</Hint>
-            ) : (
-              <div className="grid gap-4 sm:grid-cols-2">
-                <Metric
-                  label="Все новички"
-                  value={`${pct(data.paid_first_days.paid, data.paid_first_days.matured)}%`}
-                  hint={`${data.paid_first_days.paid} из ${data.paid_first_days.matured}.`}
-                />
-                <Metric
-                  label="Подписались сами"
-                  value={`${pct(data.paid_first_days.own_sub_paid, data.paid_first_days.own_sub)}%`}
-                  hint={`${data.paid_first_days.own_sub_paid} из ${data.paid_first_days.own_sub}: подкаст, кроме приветственного.`}
-                />
-              </div>
+            <CohortMetrics cohort={data.matured_plan_payments} />
+            {data.paid_first_days.matured > 0 && (
+              <>
+                <h3 className="mb-1 mt-5 font-semibold">Все покупки за первые {data.paid_first_days.days} дн.</h3>
+                <Hint className="mb-4">
+                  Включая пакеты. Из пришедших за последние {data.days} дней учтены только те, у кого
+                  прошло {data.paid_first_days.days} дней.
+                </Hint>
+                <CohortMetrics cohort={data.paid_first_days} />
+              </>
             )}
           </Card>
 
@@ -264,7 +306,7 @@ export default function Product() {
             <Card className="min-w-0">
               <h2 className="mb-4 font-semibold">Тарифы сейчас</h2>
               <div className="grid gap-4 sm:grid-cols-4">
-                <Metric label="Платные" value={data.plans.paid} hint="Тариф идёт, была оплата." />
+                <Metric label="Платные" value={data.plans.paid} hint="Тариф действует, была оплата помимо пакетов." />
                 <Metric
                   label="Пробные"
                   value={data.plans.trial}
@@ -291,6 +333,7 @@ export default function Product() {
                 <Metric label="Выручка" value={usd(data.payments.revenue_usd)} />
               </div>
             </Card>
+            <DeliveryOffer stats={data.delivery_offer} />
             <Card className="min-w-0">
               <h2 className="mb-4 font-semibold">Пересказы и вопросы</h2>
               <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
@@ -325,14 +368,14 @@ export default function Product() {
                   hint={`Людей за период. Авто: ${data.activity.automatic} доставок.`}
                 />
                 <Metric
-                  label="Клики"
+                  label="Выдачи выпусков"
                   value={data.activity.clicks}
-                  hint={`Кликали: ${data.activity.clickers} чел.`}
+                  hint={`Получили ${data.activity.clickers} чатов. Включая первый выпуск при подписке, без автодоставки новых выпусков.`}
                 />
                 <Metric
                   label="Дайджест"
                   value={data.digest.last_week}
-                  hint={`Получили за 7 дней. Выключили: ${data.digest.muted}.`}
+                  hint={`Подтверждённые отправки за 7 дней с начала учёта. Выключили ${data.digest.muted} чел.`}
                 />
               </div>
             </Card>
