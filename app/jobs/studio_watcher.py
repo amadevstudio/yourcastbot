@@ -8,7 +8,7 @@ m), then back into the card with "ready" over it (another length can be made); t
 message the text came in. A podcast that was made and sent
 is charged the minutes it lasts (never more than reserved), its file_id is cached for the same text
 (db/studio.py `studio_cache`: sent again at once, no minutes), and its cost goes to the usage ledger
-(the script as OpenRouter billed it, the voices reckoned by the minute: config.studio_tts_usd_minute);
+(the script as OpenRouter billed it, the voices reckoned by the minute: rates studio_tts_usd_minute);
 one that failed twice is charged no minutes, what its attempts cost is still booked (the plan's
 budget counts it), and the chat is told. Never fails the jobs role.
 Lock: python app/service/studio/test_studio_pipeline.py
@@ -21,6 +21,7 @@ import requests
 import config
 from app.i18n.messages import get_message
 from app.service import analytics_events
+from app.service.plan import rates
 from app.service.studio import screens, script as scripts, tts
 from db import studio, usage
 from lib.markup import telegram_html
@@ -126,7 +127,7 @@ def process(job, session, spent, send=send_audio, edit=None) -> float:
     progress(0, len(tts.chunks(script.turns)))
     recording = tts.record(script.turns, config.studio_tts_model, config.studio_voices, work_dir(), budget(),
                            session, progress)
-    spent['usd'] += recording.seconds / 60.0 * config.studio_tts_usd_minute
+    spent['usd'] += recording.seconds / 60.0 * rates.get('studio_tts_usd_minute')
     try:
         sent = send(job, recording)
         if not sent:

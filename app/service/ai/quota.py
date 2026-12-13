@@ -24,7 +24,7 @@ import time
 from typing import NamedTuple
 
 import config
-from app.service.plan import entitlements, features
+from app.service.plan import entitlements, features, rates
 from db import ai
 
 QUOTA_DAYS = 30
@@ -78,8 +78,8 @@ def budget(chat_id, now=None, database=None) -> Budget | None:
 
 def transcribe_cost(seconds, paid_model=False) -> float:
     """What a new transcript of `seconds` and a model call on it are reckoned to cost."""
-    rate = config.ai_paid_transcribe_usd_hour if paid_model else config.ai_transcribe_usd_hour
-    return (seconds or UNKNOWN_SECONDS) / 3600.0 * rate + config.ai_call_usd
+    rate = rates.get('ai_paid_transcribe_usd_hour' if paid_model else 'ai_transcribe_usd_hour')
+    return (seconds or UNKNOWN_SECONDS) / 3600.0 * rate + rates.get('ai_call_usd')
 
 
 def paid_transcribe_fits(chat_id, seconds, now=None, database=None) -> bool:
@@ -113,7 +113,7 @@ def check(chat_id, needed, level=None, trial=False, now=None, database=None) -> 
     allowed = limit > 0 and used + needed <= limit
     if allowed and rights.get('ai_budget'):
         left = budget(chat_id, now, database)
-        cost = transcribe_cost(needed) if needed else config.ai_call_usd
+        cost = transcribe_cost(needed) if needed else rates.get('ai_call_usd')
         if left is not None and not left.fits(cost):
             return Quota(False, limit, used, int(needed), rights.level, rights.trial, budget=True)
     return Quota(allowed, limit, used, int(needed), rights.level, rights.trial, grant=rights.grant)
@@ -157,6 +157,6 @@ def questions(chat_id, now=None, database=None) -> Questions:
             return Questions(False, limit, 0, rights.trial, level=rights.level, month_limit=month)
     if left > 0 and rights.get('ai_budget'):
         spend = budget(chat_id, now, database)
-        if spend is not None and not spend.fits(config.ai_call_usd):
+        if spend is not None and not spend.fits(rates.get('ai_call_usd')):
             return Questions(False, limit, left, rights.trial, budget=True, level=rights.level)
     return Questions(left > 0, limit, left, rights.trial, level=rights.level)

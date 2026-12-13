@@ -71,7 +71,8 @@ ai_trial_questions_per_month = 50
 ai_budget_share = 0.7
 # what is reckoned before a call is made, USD (made on 2026-11-02: Whisper turbo 0.015 and Grok 0.106 per
 # hour of audio, a summary's model call 0.002, a question 0.002, up to 0.009 on a long transcript):
-# one starts only if it fits what the budget has left
+# one starts only if it fits what the budget has left. Defaults: the admin's page "Tariffs" edits them
+# (app/service/plan/rates.py; read them through rates.get)
 ai_transcribe_usd_hour = 0.02
 # the paid model at the dearest of its chain (Deepgram Nova-3 $0.26/h, PAID_TRANSCRIBE_FALLBACKS; Grok 0.105 on
 # 2026-12-13): when Grok fails the hour goes to a fallback, and reckoned at Grok's price it could pass the budget

@@ -1265,6 +1265,20 @@ free subscription limit stay in `tariffs` and config for now. A new kind of
 plan is a profile and the rule that picks it in `entitlements.for_plan`.
 Lock: `python app/service/plan/test_entitlements.py` (CD gate).
 
+The page "Tariffs" is one table (`app/admin_web/plan_table.py`, `GET /api/plan/table`;
+the owner's call, 2026-12-13: every limit and what it may cost side by side): a column per
+profile (no plan, the trial, each level paid for, each grant), its rows the price and what
+it brings, the budget (and at the win-back discount), delivery from `tariffs` (a grant's
+level's, the trial the running plan's), every feature, and the worst AI month at the rates
+made (`economics._rates`) and at the rates reckoned, cut by the budget, with what is left.
+Edits go through the endpoints that were there (`/api/tariffs`, `/api/plan/profiles`) and
+`/api/plan/rates`: what a call is reckoned to cost (`app/service/plan/rates.py`: config's
+`ai_transcribe_usd_hour`, `ai_paid_transcribe_usd_hour`, `ai_call_usd`,
+`studio_tts_usd_minute`, the admin's edits over them in bot_runtime_kv `ai_rates`, read
+within 60 s as profiles). Read a rate through `rates.get`, never config: the budget's check,
+voice messages, Studio's check and its ledger charge do. Locks:
+`python app/admin_web/test_plan_table.py`, `python app/service/plan/test_rates.py` (CD gates).
+
 A grant (`db/plan_grants.py`, table `plan_grants`, one running per user) puts
 its plan on the user's `user_tariff_cs` row (the tariff of its level,
 `HOLD_HOURS` (a week) left, the tariff's deliveries; the balance stays), so
