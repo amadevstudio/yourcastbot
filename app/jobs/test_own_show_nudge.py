@@ -122,7 +122,7 @@ def test_message():
             "a chat whose trial waits for its own show hears it")
     data = [button.get('callback_data') for row in screen['reply_markup'] for button in row]
     _assert(screen['text'].startswith('🎧 What do you listen to?'), "the nudge's text")
-    _assert([d['tp'] for d in data[:3]] == ['wPick'] * 3 and data[0]['u'] == 42,
+    _assert(data[0]['tp'] == 'search' and [d['tp'] for d in data[1:4]] == ['wPick'] * 3 and data[1]['u'] == 42,
             "the welcome screen's buttons: a tap subscribes, state independent")
     _assert({'tp': 'search'} in data and {'tp': 'menu'} in data, "search and the menu stay")
 

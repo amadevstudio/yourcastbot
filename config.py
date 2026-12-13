@@ -88,6 +88,12 @@ studio_tts_model = getattr(constants, 'openrouterTtsModel', None) or ''
 studio_voices = tuple(item.strip() for item in str(getattr(constants, 'openrouterTtsVoices', None) or 'Kore,Puck')
                       .split(',') if item.strip())[:2]
 studio_minutes_per_month = {1: 10, 2: 20, 3: 45}
+# A podcast the studio made, played to show what one sounds like (constants.py studioExampleAudio: its
+# Telegram file_id, or {language: file_id}, English the fallback): a button on the menu's Studio page and on
+# the plans a podcast tap without a plan gets. A replay of a file Telegram keeps: no cost. Unset: no button.
+_studio_example = getattr(constants, 'studioExampleAudio', None) or ''
+studio_example_audio = (dict(_studio_example) if isinstance(_studio_example, dict)
+                        else {'en': str(_studio_example)} if _studio_example else {})
 # Maximum target minutes for the short and detailed versions.
 studio_length_caps = (8, 15)
 # what a minute of the podcast is reckoned to cost, USD (Gemini 3.8 Flash TTS on 2026-12-08: $9 per 1M audio

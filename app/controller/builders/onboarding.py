@@ -45,7 +45,7 @@ from lib.markup import telegram_html
 from lib.tools.logger import logger
 from lib.telegram.general.message_master import MessageStructuresInterface
 
-PICKS = 8
+PICKS = 5  # a few: the screen leads with typing the chat's own show (the owner's call, 2026-12-13)
 # the scripts a language's own listeners read; other languages are not filtered
 SCRIPTS = {'en': {'LATIN'}, 'pt': {'LATIN'}, 'es': {'LATIN'}, 'de': {'LATIN'},
            'ru': {'CYRILLIC', 'LATIN'}, 'he': {'HEBREW', 'LATIN'}, 'fa': {'ARABIC', 'LATIN'}}
@@ -137,10 +137,11 @@ def intro_message(language_code) -> list[MessageStructuresInterface]:
 
 
 def welcome_message(language_code, top_list, ticked=(), mark=0, note=None) -> list[MessageStructuresInterface]:
-    """The screen: a button per podcast (ticked: subscribed), "Done", search and skip.
+    """The screen: search first, a button per podcast (ticked: subscribed), "Done" and skip.
+    Text typed on it is a search, as on any screen: the text says so.
     `note` (plain text already escaped) goes under the hint: what a tap could not do."""
     checksum = list_checksum(top_list)
-    rows = []
+    rows = [[{'text': get_message('goToSearch', language_code), 'callback_data': {'tp': 'search'}}]]
     for index, row in enumerate(top_list):
         name = telegram_html.plain_text(row['name'])[:NAME_LIMIT]
         rows.append([{
@@ -153,9 +154,10 @@ def welcome_message(language_code, top_list, ticked=(), mark=0, note=None) -> li
             'text': get_message('welcomeSubscribePicked', language_code).format(count=picked_count),
             'callback_data': {'tp': SUBSCRIBE_ACTION, 'u': int(mark), 'h': checksum},
         }])
-    rows.append([{'text': get_message('goToSearch', language_code), 'callback_data': {'tp': 'search'}}])
     rows.append([{'text': get_message('skipWelcome', language_code), 'callback_data': {'tp': 'menu'}}])
-    text = get_message('welcomePickHint' if top_list else 'welcomePickSearch', language_code)
+    text = get_message('welcomePickSearch', language_code)
+    if top_list:
+        text += '\n\n' + get_message('welcomePickHint', language_code)
     if note:
         text += '\n\n' + note
     return [{'type': 'text', 'text': text, 'reply_markup': rows}]

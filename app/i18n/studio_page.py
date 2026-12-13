@@ -158,6 +158,28 @@ _COPY = {
                       '⏳ در حال خواندن مخزن…'),
 # a card that leads nowhere (cancelled, unreadable, expired): the way to Studio and to the menu
 'studioPageButton': ('🪄 Studio', '🪄 Студия', '🪄 Estúdio', '🪄 Estudio', '🪄 Studio', '🪄 סטודיו', '🪄 استودیو'),
+# the example podcast (config.studio_example_audio): a button on the Studio page and on the offer, its caption
+'studioExampleButton': ('🎧 Example podcast', '🎧 Пример подкаста', '🎧 Exemplo de podcast', '🎧 Ejemplo de pódcast',
+                        '🎧 Beispiel-Podcast', '🎧 פודקאסט לדוגמה', '🎧 نمونه پادکست'),
+'studioExampleCaption': (
+    '🪄 A Studio example: two AI hosts talk the material over. Send a link to an article, a file or a GitHub '
+    'repository, and you get an episode about it.',
+    '🪄 Пример из Студии: два ИИ-ведущих обсуждают материал. Пришлите ссылку на статью, файл или репозиторий '
+    'GitHub, и получится выпуск о нём.',
+    '🪄 Um exemplo do Estúdio: dois apresentadores de IA conversam sobre o material. Envie o link de um artigo, '
+    'um arquivo ou um repositório do GitHub e receba um episódio sobre ele.',
+    '🪄 Un ejemplo del Estudio: dos presentadores de IA conversan sobre el material. Envía el enlace de un '
+    'artículo, un archivo o un repositorio de GitHub y recibe un episodio sobre él.',
+    '🪄 Ein Beispiel aus dem Studio: Zwei KI-Moderatoren sprechen über das Material. Schick einen Link zu einem '
+    'Artikel, eine Datei oder ein GitHub-Repository, und du bekommst eine Folge darüber.',
+    '🪄 דוגמה מהסטודיו: שני מנחים של בינה מלאכותית משוחחים על החומר. שלחו קישור למאמר, קובץ או מאגר GitHub, '
+    'ותקבלו פרק עליו.',
+    '🪄 نمونه‌ای از استودیو: دو مجری هوش مصنوعی درباره‌ی محتوا گفتگو می‌کنند. لینک یک مقاله، یک فایل یا مخزن '
+    'GitHub بفرست تا قسمتی درباره‌اش بگیری.'),
+'studioExampleGone': (
+    'The example is not available right now.', 'Пример сейчас недоступен.', 'O exemplo não está disponível agora.',
+    'El ejemplo no está disponible ahora.', 'Das Beispiel ist gerade nicht verfügbar.', 'הדוגמה לא זמינה כרגע.',
+    'نمونه الان در دسترس نیست.'),
 'studioExpired': (
     'This card is no longer active: its text is kept for a day. Send the link or the file again.',
     'Карточка устарела: текст хранится сутки. Пришлите ссылку или файл ещё раз.',
