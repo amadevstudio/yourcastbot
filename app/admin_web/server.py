@@ -19,8 +19,8 @@ from pydantic import BaseModel
 from starlette.middleware.base import BaseHTTPMiddleware
 
 import config
-from app.admin_web import auth, diag, economics, mail_jobs, product, queries, webhooks
-from app.service.plan import channels as channel_plan, features as plan_features
+from app.admin_web import auth, diag, economics, mail_jobs, plan_table, product, queries, webhooks
+from app.service.plan import channels as channel_plan, features as plan_features, rates as ai_rates
 from db import plan_grants
 from lib.tools.logger import logger
 
@@ -61,6 +61,10 @@ class TariffBody(BaseModel):
 class PlanProfileBody(BaseModel):
     name: str  # features.NONE, TRIAL, level:<n>, grant:<kind>
     features: dict  # {feature: value}; {} resets the profile to config's
+
+
+class RatesBody(BaseModel):
+    rates: dict  # {rate: USD}, app/service/plan/rates.py; {} resets them to config's
 
 
 class ChannelPlanBody(BaseModel):
@@ -290,6 +294,21 @@ def save_plan_profile(body: PlanProfileBody, _admin: dict = Depends(current_admi
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
     return _plan_profiles()
+
+
+@api.get("/plan/table")
+def plan_table_report(_admin: dict = Depends(current_admin)):
+    """Every kind of plan in one table: price, delivery, what it gives, its worst AI month (plan_table.py)."""
+    return plan_table.plan_table()
+
+
+@api.post("/plan/rates")
+def save_ai_rates(body: RatesBody, _admin: dict = Depends(current_admin)):
+    try:
+        ai_rates.save(body.rates)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    return plan_table.plan_table()
 
 
 def _channel_plan(conf: dict) -> dict:

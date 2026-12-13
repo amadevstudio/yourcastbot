@@ -38,6 +38,7 @@ from urllib.parse import urlsplit
 
 import config
 from app.service.studio import source
+from app.service.plan import rates
 from db import studio
 from lib.markup import telegram_html
 from lib.tools.logger import logger
@@ -568,7 +569,7 @@ def callback(data):
             track('podcast', minutes=minutes, cached=True)
             return
     spend = quota.budget(chat)
-    if spend is not None and not spend.fits(minutes * config.studio_tts_usd_minute):
+    if spend is not None and not spend.fits(minutes * rates.get('studio_tts_usd_minute')):
         toast()
         outer_sender(chat, [offer.budget_message(lang, rights.level)])
         return

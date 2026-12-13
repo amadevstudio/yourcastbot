@@ -20,6 +20,7 @@ if _ROOT not in sys.path:
 
 import config  # noqa: E402
 from app.admin_web import economics  # noqa: E402
+from app.service.plan import rates as ai_rates  # noqa: E402
 from db import ai, usage  # noqa: E402
 
 PAYER, TRIAL, FREE, CHANNEL = 1001, 1002, 1003, -100500
@@ -116,7 +117,7 @@ def _ai_plans(path, now):
     hours = config.ai_summary_hours_per_month[3]
     month_of_questions = config.ai_questions_per_month[3] * 0.001
     paid_hours = config.ai_paid_transcribe_hours_per_month[3]
-    studio = config.studio_minutes_per_month[3] * config.studio_tts_usd_minute
+    studio = config.studio_minutes_per_month[3] * ai_rates.get('studio_tts_usd_minute')
     _assert_close(relay['price_usd'], 5.0, "the plan's price")
     _assert_eq(relay['studio_minutes'], config.studio_minutes_per_month[3], "the plan's minutes of podcasts made")
     _assert_close(relay['worst_whisper_usd'], min(hours * (0.015 + 0.003) + month_of_questions + studio,

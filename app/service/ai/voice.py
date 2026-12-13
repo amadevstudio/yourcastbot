@@ -192,8 +192,8 @@ def language_screen(chat_id, lang, ref):
 
 def _allow(ref, chat_id, lang, output, mode, needed, rows):
     """Quota and money for the whole operation, including every new per-recording model call."""
-    import config
     from app.service.ai import quota
+    from app.service.plan import rates
     unique = {row['ref']: row for row in rows}
     new_text = any(ai.transcript(r) is None for r in unique)
     calls = (sum(ai.summary(r, lang) is None for r in unique) if mode == 'each'
@@ -202,7 +202,7 @@ def _allow(ref, chat_id, lang, output, mode, needed, rows):
     if not needed and not new_text and not calls:
         return allowed._replace(allowed=True, limit=max(allowed.limit, allowed.used))
     budget = quota.budget(chat_id)
-    cost = needed / 3600 * config.ai_transcribe_usd_hour + calls * config.ai_call_usd
+    cost = needed / 3600 * rates.get('ai_transcribe_usd_hour') + calls * rates.get('ai_call_usd')
     if allowed.allowed and budget is not None and not budget.fits(cost):
         return allowed._replace(allowed=False, budget=True)
     return allowed

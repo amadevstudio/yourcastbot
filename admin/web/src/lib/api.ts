@@ -68,6 +68,47 @@ export type PlanProfiles = {
   cache_seconds: number;
 };
 
+export type PlanColumn = {
+  name: string;
+  kind: "none" | "trial" | "paid" | "grant";
+  level: number | null;
+  tariff: Tariff | null;
+  delivery_of: number | null;
+  price_usd: number;
+  net_usd: number;
+  cap_usd: number | null;
+  cap_discount_usd: number | null;
+  terms: { hours: number; paid_hours: number; questions: number; studio_minutes: number };
+  worst_made_usd: number | null;
+  worst_reckoned_usd: number | null;
+  cap_bites_made: boolean;
+  cap_bites_reckoned: boolean;
+  margin_usd: number;
+};
+
+export type MadeRate = { usd: number | null; n: number };
+
+export type PlanTable = {
+  columns: PlanColumn[];
+  tariffs: Tariff[];
+  features: Record<string, string>;
+  defaults: Record<string, PlanFeatures>;
+  edits: Record<string, PlanFeatures>;
+  profiles: Record<string, PlanFeatures>;
+  rates: {
+    meaning: Record<string, string>;
+    defaults: Record<string, number>;
+    edits: Record<string, number>;
+    values: Record<string, number>;
+    made: Record<string, MadeRate>;
+  };
+  payout_share: number;
+  budget_share: number;
+  discount_percent: number;
+  paid_model: boolean;
+  cache_seconds: number;
+};
+
 export type MailResolution = {
   token: string;
   decision: "sent" | "failed" | "retry";
@@ -251,6 +292,12 @@ export const api = {
     request<PlanProfiles>("/api/plan/profiles", {
       method: "POST",
       body: JSON.stringify(body),
+    }),
+  planTable: () => request<PlanTable>("/api/plan/table"),
+  saveRates: (rates: Record<string, number>) =>
+    request<PlanTable>("/api/plan/rates", {
+      method: "POST",
+      body: JSON.stringify({ rates }),
     }),
   channelPlan: () => request<ChannelPlan>("/api/plan/channels"),
   saveChannelPlan: (body: { enabled: boolean; channels: string[] }) =>

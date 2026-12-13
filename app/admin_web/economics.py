@@ -27,7 +27,7 @@ from typing import Any, Optional
 import config
 from app.admin_web.dbutil import connect
 from app.service.ai import quota
-from app.service.plan import features
+from app.service.plan import features, rates as ai_rates
 from db import payments, plan_grants, tariff_rows, usage
 
 LOAD_MB_PER_UNIT = 50
@@ -172,7 +172,7 @@ def ai_plans(conn, database, since: float, until: float, spent: dict) -> dict[st
         month = min(month, int(rights['ai_questions_month'] or 0) or month)
         paid_hours = float(rights['ai_paid_hours'] or 0) if rights['ai'] else 0.0
         # podcasts made from a link or a file (app/service/studio): every minute of the plan's
-        studio = float(rights.get('studio_minutes') or 0) * config.studio_tts_usd_minute
+        studio = float(rights.get('studio_minutes') or 0) * ai_rates.get('studio_tts_usd_minute', database)
         net = price * config.payout_share.get(STARS, 1.0)
         cap = net * config.ai_budget_share if rights['ai_budget'] else None
         chats = [tg for tg, (paid_for, lvl) in running.items() if paid_for == paid and (not paid or lvl == level)]
