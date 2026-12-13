@@ -1105,8 +1105,11 @@ Lock: `python app/admin_web/test_product.py` (CD gate).
 plan, sent just before it, used to be edited into the screen and never read.
 The first screen introduces subscriptions, AI summaries and Studio in three
 paragraphs. Skip opens the menu. Next (`wNext`) edits the intro into the
-existing podcast picker without creating any subscriptions. The picker shows
-the podcasts with the most listeners (subscriptions with new episodes
+existing podcast picker without creating any subscriptions. The picker leads
+with the chat's own show (the owner's call, 2026-12-13): search is its first
+button and its text says to type a name or send a link right there (text typed
+on it is a search, as on any screen); under that, `onboarding.PICKS` (5, it
+was 8) podcasts with the most listeners (subscriptions with new episodes
 on, the chat's own left out so a tick never moves the list; in Apple's catalog,
 an episode in the last 60 days, 3+ listeners) among users of the user's language
 (then worldwide) as checkboxes, not the "Top" screen's average rating, which put
@@ -1716,8 +1719,12 @@ own under the link page while AI is on (route `studio`, `studioModule`; the old 
 it too). The page edits the menu: what can be sent (voice messages; while the studio is on a link to an
 article, a GitHub repository, a file) and what comes of each, what the chat's plan gives (AI hours for
 audio left, podcast minutes left, or that the full text of links and files is free and the rest comes with
-a plan), the limits and privacy in a collapsed quote, "AI settings" (the AI page of /settings: the
-languages are there and nowhere else) and Back. A link typed on the page is read by search (studio, or a
+a plan), the limits and privacy in a collapsed quote, "Example podcast" while one is set, "AI settings"
+(the AI page of /settings: the languages are there and nowhere else) and Back. The example
+(constants.py `studioExampleAudio`: a podcast the studio made, its Telegram file_id, or one per language,
+English the fallback; the owner's own, about the bot's repository, 2026-12-13) is sent again by its
+file_id, no cost, an audio of its own; it is also the first row of the plans a podcast tap without a plan
+gets (`studio_example {where: page | offer, sent}`). Unset: no button. A link typed on the page is read by search (studio, or a
 podcast's page); files and voice messages are taken on every screen, before the routes.
 Locks: `python tools/botsim/test_voice.py`, `python tools/botsim/test_studio.py` (bot requirements).
 

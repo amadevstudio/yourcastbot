@@ -26,6 +26,9 @@ USER = 8301
 NAV = ['🪄 Studio', '❮❮ Go back to menu']
 
 
+EXAMPLE_HOLDER = 3901  # another chat, where the example podcast is uploaded once to get a file_id
+
+
 def first_text(message) -> str:
     """What the message said when it was sent (tgsim keeps the earlier versions)."""
     first = message.history[0] if message.history else message
@@ -52,6 +55,7 @@ def studio_payments(sim, pdf):
         plans = ok(user.tap('Podcast', card), "Studio payment options").new[-1]
         buttons = {button['text']: json.loads(button['callback_data'])
                    for row in plans.buttons for button in row}
+        assert buttons.pop('🎧 Example podcast') == {'tp': 'st', 'p': ':ex.o'}, "the example first"
         assert all(action['s'] == 'st' for action in buttons.values())
         assert {'bs_once', 'bs_trfs'} <= {action['tp'] for action in buttons.values()}
         return plans, {name: next(action for text, action in buttons.items() if name in text)
@@ -125,11 +129,19 @@ def main():
     user = sim.BotSim(user_id=USER, lang='en')
     ok(user.send('/start'), "start")
     ok(user.send('/menu'), "the menu")
+    from agent.bot_telebot import bot
+    example = bot.send_audio(EXAMPLE_HOLDER, ('example.wav', tts._silence_wav(0.4)), title='Example')
+    config.studio_example_audio = {'en': example.audio.file_id}
     studio_page = ok(user.tap('🪄 Studio'), "the menu's Studio page without a plan").edited[-1]
     assert all(line in studio_page.text for line in ('🎙 Voice messages', '🔗 A link to an article',
                                                      '📦 A link to a GitHub repository', '📄 A PDF, DOCX'))
     assert 'The full text of links and files is free' in studio_page.text, studio_page.text
     print("ok  the Studio page: voice, links, GitHub, files; without a plan, what is free")
+    heard = ok(user.tap('🎧 Example podcast', studio_page), "the example from the Studio page")
+    assert [m.kind for m in heard.new] == ['audio'] and 'A Studio example' in heard.new[0].text, heard
+    assert not heard.edited and ('studio_example', {'where': 'page', 'sent': True}) in \
+        [(e, p) for e, _, p in heard.analytics], heard.analytics
+    print("ok  the example podcast: Telegram's copy, an audio of its own, the page stays")
 
     offer = ok(user.send_file('notes.pdf', pdf, 'application/pdf'), "a PDF from a chat without a plan")
     card = offer.new[-1]
@@ -152,10 +164,14 @@ def main():
     assert any('AI summaries come with a plan' in m.text for m in summary.new), summary
     plans = ok(user.tap('Podcast', card), "Podcast without a plan")
     plans_message = plans.new[-1]
-    assert 'Podcasts from links and files' in plans_message.text and 'Relay' in plans_message.button_texts()[0]
-    print("ok  the full text for anyone; Summary and Podcast say what plan gives them")
+    assert 'Podcasts from links and files' in plans_message.text and 'Relay' in plans_message.button_texts()[1]
+    assert plans_message.button_texts()[0] == '🎧 Example podcast', plans_message.button_texts()
+    heard = ok(user.tap('🎧 Example podcast', plans_message), "the example over the plans")
+    assert [m.kind for m in heard.new] == ['audio'] and ('studio_example', {'where': 'offer', 'sent': True}) in \
+        [(e, p) for e, _, p in heard.analytics], heard
+    print("ok  the full text for anyone; Summary and Podcast say what plan gives them, the example first")
 
-    ok(user.tap((0, 0), plans_message), "Relay's invoice from the Podcast button")
+    ok(user.tap((1, 0), plans_message), "Relay's invoice from the Podcast button")
     ok(user.pay(), "paid through the bot's pre-checkout and payment handlers")
 
     again = ok(user.send_file('notes.pdf', pdf, 'application/pdf'), "the same PDF once the plan is paid")
@@ -240,12 +256,13 @@ def main():
     assert first_text(short_page.new[0]) == '⏳ Opening the link…', "the link's line is edited into why not"
     assert short_page.new[0].button_texts() == NAV, "an error leads on: Studio and the menu"
     lead = ok(user.tap('🪄 Studio', short_page.new[0]), "Studio from the error")
-    assert not lead.new and user.last().button_texts() == ['⚙️ AI settings', 'Back'], "the page, in place"
+    assert not lead.new and user.last().button_texts() == ['🎧 Example podcast', '⚙️ AI settings', 'Back'], \
+        "the page, in place"
     lead = ok(user.tap('⚙️ AI settings'), "AI settings from that page")
     assert not lead.new and lead.edited[-1].message_id == short_page.new[0].message_id, \
         "route taps edit the message that became the screen"
     ok(user.tap('Back'), "back to Studio")
-    assert user.last().button_texts() == ['⚙️ AI settings', 'Back']
+    assert user.last().button_texts() == ['🎧 Example podcast', '⚙️ AI settings', 'Back']
     user.send('/menu')
     user.tap('Apple Podcasts, RSS')
     denied = ok(user.send('https://example.com/private'), "an inaccessible page on the link screen")

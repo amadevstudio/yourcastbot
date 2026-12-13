@@ -27,10 +27,13 @@ A link or a file is answered at once with a status line ("Reading the file…", 
 before the download or the fetch; the card, or why it cannot be read, is that line edited. A card that
 leads nowhere (cancelled, unreadable, its text gone) has Studio and the menu under it, drawn on it.
 
+A podcast made before can be heard as an example (config.studio_example_audio, a file_id: no cost) from the
+menu's Studio page and from the plans a podcast tap without a plan gets: an audio of its own, a result.
+
 The text is kept a day for the card's buttons. Buttons carry {"tp": "st", "p": "<ref>:<action>"}: state
 independent, checked against the chat on every tap (another chat's or a forged ref does nothing). Outside
 the route map, so it tells Amplitude itself: `studio_card {kind, words, allowed}`, `studio_requested {kind,
-output, minutes, allowed, cached}`; never the text, the title or the link.
+output, minutes, allowed, cached}`, `studio_example {where, sent}`; never the text, the title or the link.
 Lock: python app/service/studio/test_studio_pipeline.py, python tools/botsim/test_studio.py
 """
 import json
@@ -47,6 +50,9 @@ ACTION = 'st'
 CANCEL, SUMMARY, TEXT, PODCAST, SHOW, LANGUAGE = 'x', 's', 't', 'p', 'show', 'lang'
 # a card that leads nowhere has these, with no ref: the menu's Studio page and the menu, drawn on it
 TO_STUDIO, TO_MENU = 'studio', 'menu'
+# the example podcast (config.studio_example_audio), with no ref: ':ex' from the Studio page, ':ex.o' from the
+# plans a podcast tap without a plan gets
+EXAMPLE, EXAMPLE_FROM_OFFER = 'ex', 'ex.o'
 LANGUAGE_FLAG = 'studio_language'
 # the podcast's lengths: one minute per so many words of the text, at most so many minutes
 LENGTH_WORDS = (350, 175)
@@ -179,7 +185,8 @@ def podcast_refusal(job, chat_id, lang) -> dict | None:
     limit = int(rights.get('studio_minutes') or 0) * 60
     if not limit:
         offer_text, rows = _plans_offer(lang, rights)
-        return {'type': 'text', 'disable_web_page_preview': True, 'reply_markup': rows,
+        return {'type': 'text', 'disable_web_page_preview': True,
+                'reply_markup': example_rows(lang, EXAMPLE_FROM_OFFER) + rows,
                 'text': plans_text(lang) + '\n\n' + offer_text.strip()}
     left = max(limit - studio.used_seconds(chat_id), 0)
     offered = lengths(job['text'])
@@ -288,6 +295,37 @@ def send_cached_podcast(job, chat_id, file_id):
     bot.send_audio(chat_id, file_id, caption=caption(job), parse_mode='HTML', title=job['title'][:64],
                    performer=PERFORMER, reply_to_message_id=job.get('reply_to'),
                    allow_sending_without_reply=True if job.get('reply_to') else None)
+
+
+def example_file(lang) -> str:
+    """The example podcast's file_id for the interface language: its own, else English, else any; '' unset."""
+    files = config.studio_example_audio
+    if not files:
+        return ''
+    return files.get(lang) or files.get(str(lang).split('-')[0]) or files.get('en') or next(iter(files.values()))
+
+
+def example_rows(lang, action=EXAMPLE) -> list:
+    """A row with the example podcast's button while the studio is on and an example is set, else none."""
+    from app.i18n.messages import get_message as tr
+    if not enabled() or not example_file(lang):
+        return []
+    return [[button(tr('studioExampleButton', lang), '', action)]]
+
+
+def send_example(chat_id, lang) -> bool:
+    """The example as an audio of its own (a result, not a screen): Telegram's copy, no cost. False: not sent."""
+    from agent.bot_telebot import bot
+    from app.i18n.messages import get_message as tr
+    file_id = example_file(lang)
+    if not file_id:
+        return False
+    try:
+        bot.send_audio(chat_id, file_id, caption=tr('studioExampleCaption', lang), parse_mode='HTML')
+    except Exception as error:  # a file_id Telegram no longer takes, a blocked chat: said by a toast
+        logger.warn('studio/example:', type(error).__name__, error)
+        return False
+    return True
 
 
 def unreadable_text(reason, lang, *, link=False) -> str:
@@ -464,6 +502,15 @@ def callback(data):
         from app.controller.builders.settingsModule import construct_ai_message
         toast()
         draw(construct_ai_message(lang, chat)[0])
+        return
+    if not ref and action in (EXAMPLE, EXAMPLE_FROM_OFFER):
+        sent = send_example(chat, lang)
+        if sent:
+            toast()
+        else:
+            toast(tr('studioExampleGone', lang), alert=True)
+        analytics_events.track(chat, 'studio_example', {
+            'where': 'offer' if action == EXAMPLE_FROM_OFFER else 'page', 'sent': sent})
         return
     if not ref and action in (TO_STUDIO, TO_MENU):
         from app.controller.builders.studioModule import show_in_place

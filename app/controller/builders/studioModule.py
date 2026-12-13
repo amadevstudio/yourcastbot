@@ -51,7 +51,8 @@ def construct_studio_message(lang, chat_id) -> dict:
     if studio_on:
         details.append(get_message('studioPageStudioDetails', lang).format(mb=source.MAX_FILE_BYTES // (1024 * 1024)))
     text += '\n\n<blockquote expandable>' + '\n\n'.join(details) + '</blockquote>'
-    keyboard = [[{'text': get_message('studioPageAiSettings', lang), 'callback_data': {'tp': 'settsSum'}}]]
+    keyboard = studio_screens.example_rows(lang)  # what a podcast sounds like, before anything is sent
+    keyboard += [[{'text': get_message('studioPageAiSettings', lang), 'callback_data': {'tp': 'settsSum'}}]]
     return {'type': 'text', 'text': text, 'disable_web_page_preview': True,
             'reply_markup': keyboard + go_back_inline_markup(lang)}
 

@@ -87,7 +87,7 @@ def test_intro_icons(onboarding):
 def test_picker(onboarding):
     onboarding.SQLighter = FakeDB
     top = onboarding.top_podcasts('en')
-    _assert([row['id'] for row in top] == [row['id'] for row in TOP],
+    _assert([row['id'] for row in top] == [row['id'] for row in TOP][:onboarding.PICKS],
             "the top in the user's language, without a name English readers cannot read")
     _assert(onboarding.top_podcasts('fa')[0]['id'] == PERSIAN['id'], "a language without a script rule keeps it")
     _assert(10001 not in [row['id'] for row in onboarding.top_podcasts('en', 4002)],
@@ -101,14 +101,23 @@ def test_picker(onboarding):
     _assert('popular channels' not in screen[0]['text'], "one invitation, not two")
     buttons = _buttons(screen)
     picks = [b for b in buttons if b['callback_data']['tp'] == onboarding.PICK_ACTION]
-    _assert(len(picks) == 8, "eight podcasts to tick")
+    _assert(len(picks) == onboarding.PICKS, "a button per podcast to tick")
     _assert([b['text'].startswith('✅') for b in picks[:3]] == [True, False, True], "ticked ones are marked")
     _assert('<' not in picks[0]['text'] and '&amp;' not in picks[0]['text'], "feed names are plain text")
     _assert(all(len(json.dumps(b['callback_data']).encode()) <= 64 for b in buttons),
             "every callback fits Telegram's 64 bytes")
     tps = [b['callback_data']['tp'] for b in buttons]
-    _assert(tps[-3:] == [onboarding.SUBSCRIBE_ACTION, 'search', 'menu'], "subscribe, search and skip stay")
-    _assert('(2)' in buttons[8]['text'], "the subscribe button counts the ticked ones")
+    _assert(tps[0] == 'search' and tps[-2:] == [onboarding.SUBSCRIBE_ACTION, 'menu'],
+            "search first, then the podcasts, subscribe and skip")
+    _assert('(2)' in buttons[1 + onboarding.PICKS]['text'], "the subscribe button counts the ticked ones")
+    _assert(screen[0]['text'].startswith(onboarding.get_message('welcomePickSearch', 'en'))
+            and onboarding.get_message('welcomePickHint', 'en') in screen[0]['text'],
+            "the text leads with typing a name or a link, the popular ones second")
+    bare = onboarding.welcome_message('en', [], set(), mark=1)
+    _assert(bare[0]['text'] == onboarding.get_message('welcomePickSearch', 'en')
+            and [b['callback_data']['tp'] for b in _buttons(bare)] == ['search', 'menu'],
+            "no popular podcasts: no word about them")
+    _assert(onboarding.PICKS <= 5, "a few popular ones: typing the chat's own show leads")
 
     index, _, checksum, mark = onboarding.read_tap(json.dumps(picks[1]['callback_data']))
     _assert((index, mark) == (1, 35506), "a tap carries its index and the mark of the screen")
@@ -122,7 +131,7 @@ def test_picker(onboarding):
             "a button drawn before has no mark: its mask is ticks never subscribed")
     _assert([row['id'] for row in onboarding.picked(top, 0b101)] == [10000, 10002], "mask to podcasts")
     plain = [b['callback_data']['tp'] for b in _buttons(onboarding.welcome_message('en', top, set(), mark=1))]
-    _assert(onboarding.SUBSCRIBE_ACTION not in plain and plain[-2:] == ['search', 'menu'],
+    _assert(onboarding.SUBSCRIBE_ACTION not in plain and plain[0] == 'search' and plain[-1] == 'menu',
             "nothing ticked: no \"Done (0)\", search and skip stay")
     big = onboarding.welcome_message('en', top, set(range(10000, 10008)), mark=10 ** 9)
     _assert(all(len(json.dumps(b['callback_data']).encode()) <= 64 for b in _buttons(big)),
