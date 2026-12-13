@@ -48,10 +48,14 @@ def _db():
             tariff_id INTEGER, balance INTEGER, notify_count INTEGER, time_left INTEGER);
         CREATE TABLE IF NOT EXISTS payment_history (user_id INTEGER, service_type TEXT, invoice_id TEXT,
             invoice_hash TEXT, status TEXT, amount INTEGER, datetime TEXT, charged INTEGER, bundle_back INTEGER);
+        CREATE TABLE IF NOT EXISTS user_channel_cs (id INTEGER PRIMARY KEY, user_telegram_id INTEGER,
+            channel_id INTEGER, notify INTEGER);
         INSERT INTO tariffs VALUES (1, 1, 100, 60, 0, 0), (3, 3, 500, -1, 0, 1);
     """)
     for tg in (7301, 7302, 7303, 7304, 7305):
         db.register_new_user(tg, 'en')
+        db.connection.execute("INSERT INTO user_channel_cs (user_telegram_id, channel_id, notify) VALUES (?, ?, 1)",
+                              (tg, trial.WELCOME_CHANNEL_ID))
         db.subscribeUserToTariffByTg(tg, 0, 0, 0, 0)
         db.set_user_flag(tg, trial.PENDING_FLAG, WEEKS_2)
     db.subscribeUserToTariffByTg(7303, 1, 0, 100, 60)  # a plan runs
@@ -61,6 +65,15 @@ def _db():
     db.connection.commit()
     db.close()
     return path
+
+
+def _welcome_notify(path, tg):
+    c = sqlite3.connect(path)
+    try:
+        return int(c.execute("SELECT notify FROM user_channel_cs WHERE user_telegram_id = ? AND channel_id = ?",
+                             (tg, WELCOME)).fetchone()[0])
+    finally:
+        c.close()
 
 
 def _plan(path, tg):
@@ -89,6 +102,7 @@ def test_start():
         _assert(trial.on_subscribed(7301, 77, path, send) == WEEKS_2, "a show of its own starts it")
         _assert(_plan(path, 7301) == (3, WEEKS_2), "Relay for the pending hours")
         _assert(trial.pending_hours(7301, path) is None, "the flag is gone")
+        _assert(_welcome_notify(path, 7301) == 0, "the welcome show's files stop with the trial, the subscription stays")
         _assert(sent == [(7301, 'trial %d en' % WEEKS_2)], "the chat hears it, in its language")
         _assert(events == [(7301, 'trial_started', {'hours': WEEKS_2, 'trigger': 'own_show'})],
                 "Amplitude hears it")
@@ -96,9 +110,11 @@ def test_start():
         _assert(trial.on_subscribed(7302, None, path, send) is None and trial.pending_hours(7302, path),
                 "no channel id: nothing, the flag stays")
         _assert(trial.on_subscribed(7303, 77, path, send) is None and _plan(path, 7303) == (1, 100)
-                and trial.pending_hours(7303, path) == WEEKS_2, "a running plan stays; the trial waits")
+                and trial.pending_hours(7303, path) == WEEKS_2 and _welcome_notify(path, 7303) == 1,
+                "a running plan stays; the trial waits, the welcome show keeps its files")
         _assert(trial.on_subscribed(7304, 77, path, send) is None and _plan(path, 7304) == (0, 0)
-                and trial.pending_hours(7304, path) is None, "a chat that paid gets no trial, the flag goes")
+                and trial.pending_hours(7304, path) is None and _welcome_notify(path, 7304) == 1,
+                "a chat that paid gets no trial, the flag goes, the welcome show untouched")
         _assert(trial.on_subscribed(7399, 77, path, send) is None, "no such user: nothing")
 
         def broken(chat_id, messages):
@@ -125,8 +141,8 @@ def test_failed_write():
             assert 'trial write failed' in str(exc)
         else:
             raise AssertionError("expected failed plan write")
-        _assert(trial.pending_hours(7302, path) == WEEKS_2 and _plan(path, 7302) == (0, 0),
-                "a failed plan write rolls back the claim")
+        _assert(trial.pending_hours(7302, path) == WEEKS_2 and _plan(path, 7302) == (0, 0)
+                and _welcome_notify(path, 7302) == 1, "a failed plan write rolls back the claim")
         db.connection.execute("DROP TRIGGER reject_trial")
         _assert(trial.start(7302, 78, path) == WEEKS_2 and _plan(path, 7302) == (3, WEEKS_2),
                 "a later subscription can still start the trial")

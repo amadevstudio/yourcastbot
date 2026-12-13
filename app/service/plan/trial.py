@@ -13,7 +13,10 @@ welcome period, a friend's link's days on top). A newcomer who already subscribe
 own (a first command other than /start) gets the plan at once, as before. The first subscription
 to any show but the welcome one (`subscription.add_sub_rss`: the podcast page, the welcome screen,
 an OPML import, a link) starts it (`on_subscribed`): Relay for those hours, one message that says
-so. Claimed once (the flag and plan change in one transaction).
+so. Claimed once (the flag and plan change in one transaction). In the same transaction the welcome
+show's new episodes stop coming as files (its subscription's notify off; the owner's call, 2026-12-13:
+20 trials of 25.11-13.12 got 151 TED files they never chose). The subscription stays; the digest, which
+reads shows with notify on, has the chat's own. One tap on the show's page turns its files back on.
 A plan running then (paid, or a grant) keeps the flag for later; a chat that ever paid drops it.
 Never fails the subscription.
 Lock: python app/service/plan/test_trial.py
@@ -72,7 +75,7 @@ def start(telegram_id, channel_id, database=None) -> Optional[int]:
         # Keep the common case (no trial) read-only. The transaction checks again.
         if not db.get_user_flag(telegram_id, PENDING_FLAG):
             return None
-        return start_pending_trial(db.connection, telegram_id, PENDING_FLAG)
+        return start_pending_trial(db.connection, telegram_id, PENDING_FLAG, mute_channel=WELCOME_CHANNEL_ID)
     finally:
         db.close()
 
