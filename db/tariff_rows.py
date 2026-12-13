@@ -156,8 +156,10 @@ def _ever_paid(connection, chat_id):
         (int(chat_id),)).fetchone() is not None
 
 
-def start_pending_trial(connection, chat_id, flag):
-    """Claim the pending hours and grant Relay together. Return hours only to the caller that started it."""
+def start_pending_trial(connection, chat_id, flag, mute_channel=None):
+    """Claim the pending hours and grant Relay together. Return hours only to the caller that started it.
+
+    `mute_channel`: a subscription whose files stop with the trial (the welcome show nobody chose)."""
     from db import plan_grants
     with connection:
         connection.execute("BEGIN IMMEDIATE")
@@ -188,4 +190,7 @@ def start_pending_trial(connection, chat_id, flag):
                 (uid, relay[0], hours, relay[1]))
         if not written.rowcount:
             raise RuntimeError("Trial plan write was ignored")
+        if mute_channel is not None:
+            connection.execute("UPDATE user_channel_cs SET notify = 0 WHERE user_telegram_id = ? AND channel_id = ?",
+                               (int(chat_id), int(mute_channel)))
         return hours

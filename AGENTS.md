@@ -1172,7 +1172,10 @@ welcome screen, an OPML import, a link; the welcome subscription passes
 (`trialStarted`, with the plan's lines), event `trial_started {hours,
 trigger}`. The flag is claimed in one statement: two subscriptions at once
 start it once. A plan running then (paid, a grant) keeps the flag for after
-it; a chat that ever paid drops it. Never fails the subscription. Chats that
+it; a chat that ever paid drops it. The same transaction turns the welcome
+show's files off (its subscription's notify 0, the subscription stays; the
+owner's call, 2026-12-13: 20 trials of 25.11-13.12 got 151 TED files they
+never chose); a chat without a show of its own keeps it for the digest. Never fails the subscription. Chats that
 joined before keep the trial they got.
 Lock: `python app/service/plan/test_trial.py` (CD gate; needs the bot's
 requirements), `python app/service/payment/test_referral_award.py`,
