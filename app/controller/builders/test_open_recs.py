@@ -130,6 +130,22 @@ def test_behaviour(recs):
     _assert(len(renders) == 1 and renders[0][1][0]['text'] == get_message("loading", "en"),
             "a live state: 'Loading...' first, the list is requested")
 
+    # The feed does not answer: the podcast page's notice with Back, never "Loading..." left alone
+    # (it was a bare Exception, an ERR, and the chat stayed on "Loading..." with no button).
+    recs.storage = types.SimpleNamespace(
+        get_user_state_data=lambda chat_id, route: {'id': None, 'service_name': 'itunes', 'service_id': 1})
+    recs.determine_search_query_and_page = lambda *a, **k: {'p': 3}
+
+    def down(podcast_data):
+        raise recs.FeedUnavailable('itunes')
+    recs.load_podcast_root = down
+    del renders[:]
+    _assert(recs.open_recs(data(types.SimpleNamespace(id=1))) is False, "a feed that is down ends with False")
+    _assert(len(renders) == 2 and renders[1][1][0]['text'] == get_message("podcastDoesNotExist", "en"),
+            "'Loading...' is replaced by the podcast-unavailable notice")
+    _assert(any(b['callback_data'] == {'tp': 'bck'} for row in renders[1][1][0]['reply_markup'] for b in row),
+            "with a back button")
+
 
 def main():
     for case in (test_texts, test_guard_comes_first):
