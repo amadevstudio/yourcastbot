@@ -91,7 +91,15 @@ def open_recs(data: ControllerParams):
         last_user_date_formatted = None
 
     # Load from RSS
-    root, podcast_info = load_podcast_root(podcast_data)
+    try:
+        root, podcast_info = load_podcast_root(podcast_data)
+    except FeedUnavailable:
+        # The feed did not answer: the podcast page's own notice with Back, never "Loading..." left
+        # on the screen with no button (2026-12-16, a long list paged while its feed was down).
+        from app.controller.builders.podcastModule import cant_find_podcast
+        render_messages(data['chat_id'], cant_find_podcast(
+            data['chat_id'], podcast_data.get('id'), data['language_code']))
+        return False
     records_info = load_records_data(
         root, curr_page=recs_data['p'], search_query=search_query,
         look_for_new_episodes=look_for_new_episodes, last_user_guid=recs_data['last_user_guid'],
@@ -147,6 +155,10 @@ def open_recs(data: ControllerParams):
             storage.set_user_state_data(data['chat_id'], 'podcast', podcast_data)
 
 
+class FeedUnavailable(Exception):
+    """The podcast's feed (or its catalog entry) did not answer."""
+
+
 # Load from external services rss root and itunes info
 def load_podcast_root(podcast_data: PodcastStateData) -> tuple[Any, dict]:
     if 'service_name' not in podcast_data:
@@ -163,7 +175,7 @@ def load_podcast_root(podcast_data: PodcastStateData) -> tuple[Any, dict]:
         pc_info = {}
 
     if root is False:
-        raise Exception
+        raise FeedUnavailable(podcast_data.get('service_name'))
 
     return root, pc_info
 

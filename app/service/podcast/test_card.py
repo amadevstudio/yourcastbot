@@ -135,6 +135,19 @@ def test_search_card_is_html():
     _assert('<a href="https://podcasts.apple.com/us/podcast/id1?a=1&amp;b=2">Apple Podcasts</a>'
             in text, "Apple Podcasts link through href()")
     _assert(text.endswith("<b>Comedy</b>"), "main genre bold (Markdown cleaning used to drop it)")
+    _assert("2026-09-24" in text, "the latest release")
+
+
+def test_search_card_without_release_date():
+    """Apple lists shows with no releaseDate: no date line, never a KeyError or 'None'."""
+    text = card.search_card_text(
+        "Show", None, "https://podcasts.apple.com/us/podcast/id1", None,
+        "podcastItunes", 1, [], "en", "yourcastbot")
+    _assert(telegram_rejects(text) is None, "Telegram accepts it")
+    _assert("None" not in text and "\n\n\n" not in text, "no empty date line")
+    from app.service.record.helpers import prepare_podcast_update_time
+    _assert(prepare_podcast_update_time(None) == "" and prepare_podcast_update_time("") == "",
+            "no date is an empty day")
 
 
 def _python_files():
@@ -171,6 +184,7 @@ def main():
     for case in (test_entities_are_decoded, test_raw_markup_is_escaped, test_long_description_fits_a_message,
                  test_site_link_is_not_markdown_escaped, test_card_layout_is_kept,
                  test_genre_names_are_escaped, test_records_header, test_search_card_is_html,
+                 test_search_card_without_release_date,
                  test_one_way_in):
         print("-- %s" % case.__name__)
         case()

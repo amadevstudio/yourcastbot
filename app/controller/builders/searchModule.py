@@ -211,8 +211,8 @@ def make_search(message_text: str, _, per_page: int = PER_PAGE, offset: int = 0)
         podcast_results.append({
             'title': item['collectionName'],
             'collectionId': item['collectionId'],
-            'trackCount': item['trackCount'],
-            'lastDate': app.service.record.helpers.prepare_podcast_update_time(item['releaseDate'])
+            'trackCount': item.get('trackCount', 0),
+            'lastDate': app.service.record.helpers.prepare_podcast_update_time(item.get('releaseDate'))
         })
 
         per_page_limit += 1
@@ -395,7 +395,7 @@ def inline_podcast_searcher(data: InlineControllerParams):
 def construct_inline_podcast_searcher_channel(podcast, podcast_data, rss_podcast_data, language_code):
     inline_id = f"itunes_{podcast_data['collectionId']}"
 
-    last_update = app.service.record.helpers.prepare_podcast_update_time(podcast_data['releaseDate'])
+    last_update = app.service.record.helpers.prepare_podcast_update_time(podcast_data.get('releaseDate'))
 
     # получение картинок
     thumb_url = None
@@ -430,7 +430,7 @@ def construct_inline_podcast_searcher_channel(podcast, podcast_data, rss_podcast
     site_link = rss_podcast_data['channelLink'] if rss_podcast_data is not None else None
     message_text_content = app.service.podcast.card.search_card_text(
         podcast_data['collectionName'], site_link, podcast_data['collectionViewUrl'],
-        podcast_data['releaseDate'], open_mode, open_id, genres, language_code, botName)
+        podcast_data.get('releaseDate'), open_mode, open_id, genres, language_code, botName)
 
     # заголовок и body inline результатов: plain text fields
     title = telegram_html.plain_text(podcast_data['collectionName'])

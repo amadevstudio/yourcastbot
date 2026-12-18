@@ -39,7 +39,7 @@ def _site_line(url) -> str:
 
 def _date(value) -> str:
     """A feed date as the card shows it (the day part), escaped like any feed field."""
-    return telegram_html.text(prepare_podcast_update_time(str(value)))
+    return telegram_html.text(prepare_podcast_update_time(value))
 
 
 def _open_in_bot(language_code, bot_name, mode, podcast_id) -> str:
@@ -121,6 +121,7 @@ def search_card_text(
         message += _site_line(site_link)
     else:
         message += '<a href="' + telegram_html.href(apple_link) + '">Apple Podcasts</a>\n'
-    message += get_message("lastUpdate", language_code) + " " + _date(release_date) + "\n\n"
-    message += _open_in_bot(language_code, bot_name, open_mode, open_id) + "\n\n"
+    if _date(release_date):
+        message += get_message("lastUpdate", language_code) + " " + _date(release_date) + "\n"
+    message += "\n" + _open_in_bot(language_code, bot_name, open_mode, open_id) + "\n\n"
     return message + genres_html(genres, language_code)
