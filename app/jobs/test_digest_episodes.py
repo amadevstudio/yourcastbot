@@ -84,20 +84,26 @@ class DigestMessage(unittest.TestCase):
         listening.flag_digest([101], 17, 'c', self.db)
         entry = listening.digest(101, self.db)[0]
         offer_row = [{'text': 'offer', 'callback_data': {'tp': 'bs_stars_pay', 'o': 'wb', 's': 'd'}}]
+        cheapest = {'id': 1, 'price': 100}
         for lang in LANGUAGES:
-            screen = self.digest_message([entry], lang, offer=('🎁 offer line', offer_row))
+            screen = self.digest_message([entry], lang, offer=('🎁 offer line', offer_row), cheapest=cheapest)
             self.assertTrue(screen['text'].startswith('<b>' + get_message('digestEpisodes', lang)),
                             "the episodes first")
             self.assertNotIn(get_message('youHaveNewEpisodes', lang), screen['text'])
-            self.assertTrue(screen['text'].endswith(get_message('digestRelayLine', lang) + '\n🎁 offer line'),
-                            "one line on Relay, then the offer")
+            self.assertTrue(screen['text'].endswith(
+                get_message('digestFilesLine', lang).format(price='$1') + '\n🎁 offer line'),
+                "one line on files from the cheapest plan's price, then the offer")
             tps = [_data(row[0])['tp'] for row in screen['reply_markup']]
-            self.assertEqual(tps, ['rec', 'bs_stars_pay', 'bs_stars', 'bs_trfs', 'digestMute'],
-                             "the offer's invoice above the Stars page, change-plan and mute stay")
-            self.assertEqual(_data(screen['reply_markup'][2][0]).get('s'), 'd', "pay taps say: digest")
+            self.assertEqual(tps, ['rec', 'bs_stars_sub', 'bs_stars_pay', 'bs_stars', 'bs_trfs', 'digestMute'],
+                             "the cheapest plan's page first, the offer's invoice, the Stars page, change-plan, mute")
+            self.assertEqual(_data(screen['reply_markup'][1][0]), {'tp': 'bs_stars_sub', 'v': 1, 's': 'd'},
+                             "the cheapest plan, its page tapped from the digest")
+            self.assertIn('$1', screen['reply_markup'][1][0]['text'])
+            self.assertEqual(_data(screen['reply_markup'][3][0]).get('s'), 'd', "pay taps say: digest")
         plain = self.digest_message([entry], 'en')
         self.assertEqual([_data(row[0])['tp'] for row in plain['reply_markup']],
-                         ['rec', 'bs_stars', 'bs_trfs', 'digestMute'], "no offer given: no offer row")
+                         ['rec', 'bs_stars', 'bs_trfs', 'digestMute'], "no offer, no plan read: no extra rows")
+        self.assertIn('from $5/mo', plain['text'], "no plan read: Relay's price, as before")
         self.assertTrue(self.digest_message([], 'en')['text'].startswith(
             get_message('youHaveNewEpisodes', 'en')), "no episodes to lead with: the generic text")
 

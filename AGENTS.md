@@ -805,8 +805,13 @@ summary of shows its first line (`ai.gist`, by channel and title, the
 episode's own language first): nothing new is made for a digest.
 "Listen" is the ordinary rec button
 and searches by hash from the start (positions change); three to a row. The digest leads with the
-episodes, says Relay in one line under them and, to a chat that never paid and
-has not spent the win-back offer, offers Relay's first month at its discount
+episodes, says in one line under them that they can come as files from the
+cheapest plan's price and offers that plan first (the owner's call, 2026-12-18:
+it sold only the $5 Relay): Bronze's page of files, the one the delivery offer
+opens (`bs_stars_sub` with `v` and `s: d`: subscription, one-time, the way to
+pay abroad, every plan; the delivery pilot's funnel counts its own button `ad`
+only). To a chat that never paid and has not spent the win-back offer it then
+offers Relay's first month at its discount
 (`plan_end.trial_offer`, source `d`: sending it opens the offer, its invoice
 above the Stars page); no episodes, the generic reminder. Relay, change-plan
 and mute stay; the pay buttons carry `s: d`, `digest_sent` carries `offer`.
@@ -817,7 +822,8 @@ A/B card left the page "Product". Snapshots nothing
 refers to expire after 90 days; a hard user delete takes the user's queued
 digest episodes. A "listen later" list was tried and left out (it halved
 episode titles in the list for little use). Locks:
-`python db/test_listening.py`, `python app/jobs/test_digest_episodes.py`.
+`python db/test_listening.py`, `python app/jobs/test_digest_episodes.py`,
+`python tools/botsim/test_digest_offer.py` (bot requirements).
 
 A chat that has not used the bot in 90 days (`nosub_digest.DORMANT_DAYS`) gets
 the digest at most once a year (`DORMANT_COOLDOWN`; the owner's call,
