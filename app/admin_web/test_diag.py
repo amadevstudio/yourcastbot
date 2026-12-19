@@ -349,6 +349,13 @@ def test_errors(work_dir):
     _assert_in("sender   LOG  Exit sending %s: delivered 0/2, 389.2 MB, retry:" % link, text,
                "q: the job's outcome line, the enclosure id kept")
     _assert_eq("5550002" in text, False, "q: chat ids masked")
+    text = diag.as_text(diag.errors, None, hours=6, now=NOW, work_dir=base, q="555000")
+    _assert_in("last 6h (server-local): 0", text,
+               "q is looked for in the masked text: a masked id is not read out by its prefixes")
+    text = diag.as_text(diag.errors, None, hours=6, now=NOW, work_dir=base, q=FAKE_TOKEN.split(":")[1][:6])
+    _assert_in("last 6h (server-local): 0", text, "nor a token")
+    _assert_eq(diag.as_text(lambda out: out("user 6070001 in channel 21")), "user # in channel 21\n",
+               "every answer masks chat ids (the audit listed users by id)")
 
 
 def test_listener_groups(work_dir):

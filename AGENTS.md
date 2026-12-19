@@ -1080,6 +1080,15 @@ Rules:
   Each result, cursor and status update commits together. Restart requeues
   running broadcasts from their cursor; the Telegram call itself happens before
   that commit and can repeat if the worker dies in between.
+  An error is stored redacted (`logger.redact`: a network error names the
+  Bot API's URL, the token in it). A text over 4096 or a caption over 1024,
+  as Telegram counts them (UTF-16, after the markup), is refused when it is
+  queued; a job that sent nothing stops after `REFUSED_STOP` (3) 400s in a
+  row that name no recipient's state (the message itself is refused).
+  Basic groups (negative ids without -100) still get the mailing, as the
+  lock asks; channels and supergroups are skipped. The API shows a job's
+  files by name, never their path, and a done or failed job removes its
+  folder under `tmp/admin_mail` (a paused one may resume).
   Lock: `python app/admin_web/test_mailer.py`.
 
 ## /usersCount
@@ -1123,7 +1132,8 @@ without server access. Rules:
 - `errors?hours=` groups ERR / WARN of every role log by message;
   `errors?q=` lists every line containing q (an enclosure URL finds that
   job's `Exit sending <link>: delivered n/m, MB, outcome`). Numbers of 5+
-  digits (chat ids) are masked in both.
+  digits (chat ids) are masked in every answer, and `q` is looked for in
+  the masked text: a chat id or a token is never found by guessing it.
 - `feed?channel=` is the only call that touches the network: a GET of the
   URL stored for that channel (and of iTunes' feedUrl when it differs),
   never a URL from the request. It shows the XML the parser sees.
@@ -1140,7 +1150,12 @@ the token could forge an admin). A session carries its admin's version
 copies too; a removed admin's cookie opens nothing. A session lives a day from
 its last use. Logins are limited per address (8 in 15 minutes) and per account
 (30, from any address); a mail no admin has takes as long as a wrong password.
-`X-Real-IP` is believed only from nginx (loopback), `X-Forwarded-For` never.
+`X-Real-IP` is believed only from nginx (loopback), `X-Forwarded-For` never. A write
+needs its exact origin (scheme, host, port: `Origin` or `Referer`); without
+either only a local call that did not come through nginx. `/api/` answers are
+`no-store`; the SPA has a CSP of its own files. The plan editor takes finite
+numbers only (a tariff's price 1 cent to $1000, `notify_count` -1 or more, at
+most 20 channels).
 Lock: `python app/admin_web/test_admin_web.py` (bot requirements).
 
 ## Amplitude

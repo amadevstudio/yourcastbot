@@ -15,14 +15,15 @@ from fastapi import (
     UploadFile)
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, PlainTextResponse
 from starlette.concurrency import run_in_threadpool
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from starlette.middleware.base import BaseHTTPMiddleware
 
 import config
 from app.admin_web import auth, diag, economics, mail_jobs, plan_table, product, queries, webhooks
 from app.service.plan import channels as channel_plan, features as plan_features, rates as ai_rates
 from db import plan_grants
-from lib.tools.logger import logger
+from lib.tools.logger import logger, redact
+from lib.tools.money import MAX_CENTS
 
 ADMIN_HOST = "127.0.0.1"
 ADMIN_PORT = int(os.environ.get("YOURCAST_ADMIN_PORT") or "8765")
@@ -52,10 +53,10 @@ class MailResolution(BaseModel):
 class TariffBody(BaseModel):
     id: int
     level: int
-    price: int
-    notify_count: int
-    compression: int = 0
-    channel_control: int = 0
+    price: int = Field(ge=1, le=MAX_CENTS)  # cents; 0 would renew the plan from an empty balance
+    notify_count: int = Field(ge=-1, le=100_000)  # -1: no limit
+    compression: int = Field(0, ge=0, le=1)
+    channel_control: int = Field(0, ge=0, le=1)
 
 
 class PlanProfileBody(BaseModel):
@@ -67,33 +68,63 @@ class RatesBody(BaseModel):
     rates: dict  # {rate: USD}, app/service/plan/rates.py; {} resets them to config's
 
 
+MAX_PLAN_CHANNELS = 20  # each one is a Bot API lookup on save and a getChatMember per holder an hour
+
+
 class ChannelPlanBody(BaseModel):
     enabled: bool  # on only with a channel listed
-    channels: list[str]  # @name, t.me/name or the -100 id, as the admin typed them
+    channels: list[str] = Field(max_length=MAX_PLAN_CHANNELS)  # @name, t.me/name or the -100 id, as typed
+
+
+# The SPA's own files only (admin/web: no inline script, no other origin); React sets styles through
+# the CSSOM, and blob: is the mail form's previews of the images picked.
+CSP = ("default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; "
+       "connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'")
 
 
 class _NoCacheHTML(BaseHTTPMiddleware):
     async def dispatch(self, request: Request, call_next):
         response = await call_next(request)
-        if request.url.path.startswith("/app"):
+        path = request.url.path
+        if path.startswith("/api/"):
+            response.headers.setdefault("Cache-Control", "no-store")  # users, payments: never in a cache
+        if path.startswith("/app"):
             response.headers.setdefault("X-Frame-Options", "DENY")
             response.headers.setdefault("X-Content-Type-Options", "nosniff")
             response.headers.setdefault(
                 "Referrer-Policy", "same-origin")
+            response.headers.setdefault("Content-Security-Policy", CSP)
+            if not path.startswith("/app/assets/"):  # hashed names: those may be cached
+                response.headers.setdefault("Cache-Control", "no-store")
         return response
 
 
+def _origin(url: str) -> tuple:
+    parsed = urlparse(url)
+    scheme = (parsed.scheme or "").lower()
+    try:
+        port = parsed.port or {"https": 443, "http": 80}.get(scheme)
+    except ValueError:
+        return ()
+    return scheme, (parsed.hostname or "").lower(), port
+
+
 def _csrf_ok(request: Request) -> bool:
+    """A state-changing /api request comes from the admin's own page: its Origin (else Referer)
+    is this site's, scheme, host and port alike (the scheme nginx says, X-Forwarded-Proto: it ends
+    TLS). A request with neither is believed only when it did not come through nginx (a script on
+    the server, the tests): a browser sends Origin with every POST."""
     if request.method in ("GET", "HEAD", "OPTIONS"):
         return True
-    host = (request.headers.get("host") or "").split(":")[0].lower()
-    origin = request.headers.get("origin")
+    host = request.headers.get("host") or ""
+    peer = request.client.host if request.client else ""
+    forwarded = request.headers.get("x-forwarded-proto", "").strip().lower()
+    scheme = forwarded if forwarded and peer in TRUSTED_PROXIES else request.url.scheme
+    own = _origin("%s://%s" % (scheme, host))
+    origin = request.headers.get("origin") or request.headers.get("referer")
     if origin:
-        return (urlparse(origin).hostname or "").lower() == host
-    referer = request.headers.get("referer")
-    if referer:
-        return (urlparse(referer).hostname or "").lower() == host
-    return host in {"testserver", "127.0.0.1", "localhost"}
+        return bool(own) and _origin(origin) == own
+    return "x-real-ip" not in request.headers and own[1] in {"testserver", "127.0.0.1", "localhost"}
 
 
 class _Csrf(BaseHTTPMiddleware):
@@ -345,7 +376,7 @@ def save_channel_plan(body: ChannelPlanBody, _admin: dict = Depends(current_admi
         try:
             channel = channel_plan.resolve(text)
         except ValueError as e:
-            errors.append(str(e))
+            errors.append(redact(str(e)))  # a network error names the Bot API's URL, the token in it
             continue
         if all(c['id'] != channel['id'] for c in resolved):
             resolved.append(channel)
@@ -356,7 +387,7 @@ def save_channel_plan(body: ChannelPlanBody, _admin: dict = Depends(current_admi
 
 @api.get("/mail")
 def mail_list(_admin: dict = Depends(current_admin)):
-    return {"jobs": mail_jobs.list_jobs()}
+    return {"jobs": [mail_jobs.public(job) for job in mail_jobs.list_jobs()]}
 
 
 @api.get("/mail/{job_id}")
@@ -364,7 +395,7 @@ def mail_one(job_id: int, _admin: dict = Depends(current_admin)):
     job = mail_jobs.get_job(job_id)
     if job is None:
         raise HTTPException(status_code=404, detail="job not found")
-    return job
+    return mail_jobs.public(job)
 
 
 @api.post("/mail/{job_id}/cancel")
@@ -372,7 +403,7 @@ def mail_cancel(job_id: int, _admin: dict = Depends(current_admin)):
     job = mail_jobs.request_cancel(job_id)
     if job is None:
         raise HTTPException(status_code=404, detail="job not found")
-    return job
+    return mail_jobs.public(job)
 
 
 @api.post("/mail/{job_id}/resume")
@@ -382,7 +413,7 @@ def mail_resume(job_id: int, _admin: dict = Depends(current_admin)):
         raise HTTPException(status_code=404, detail="job not found")
     if not job.get("can_resume") and job.get("status") != mail_jobs.STATUS_QUEUED:
         raise HTTPException(status_code=409, detail="cannot resume")
-    return job
+    return mail_jobs.public(job)
 
 
 @api.post("/mail/{job_id}/resolve")
@@ -393,7 +424,7 @@ def mail_resolve(job_id: int, body: MailResolution, admin: dict = Depends(curren
         raise HTTPException(status_code=409, detail="Статус доставки изменился. Проверьте задачу.")
     if job is None:
         raise HTTPException(status_code=404, detail="job not found")
-    return job
+    return mail_jobs.public(job)
 
 
 @api.post("/mail")
@@ -415,6 +446,9 @@ def mail_create(
         raise HTTPException(status_code=400, detail="too many files")
     if files and attachment_type not in ("image", "audio"):
         raise HTTPException(status_code=400, detail="attachment type required")
+    refused = mail_jobs.too_long(message, parse_mode, with_files=bool(files))
+    if refused:
+        raise HTTPException(status_code=400, detail=refused)
 
     # Stage in a private folder, with no SQLite writer lock or runnable job
     # while the upload is incomplete. Only the INSERT publishes the files.
@@ -457,7 +491,7 @@ def mail_create(
         "admin mail queued", job["id"], "by", admin["mail"],
         "creator_only", only_creator,
         "ip", _client_ip(request))
-    return job
+    return mail_jobs.public(job)
 
 
 @app.exception_handler(Exception)

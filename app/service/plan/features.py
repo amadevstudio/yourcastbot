@@ -16,6 +16,7 @@ plan without hours always did.
 Lock: python app/service/plan/test_entitlements.py
 """
 import json
+import math
 import threading
 import time
 
@@ -133,8 +134,8 @@ def clean(edited) -> dict:
                 raise ValueError('%s: true or false' % key)
         elif value is None and key in NULLABLE:
             pass
-        elif isinstance(value, bool) or not isinstance(value, (int, float)) or value < 0 \
-                or (key in WHOLE and value != int(value)):
+        elif isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value) \
+                or value < 0 or (key in WHOLE and value != int(value)):
             raise ValueError('%s: a number of 0 or more%s' % (key, ', whole' if key in WHOLE else ''))
         elif key == 'clicks_hours' and value < 1:
             raise ValueError('clicks_hours: 1 or more')

@@ -129,7 +129,8 @@ def test_admin_edits(db):
     merged = features.merged(features.overrides(db))
     _assert(merged[features.TRIAL]['ai_hours'] == 2 and merged[features.NONE] == features.defaults()[features.NONE],
             "an edit changes its profile only")
-    for bad in ({'ai': 1}, {'clicks': 1.5}, {'clicks_hours': 0}, {'nope': 1}, {'ai_hours': -1}):
+    for bad in ({'ai': 1}, {'clicks': 1.5}, {'clicks_hours': 0}, {'nope': 1}, {'ai_hours': -1},
+                {'ai_hours': float('inf')}, {'ai_hours': float('nan')}, {'clicks': float('inf')}):
         try:
             features.save(features.TRIAL, bad, database=db)
             _assert(False, "refused: %r" % bad)

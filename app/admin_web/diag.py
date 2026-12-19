@@ -38,6 +38,7 @@ DB timestamps are UTC; logs and the reported hours are server-local.
 """
 import ast
 import datetime
+import heapq
 import hmac
 import json
 import os
@@ -66,6 +67,8 @@ LEVEL = re.compile(r"^\[[^\]]*\] (ERR|WARN|LOG|DEBUG|EMLVL) ?")
 # seconds are shorter; ids glued to letters (an enclosure name) stay.
 LONG_NUMBER = re.compile(r"(?<![\w.])-?\d{5,}(?![\w.])")
 ANY_NUMBER = re.compile(r"\d+")
+ERROR_LINES = 200  # errors?q=: the latest lines shown, and the most held in memory
+MASKED_LIMIT = 100000
 
 
 def token_ok(authorization, configured) -> bool:
@@ -850,19 +853,26 @@ def errors(_conn, out=print, hours=24, q=None, now=None, work_dir=None):
     end = now + datetime.timedelta(minutes=1)
     names = log_names(work_dir)
     if q:
-        found = []
+        # q is looked for in the masked text: in the raw one, a masked id or token could be read
+        # out a character at a time by asking for prefixes. Only the latest 200 are kept in memory.
+        latest, total, order = [], 0, 0
         for name in names:
             for stamp, text in log_entries(start, end, work_dir=work_dir, out=_quiet, name=name):
-                if q in text:
-                    found.append((stamp, name, text))
-        found.sort(key=lambda item: item[0])
+                level = LEVEL.match(text)
+                masked = _flat(text[level.end():] if level else text, MASKED_LIMIT)
+                if q not in masked:
+                    continue
+                total += 1
+                order += 1
+                heapq.heappush(latest, (stamp, order, name, level.group(1) if level else "", masked))
+                if len(latest) > ERROR_LINES:
+                    heapq.heappop(latest)
         out("== Log lines containing %r, last %dh (server-local): %d%s" % (
-            q, hours, len(found), ", the last 200" if len(found) > 200 else ""))
-        for stamp, name, text in found[-200:]:
-            level = LEVEL.match(text)
+            q, hours, total, ", the last %d" % ERROR_LINES if total > ERROR_LINES else ""))
+        for stamp, _order, name, level, masked in sorted(latest):
             out("  %s %-8s %-4s %s" % (
-                stamp.strftime("%m-%d %H:%M:%S"), name, level.group(1) if level else "",
-                _flat(text[level.end():] if level else text, 600)))
+                stamp.strftime("%m-%d %H:%M:%S"), name, level,
+                masked if len(masked) <= 600 else masked[:597] + "..."))
         return
     totals = {}
     groups = {}
@@ -900,7 +910,8 @@ def errors(_conn, out=print, hours=24, q=None, now=None, work_dir=None):
 
 
 def as_text(run, *args, **kwargs):
-    """Run report/audit/refetches and return what it printed."""
+    """Run report/audit/refetches and return what it printed, chat ids masked: an answer of
+    this token never carries them (the audit listed every user it looked at by id)."""
     lines = []
     run(*args, out=lines.append, **kwargs)
-    return "\n".join(lines) + "\n"
+    return LONG_NUMBER.sub("#", "\n".join(lines)) + "\n"
