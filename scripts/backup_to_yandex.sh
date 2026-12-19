@@ -40,6 +40,10 @@ export YANDEX_DISK_BACKUP_TOKEN="$TOKEN"
 
 # Имя лог-файла, хранится в директории, указанной в $BACKUP_DIR
 LOGFILE='backup.log'
+# it keeps its last 512 KB: a few lines a night made it grow for good
+if [ -f "$BACKUP_DIR/$LOGFILE" ] && [ "$(stat -c %s "$BACKUP_DIR/$LOGFILE")" -gt 1048576 ]; then
+    tail -c 524288 "$BACKUP_DIR/$LOGFILE" > "$BACKUP_DIR/$LOGFILE.tmp" && mv "$BACKUP_DIR/$LOGFILE.tmp" "$BACKUP_DIR/$LOGFILE"
+fi
 
 # E-mail для отправки результата выполнения скрипта. Оставьте пустым, если отправлять результаты не требуется.
 # sendLog="$2"

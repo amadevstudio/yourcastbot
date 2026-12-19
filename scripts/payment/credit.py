@@ -45,6 +45,13 @@ def telegram_bot():
         bot_token=config.token)
 
 
+def payment_log_path(now=None) -> str:
+    """Today's payment log, dated as every log is: the 3-day cleaner removes old days, not a file that
+    grew for ever or was lost whole after three quiet days."""
+    now = now or datetime.datetime.now()
+    return "%s/log/payment_%s.log" % (config.BASE_DIR, now.strftime("%d_%m_%Y"))
+
+
 def notify(bot, coroutine, what: str) -> bool:
     """Run one Telegram notice of a payment already credited; a failure is logged, never raised.
 
@@ -58,7 +65,7 @@ def notify(bot, coroutine, what: str) -> bool:
     except Exception as e:
         line = "%s %s: payment notice to the %s failed\n" % (type(e).__name__, e, what)
         if config.server:
-            with open(f"{config.BASE_DIR}/log/payment.log", 'a+') as log:
+            with open(payment_log_path(), 'a+') as log:
                 log.write(line)
         else:
             print(line, flush=True)

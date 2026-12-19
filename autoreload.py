@@ -67,8 +67,25 @@ watch_path = "."
 # How often we check the filesystem for changes (in seconds)
 wait = 1
 
+
+
+def launch():
+    """The command as its arguments (no shell), in a session of its own: its whole group is stopped."""
+    return subprocess.Popen(sys.argv[1:], start_new_session=True)
+
+
+def stop(process):
+    """SIGTERM to its group, then wait: a process not waited for stays a zombie."""
+    os.killpg(os.getpgid(process.pid), signal.SIGTERM)
+    try:
+        process.wait(timeout=15)
+    except subprocess.TimeoutExpired:
+        os.killpg(os.getpgid(process.pid), signal.SIGKILL)
+        process.wait()
+
+
 # The process to autoreload
-watch_process = subprocess.Popen(command, shell=True, preexec_fn=os.setsid)
+watch_process = launch()
 
 # The current maximum file modified time under the watched directory
 last_value = find_max_time(file_times_and_names(watch_path, initial=True))
@@ -80,7 +97,7 @@ while True:
         last_value = max_value
         print(f"AR: Restarting process, file {last_value[1]} changed at {last_value[0]}", flush=True)
         time.sleep(1)
-        os.killpg(os.getpgid(watch_process.pid), signal.SIGTERM)
+        stop(watch_process)
 
-        watch_process = subprocess.Popen(command, shell=True, preexec_fn=os.setsid)
+        watch_process = launch()
     time.sleep(wait)

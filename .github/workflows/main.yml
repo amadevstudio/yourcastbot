@@ -27,7 +27,7 @@ jobs:
       - uses: actions/checkout@v5
       - uses: actions/setup-python@v5
         with:
-          python-version: "3.12"
+          python-version: "3.11"
       - name: Stub gitignored constants
         run: |
           cp .claude/templates/constants.example.py constants.py
@@ -151,6 +151,27 @@ jobs:
           python3 tools/botsim/test_botsim.py
           python3 tools/botsim/test_delivery_offer.py
           python3 tools/botsim/test_studio.py
+          # left out of the list before (deploy/test_ci_coverage.py now fails on such a file), and the AI
+          # summary's worker and admission parts, which need the bot's requirements
+          python3 app/core/balancers/test_sticky.py
+          python3 app/core/test_process_supervisor.py
+          python3 app/i18n/test_unavailable_copy.py
+          python3 app/jobs/test_digest_outbox.py
+          python3 app/jobs/test_nosub_digest.py
+          python3 app/jobs/test_notify_budget.py
+          python3 app/jobs/test_updater_circle.py
+          python3 app/service/podcast/test_feed_etag.py
+          python3 db/test_connection.py
+          python3 db/test_count_users.py
+          python3 db/test_hot_indexes.py
+          python3 db/test_runtime_kv.py
+          python3 db/test_users_count_async.py
+          python3 db/test_users_created_at.py
+          python3 lib/requests/test_requester_timeout.py
+          python3 scripts/payment/test_webhook_input.py
+          python3 tools/botsim/test_digest_offer.py
+          python3 app/service/ai/test_summary.py
+          python3 deploy/test_ci_coverage.py
 
   # The server builds the admin after `git reset --hard`: a build that fails
   # there leaves new code on disk and the bot not restarted. Types and lint

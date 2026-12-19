@@ -21,12 +21,12 @@ def main(interval=24 * 60):  # minutes
 
 def clean_old_records():
     records_dir = work_dir + "/records"
-    cleaner(records_dir, '^r.*')
+    cleaner(records_dir, r'^r.*')
 
 
 def clean_old_logs():
     log_dir = work_dir + "/log"
-    cleaner(log_dir, '.*\.log', 3)
+    cleaner(log_dir, r'.*\.log$', 3)
 
 
 def clean_old_outbox(database=None):

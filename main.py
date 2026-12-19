@@ -81,7 +81,8 @@ def _announce_restart_if_needed():
         count = int(os.environ.get("YOURCAST_RESTART_COUNT") or "0")
     except ValueError:
         count = 0
-    if not role or count <= 0:
+    from app.core.process_supervisor import restart_worth_announcing
+    if not role or not restart_worth_announcing(count):
         return
     try:
         from app.controller.builders.adminModule import send_message_to_creator
@@ -162,7 +163,8 @@ def run_jobs():
     t_rec_cleaner.name = "Rec cleaner"
     t_rec_cleaner.start()
 
-    watched: list[threading.Thread] = []
+    # a cleaner that died fills the disk with records and logs: the role restarts as for any other job
+    watched: list[threading.Thread] = [t_rec_cleaner]
 
     if config.server:
         t_db_backuper = threading.Thread(target=backup_db.main)

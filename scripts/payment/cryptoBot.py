@@ -1,4 +1,4 @@
-#!/usr/bin/python3.7
+#!/usr/bin/env python3
 
 # ATTENTION!
 # visudo
@@ -33,7 +33,7 @@ from lib.api.payment.cryptoBotApi import CryptoBotApi
 from app.service.payment.paymentSafeModule import get_tariff_info_message, decode_tariff, award_referrer_for_payment
 from app.service import analytics_events
 from scripts.payment.webhook_input import crypto_invoice, crypto_net, crypto_paid_cents
-from scripts.payment.credit import credit_once, notify, telegram_bot
+from scripts.payment.credit import credit_once, notify, payment_log_path as _dated_log, telegram_bot
 from app.service.payment import purchase
 
 # TODO: refactor the file, make some tests
@@ -48,7 +48,7 @@ else:
 	paramsString = base64.b64decode(_lines[0]).decode('utf-8')
 	headersString = base64.b64decode(_lines[1]).decode('utf-8')
 
-payment_log_path = f"{config.BASE_DIR}/log/payment.log"
+payment_log_path = _dated_log()  # a script runs for one request: today's file
 
 isOk = False
 output = ""

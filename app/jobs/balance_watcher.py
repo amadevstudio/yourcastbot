@@ -38,7 +38,7 @@ def balance_watcher(update_time):
     while True:
         if update_time == 'per_hour':
             delta = datetime.timedelta(hours=1)
-            now = datetime.datetime.now()
+            now = datetime.datetime.utcnow()  # the hour the tick is keyed by (tariff_tick.hour_key): no DST
             next_hour = (now + delta).replace(microsecond=0, second=0, minute=0)
             wait_seconds = (next_hour - now).seconds
         else:
