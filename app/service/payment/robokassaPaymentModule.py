@@ -10,9 +10,18 @@ from config import db_path, server, creatorId, payment_p1_test, payment_p1, paym
 from db.sqliteAdapter import SQLighter
 from lib.telegram.general.message_master import render_messages, InlineButtonData
 from lib.tools.logger import logger
+from lib.tools.money import cents
+from app.controller.general.notify import notify
+
+
+def _creator_only(data: ControllerParams) -> bool:
+    """Robokassa is off for buyers (the owner's call, 2026-11-24): its pages are the creator's test."""
+    return str(data['chat_id']) == str(creatorId)
 
 
 def open_subscription_payment_page(data: ControllerParams):
+    if not _creator_only(data):
+        return False
     tariff, balance, time_left, notify_left = get_tariff_params_by_tg(data['chat_id'], purchase=True)
 
     tariff_payment_message = get_tariff_payment_message(data['language_code'], tariff['id'], balance, time_left,
@@ -62,7 +71,8 @@ def get_tariff_payment_message(
 
 # ссылка на оплату (отключено)
 def generate_subscription_payment_message(data: ControllerParams):
-    logger.debug("!!!!!!!!")
+    if not _creator_only(data):
+        return False
     if data['callback'] is not None:
         summa = data['united_data'].get('v', None)
         test_mode = False
@@ -81,6 +91,10 @@ def generate_subscription_payment_message(data: ControllerParams):
             test_mode = False
 
     else:
+        return False
+
+    if cents(summa) is None:
+        notify(data['callback'], data['message'], get_message('notANumber', data['language_code']), alert=True)
         return False
 
     link = generate_subscription_link(

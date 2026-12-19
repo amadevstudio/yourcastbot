@@ -144,16 +144,19 @@ def _charged(path, invoice_id):
         conn.close()
 
 
-def _crypto(invoice_id, tg, cents, plan=None, months=None, discount=None):
+def _crypto(invoice_id, tg, cents, plan=None, months=None, discount=None, invoice=None, net=None,
+            token=b"crypto-key"):
     payload = {"tgid": tg, "amount": cents}
     if plan:
         payload["v"] = plan
     if months:
         payload.update(m=months, d=discount)
-    body = json.dumps({"update_type": "invoice_paid", "payload": {
+    if net:
+        payload["net"] = net
+    body = json.dumps({"update_type": "invoice_paid", "payload": dict({
         "invoice_id": invoice_id, "hash": "h%d" % invoice_id, "paid_at": "2026-10-23T10:00:00Z",
-        "status": "paid", "payload": json.dumps(payload)}})
-    key = hashlib.sha256(b"crypto-key").digest()
+        "status": "paid", "payload": json.dumps(payload)}, **(invoice or {}))})
+    key = hashlib.sha256(token).digest()
     signature = hmac.new(key, body.encode("utf-8"), hashlib.sha256).hexdigest()
     _run("cryptoBot.py", [_ROOT, _b64(body), _b64(json.dumps({"Crypto-Pay-Api-Signature": signature}))])
 
@@ -178,7 +181,7 @@ def main():
     from app.service.payment import offers, paymentSafeModule
     path = _database()
     saved = (config.db_path, paymentSafeModule.db_path, offers.db_path, config.server, config.crypto_bot_api_key,
-             config.payment_p2_test, analytics_events.track)
+             config.payment_p2_test, analytics_events.track, config.crypto_bot_api_key_test)
     config.db_path = paymentSafeModule.db_path = offers.db_path = path
     config.server = False
     config.crypto_bot_api_key = "crypto-key"
@@ -215,10 +218,36 @@ def main():
         _assert(_plan(path, 6012)[0] != 3 and _charged(path, 86) == (1200, 1200),
                 "terms that were never sold (60% off) credit what was paid, no plan")
 
+        # the invoice the signature covers says what was paid (Invoice: currency_type, fiat, amount)
+        usd = {"currency_type": "fiat", "fiat": "USD"}
+        _crypto(90, 6020, 500, plan=3, invoice=dict(usd, amount="5.00"))
+        _assert(_plan(path, 6020) == (3, 0, 720), "a dollar invoice for the plan's price turns it on")
+        _crypto(91, 6021, 500, plan=3, invoice=dict(usd, amount="0.01"))
+        _assert(_plan(path, 6021)[0] != 3 and _plan(path, 6021)[1] == 1 and _charged(path, 91) == (1, 1),
+                "an invoice paid $0.01 whose payload says $5 of Relay: the cent, a top-up, no plan")
+        _crypto(92, 6022, 500, invoice={"currency_type": "fiat", "fiat": "EUR", "amount": "5.00"})
+        _assert(_balance(path, 6022)[0] in (None, 0) and _charged(path, 92) is None,
+                "an invoice in another currency (the bot makes none): nothing credited")
+        _crypto(93, 6023, 500, invoice={"currency_type": "crypto", "asset": "USDT", "amount": "5"})
+        _assert(_balance(path, 6023)[0] == 500, "an invoice in coins (before 2026-11-04) is credited as before")
+        for bad in ("500", 0, -5, 1.5, True):
+            _crypto(94, 6024, bad)
+        _assert(_charged(path, 94) is None, "a payload amount that is not whole cents above 0 credits nothing")
+
+        config.crypto_bot_api_key_test = "crypto-key"
+        config.server = True
+        _crypto(95, 6025, 500, net="testnet")
+        config.server = False
+        _assert(_charged(path, 95) is None, "on the server a testnet invoice (free coins) credits nothing")
+        config.crypto_bot_api_key = ""
+        _crypto(96, 6026, 500, token=b"")
+        config.crypto_bot_api_key = "crypto-key"
+        _assert(_charged(path, 96) is None, "an empty key verifies nothing (its HMAC anyone can compute)")
+
         _robokassa(9001, 6002, "4.99")
-        _assert(_balance(path, 6002) == (499, 10), "a Robokassa invoice is credited, to the cent")
+        _assert(_balance(path, 6002) == (499, 13), "a Robokassa invoice is credited, to the cent")
         _robokassa(9001, 6002, "4.99")
-        _assert(_balance(path, 6002) == (499, 10), "the same signed notice again credits nothing")
+        _assert(_balance(path, 6002) == (499, 13), "the same signed notice again credits nothing")
 
         # A payer who blocked the bot: the notice fails, the inviter still gets the bonus
         # (before, Telethon's error skipped everything after the payer's notice).
@@ -232,6 +261,9 @@ def main():
             _assert(_ref_id(path, payer) is None and any(chat == inviter for chat, _ in SENT),
                     "blocked payer, invoice %d: the inviter is awarded and told" % invoice)
 
+        _robokassa(9004, 6027, "0.004")
+        _assert(_charged(path, 9004) is None, "a Robokassa amount under a cent is no payment (it was 0, paid)")
+
         SENT.clear()
         _robokassa(9002, 6003, "5.0", sign=False)
         conn = sqlite3.connect(path)
@@ -241,7 +273,7 @@ def main():
                 "an unsigned request makes no user and writes to nobody but the creator")
     finally:
         (config.db_path, paymentSafeModule.db_path, offers.db_path, config.server, config.crypto_bot_api_key,
-         config.payment_p2_test, analytics_events.track) = saved
+         config.payment_p2_test, analytics_events.track, config.crypto_bot_api_key_test) = saved
         os.remove(path)
     print("all webhook credit checks passed")
 

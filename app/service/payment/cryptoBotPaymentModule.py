@@ -1,5 +1,7 @@
 import json
 
+from lib.tools.money import cents
+
 from app.controller.general.notify import notify
 import config
 from app.routes.message_tools import go_back_inline_button
@@ -103,9 +105,9 @@ def open_amount_input_page(data: ControllerParams):
 
         return
 
-    try:
-        summa_cents = terms.charge if terms is not None else round(float(summa) * 100)
-    except ValueError:
+    summa_cents = terms.charge if terms is not None else cents(summa)
+    if summa_cents is None:
+        # "inf", "nan", "1e9", words: not an amount
         notify(data['callback'], data['message'],
                get_message('notANumber', data['language_code']), alert=True)
         return False
