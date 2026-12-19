@@ -404,6 +404,18 @@ Lock: `python app/jobs/test_payment_effects.py` (CD gate).
   other `.php` and hides `.git` (the site folder is a git checkout). The
   scripts get the arguments PHP gave them. Lock:
   `python app/admin_web/test_admin_web.py` (needs the bot's requirements).
+- What a webhook credits is checked against what was paid (2026-12-19):
+  CryptoBot's payload `amount` is whole cents above 0; a dollar invoice
+  (`currency_type` fiat) credits its terms only when the invoice's own `amount`
+  in `USD` covers their charge, else what it was paid as a top-up, and another
+  currency nothing (`webhook_input.crypto_paid_cents`; an invoice in coins,
+  made before 2026-11-04, as before). On the server a `net: testnet` payload
+  credits nothing (testnet coins are free) and an empty key verifies nothing.
+  Every typed or sent amount goes through `lib/tools/money.cents` (a cent to
+  $1000; "inf", "nan", "0.004" are none). Robokassa's pages are the creator's
+  only. An upgrade's price difference is rounded up, a cent at least while days
+  are left. Locks: `python lib/tools/test_money.py` (CD gate),
+  `python scripts/payment/test_webhook_credit.py`.
 - CryptoBot and Robokassa webhooks (`scripts/payment/cryptoBot.py`,
   `subscription_income.py`) credit through `credit.credit_once`
   (`applyPaymentReplenishmentOnce`, as Stars): the invoice is checked and

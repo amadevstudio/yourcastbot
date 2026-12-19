@@ -67,6 +67,7 @@ jobs:
           python3 app/controller/builders/test_user_text_html.py
           python3 app/core/navigation/test_go_back.py
           python3 lib/requests/test_url.py
+          python3 lib/tools/test_money.py
           python3 lib/requests/test_download_resume.py
           python3 lib/tools/test_logger_place.py
           python3 lib/tools/test_runtime_logging.py

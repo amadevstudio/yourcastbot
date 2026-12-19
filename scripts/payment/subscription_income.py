@@ -34,6 +34,7 @@ from app.i18n.messages import get_message
 
 from app.service.payment.paymentSafeModule import get_tariff_info_message, decode_tariff, award_referrer_for_payment
 from scripts.payment.webhook_input import robokassa_result
+from lib.tools.money import cents
 from scripts.payment.credit import credit_once, notify
 
 getps = base64.b64decode(sys.argv[1]).decode('utf-8')
@@ -103,8 +104,14 @@ try:
 		# the signature is the same for every delivery of an invoice, so a notice sent
 		# again (by Robokassa or by anyone holding the URL) must credit nothing: the
 		# invoice is checked and written with the credit, a repeat is answered OK
+		amount_cents = cents(params['Shp_summa'])
+		if amount_cents is None:
+			# signed by us, so made by the bot; but "0.004" was 0 cents marked paid.
+			# Answered OK (a retry would not change it), nothing credited
+			isOk = False
+			raise ValueError("robokassa: not an amount: %r" % params['Shp_summa'])
 		user, credited = credit_once(
-			params['Shp_uid'], "robokassa", inv_id, int(round(float(params['Shp_summa']) * 100)))
+			params['Shp_uid'], "robokassa", inv_id, amount_cents)
 		user_language = app.service.user.language.user_language(user['lang'])
 		if credited['already_processed']:
 			isOk = False

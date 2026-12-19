@@ -125,6 +125,9 @@ class CryptoBotApi:
 		return self.__makeRequest("createInvoice", params)
 
 	def isDataSignatureCorrect(self, body_string, signature):
+		if not self.__token:
+			# an empty key's HMAC anyone can compute
+			return False
 		cryptoBotApiSha256 = hashlib.sha256(self.__token.encode()).digest()
 		code = hmac.new(
 			cryptoBotApiSha256, body_string.encode(),

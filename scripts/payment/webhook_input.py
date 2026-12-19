@@ -5,6 +5,20 @@ from __future__ import annotations
 import json
 from typing import Any, Optional
 
+from lib.tools.money import cents
+
+
+def crypto_paid_cents(invoice: dict) -> Optional[int]:
+    """What a CryptoBot invoice in dollars was paid, in cents, from the invoice the signature
+    covers (Invoice: `currency_type`, `fiat`, `amount`). None for an invoice in coins (the bot
+    made those before 2026-11-04): nothing to compare. 0 for a fiat invoice the bot never makes
+    (another currency, no amount): it credits nothing."""
+    if not isinstance(invoice, dict) or invoice.get("currency_type") != "fiat":
+        return None
+    if invoice.get("fiat") != "USD":
+        return 0
+    return cents(invoice.get("amount")) or 0
+
 
 def crypto_invoice(params_s: str, headers_s: str) -> Optional[tuple[dict, dict]]:
     if not (params_s or "").strip():

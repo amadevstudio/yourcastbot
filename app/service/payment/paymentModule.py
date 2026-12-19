@@ -1,3 +1,4 @@
+import math
 from telebot import types  # type: ignore
 
 from app.controller.general.notify import notify
@@ -449,8 +450,11 @@ def choose_bot_subscription_tariff(data: ControllerParams, confirmed=False):
 
             # и текущий тариф дешевле
             if current_tariff['price'] < desire_tariff['price']:
-                price_diff = int((current_subscription['time_left'] / tariff_period)
-                                 * (desire_tariff['price'] - current_tariff['price']))
+                # rounded up, at least a cent: a few hours left made the upgrade free
+                price_diff = math.ceil((current_subscription['time_left'] / tariff_period)
+                                       * (desire_tariff['price'] - current_tariff['price']))
+                if current_subscription['time_left'] > 0:
+                    price_diff = max(1, price_diff)
                 # если не хватает баланса, чтобы подписаться
                 if price_diff > int(current_subscription['balance']):
                     message_str = get_message("notEnoughMoneyToActivate", data['language_code']).format(

@@ -34,7 +34,7 @@ from app.i18n.messages import get_message
 from lib.api.payment.cryptoBotApi import CryptoBotApi
 from app.service.payment.paymentSafeModule import get_tariff_info_message, decode_tariff, award_referrer_for_payment
 from app.service import analytics_events
-from scripts.payment.webhook_input import crypto_invoice
+from scripts.payment.webhook_input import crypto_invoice, crypto_paid_cents
 from scripts.payment.credit import credit_once, notify
 from app.service.payment import purchase
 
@@ -129,6 +129,10 @@ def income_processing():
 		else:
 			test_mode = False
 
+		if test_mode and config.server:
+			# testnet coins are free: a testnet invoice never credits the live database
+			return
+
 		if test_mode:
 			cryptoBotApi = CryptoBotApi(config.crypto_bot_api_key_test, "testnet")
 		else:
@@ -157,10 +161,21 @@ def income_processing():
 			print("OK")
 			return
 
+		if not isinstance(amountCents, int) or isinstance(amountCents, bool) or amountCents < 1:
+			return
+
+		terms = purchase.from_payload(customPayload, amountCents)
+		paid = crypto_paid_cents(params["payload"])
+		if paid is not None and paid < terms.charge:
+			# the invoice was for less than its payload's terms: what was paid, a top-up
+			if paid < 1:
+				return
+			terms = purchase.Terms(paid)
+
 		# the invoice is checked and written with the credit: a retried webhook credits nothing
 		# a plan's invoice (`v`) turns that plan on when none runs, as a Stars invoice does; its
 		# months and offer are checked now (no pre-checkout here): what no longer holds is a top-up
-		terms = purchase.at_credit(chat_tg_id, purchase.from_payload(customPayload, amountCents))
+		terms = purchase.at_credit(chat_tg_id, terms)
 		plan_id = terms.plan_id or None
 		user, credited = credit_once(chat_tg_id, "cryptoBot", invoice_id, amountCents, invoice_hash, terms=terms)
 		user_language = user['lang'] if user['lang'] is not None else 'en'
