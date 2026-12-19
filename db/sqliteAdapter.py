@@ -2396,6 +2396,17 @@ class SQLighter:
             else:
                 return False
 
+    def tgChannelHeldByOther(self, chat_id, channel_keys):
+        """Another chat connected this channel, under any of its keys (app/service/tg_channel.keys)."""
+        channel_keys = [str(key) for key in channel_keys]
+        if not channel_keys:
+            return False
+        with self.connection:
+            return self.cursor.execute(
+                'SELECT 1 FROM tg_channels WHERE user_id != ? AND tg_id IN (%s) LIMIT 1'
+                % ','.join('?' * len(channel_keys)),
+                (str(chat_id), *channel_keys)).fetchone() is not None
+
     # добавить или обновить tg канал
     def addOrUpdateTgChannel(self, chat_id, channel_id, active=True):
         with self.connection:

@@ -452,6 +452,19 @@ re-reads the tariff when it sends, not when it was queued.
 Locks: `python app/jobs/test_tariff_tick.py`,
 `python app/jobs/test_digest_outbox.py`.
 
+## Telegram channels
+
+A chat connects a channel (`channelModule.channel_save_id`, the rule in
+`app/service/tg_channel.py`) only when it is a channel, the chat is its
+creator or an administrator, the bot is an administrator allowed to post, and
+no other chat holds it (by its numeric id or, for rows from before, its
+@username); it is stored by the numeric id. Before 2026-12-19 `getChat` was
+the only check: anyone with Relay could connect another user's channel and
+have the bot post there. Adding a channel asks the plan on the server too
+(`channel_control_running`), not only the hidden button. Delivery still
+needs `channel_control` (`_live_notify_recipient_exists_sql`). Lock:
+`python app/service/test_tg_channel.py` (CD gate), `python tools/botsim/test_botsim.py`.
+
 ## Episode delivery
 
 Decided by file size and podcast source (`app/service/record/delivery.py`),

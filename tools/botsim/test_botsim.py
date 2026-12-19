@@ -710,6 +710,54 @@ def test_free_bronze_for_channels():
     _assert(_plan_row(2010)[0] == 0 and _plan_row(2010)[2] == 0, "Disable: no plan left, nothing the tick renews")
 
 
+def test_connect_channel():
+    """A chat connects only a channel it administers, where the bot may post, that nobody else holds,
+    and only while its plan posts to channels (the button was hidden, the action did not ask)."""
+    db = _db()
+    relay = db.execute("SELECT id, level FROM tariffs WHERE channel_control = 1 ORDER BY level DESC").fetchone()
+    db.close()
+    owner, other, free = sim.BotSim(2030, 'en'), sim.BotSim(2031, 'en'), sim.BotSim(2032, 'en')
+    for user in (owner, other, free):
+        user.send('/start')
+    db = _db()
+    for chat in (2030, 2031):
+        db.execute("UPDATE user_tariff_cs SET tariff_id = ?, time_left = 100, notify_count = -1 "
+                   "WHERE uid = (SELECT id FROM users WHERE telegramId = ?)", (relay[0], chat))
+    db.execute("UPDATE user_tariff_cs SET tariff_id = 0, time_left = 0 "
+               "WHERE uid = (SELECT id FROM users WHERE telegramId = 2032)")
+    db.commit()
+    db.close()
+    tg = owner.tg
+    tg.channel(-100601, 'Someone else', username='someoneelse', creator=3030)
+    tg.channel(-100602, 'Mine', username='minech', creator=2030)
+    tg.channel(-100603, 'Bot reads only', username='readonly', creator=2030, bot='member')
+    tg.group(-100604, 'A group', username='agroup', creator=2030)
+
+    def connect(user, text):
+        user.tap_data(json.dumps({'tp': 'addTgChannel', 'p': 1}))
+        return user.send(text)
+
+    def rows(chat):
+        return [str(r[0]) for r in _db().execute("SELECT tg_id FROM tg_channels WHERE user_id = ?", (str(chat),))]
+
+    step = connect(owner, '@someoneelse')
+    _assert(any('Only an administrator' in text for text in step.texts) and rows(2030) == [],
+            "another user's channel: refused, nothing stored")
+    step = connect(owner, '@agroup')
+    _assert(any('not a channel' in text for text in step.texts) and rows(2030) == [], "a group: refused")
+    step = connect(owner, '@readonly')
+    _assert(any('cannot post' in text for text in step.texts) and rows(2030) == [], "the bot cannot post: refused")
+    step = connect(owner, '@minech')
+    _assert(any('Mine' in text for text in step.texts) and rows(2030) == ['-100602'] and not step.errors,
+            "the chat's own channel: connected by its numeric id")
+    tg.set_member(-100602, 2031, 'administrator')
+    step = connect(other, '@minech')
+    _assert(any('another account' in text for text in step.texts) and rows(2031) == [],
+            "a channel another chat holds: refused, even to its other admin")
+    step = connect(free, '@minech')
+    _assert(rows(2032) == [] and not step.errors, "no plan that posts to channels: nothing stored")
+
+
 def main():
     sim.boot(network=False, ai='fake')
     try:
@@ -733,6 +781,7 @@ def main():
         test_plan_switch_holes()
         test_bundles()
         test_free_bronze_for_channels()
+        test_connect_channel()
     finally:
         sim.shutdown()
     print("all botsim checks passed")
