@@ -281,6 +281,13 @@ def main(argv=None):
             build_hot_path_indexes()
         except Exception as e:
             logger.err("Hot path indexes skipped:", e)
+        # the keys and the bot's sessions are the owner's only
+        try:
+            from config import work_dir
+            from lib.tools.private_files import secure
+            secure(work_dir)
+        except Exception as e:
+            logger.err("Secret file modes skipped:", e)
         # Every user has a tariff row ("no tariff" when never given one)
         try:
             from db.tariff_rows import ensure_tariff_rows

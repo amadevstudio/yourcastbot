@@ -126,7 +126,20 @@ def test_broken_copy_is_refused_by_the_cli(tmp):
     _assert(r.returncode == 0 and "integrity ok" in r.stdout, "the CLI exits 0 on a good copy")
 
 
+def test_backup_script_keeps_the_token_out_of_ps():
+    """The upload runs up to an hour: a token in curl's arguments is in /proc/<pid>/cmdline all that time.
+    It goes as curl's config on stdin (-K -), and the archives are the owner's only (umask 077)."""
+    import re
+    script = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "backup_to_yandex.sh")).read()
+    curls = [line for line in script.splitlines() if re.search(r"\bcurl\s+-", line) and not line.lstrip().startswith("#")]
+    _assert(curls and all("-K -" in line and "authConfig |" in line for line in curls),
+            "every curl reads the header from stdin")
+    _assert("$TOKEN" not in "".join(curls) and re.search(r"^umask 077", script, re.M),
+            "no token in an argument, archives private")
+
+
 def main():
+    test_backup_script_keeps_the_token_out_of_ps()
     with tempfile.TemporaryDirectory() as tmp:
         test_wal_only_changes_are_in_the_copy(tmp)
         test_copy_under_writes_is_consistent(tmp)

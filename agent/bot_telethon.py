@@ -11,6 +11,7 @@ from telethon.tl.types import DocumentAttributeAudio
 import config
 from lib.python.file_lock import InterprocessLock
 from lib.tools.logger import Logger
+from lib.tools.private_files import write_private
 
 session_handler = "telethon_sessions/yourcastbot"
 uploader_session = "telethon_sessions/yourcastbot_uploader.session"
@@ -50,9 +51,8 @@ def get_uploader_session_string():
         client.disconnect()
         directory = os.path.dirname(uploader_session)
         if directory:
-            os.makedirs(directory, exist_ok=True)
-        with open(uploader_session, "w") as f:
-            f.write(saved)
+            os.makedirs(directory, mode=0o700, exist_ok=True)
+        write_private(uploader_session, saved)  # it logs in as the bot: the owner's only
         _uploader_session_string = saved
         return saved
 
