@@ -86,6 +86,16 @@ class TranscriptUnavailable(Exception):
     pass
 
 
+# The audio is measured before anything is sent to be transcribed: a feed's itunes:duration is its
+# author's word (a 10-hour file said "00:00:01" passed a trial's quota). Past this, nothing is made:
+# the summary reads ~8 hours of speech at most (summary.MAX_TRANSCRIPT_CHARS).
+MAX_AUDIO_SECONDS = 8 * 3600
+
+
+class AudioRefused(TranscriptUnavailable):
+    """The measured audio is longer than the cap or than what the request may be charged."""
+
+
 class Transcript(NamedTuple):
     text: str
     source: str  # 'feed', WHISPER or SPEAKERS (made with who speaks)
@@ -300,13 +310,24 @@ def speech_language(session, path, out_dir, feed='') -> tuple[str | None, float]
     return chosen, cost
 
 
+def normalize(path, out_dir) -> str:
+    """The audio as we encode it, mono 16 kHz 24 kbps mp3, cut a second past MAX_AUDIO_SECONDS: what is
+    transcribed, and a length ffmpeg wrote, not the source's header (an MP3's Xing frame count is its
+    author's word, and the segment muxer reads past it)."""
+    whole = os.path.join(out_dir, 'whole.mp3')
+    subprocess.run(
+        ['nice', '-n', '10', *media.ffmpeg(), '-nostdin', '-loglevel', 'error', '-y', '-i', path,
+         '-t', str(MAX_AUDIO_SECONDS + 1), '-vn', '-ac', '1', '-ar', '16000', '-b:a', '24k', whole],
+        check=True, timeout=1800)
+    return whole
+
+
 def split_audio(path, out_dir) -> list[str]:
-    """Mono 16 kHz 24 kbps mp3 pieces of at most PIECE_SECONDS, in order."""
+    """Pieces of at most PIECE_SECONDS of the normalized audio, in order."""
     pattern = os.path.join(out_dir, 'piece%03d.mp3')
     subprocess.run(
         ['nice', '-n', '10', *media.ffmpeg(), '-nostdin', '-loglevel', 'error', '-y', '-i', path,
-         '-vn', '-ac', '1', '-ar', '16000', '-b:a', '24k',
-         '-f', 'segment', '-segment_time', str(PIECE_SECONDS), pattern],
+         '-c', 'copy', '-f', 'segment', '-segment_time', str(PIECE_SECONDS), pattern],
         check=True, timeout=1800)
     return sorted(glob.glob(os.path.join(out_dir, 'piece*.mp3')))
 
@@ -331,12 +352,9 @@ def transcribe_piece(session, path, offset=0.0, language=None) -> Transcript:
 
 
 def split_overlapping(path, out_dir) -> list[tuple[str, float]]:
-    """[(piece, where it starts)]: mono 16 kHz 24 kbps mp3 pieces up to each SPEAKER_PIECE_SECONDS mark, every
+    """[(piece, where it starts)]: pieces of the normalized audio up to each SPEAKER_PIECE_SECONDS mark, every
     one after the first OVERLAP_SECONDS longer at its start."""
-    whole = os.path.join(out_dir, 'whole.mp3')
-    subprocess.run(
-        ['nice', '-n', '10', *media.ffmpeg(), '-nostdin', '-loglevel', 'error', '-y', '-i', path,
-         '-vn', '-ac', '1', '-ar', '16000', '-b:a', '24k', whole], check=True, timeout=1800)
+    whole = path
     probe = subprocess.run(media.ffprobe('-v', 'error', '-show_entries', 'format=duration', '-of', 'csv=p=0', whole),
                            check=True, capture_output=True, text=True, timeout=60)
     try:
@@ -353,7 +371,6 @@ def split_overlapping(path, out_dir) -> list[tuple[str, float]]:
                        check=True, timeout=600)
         pieces.append((piece, start))
         number += 1
-    os.remove(whole)
     return pieces
 
 
@@ -448,11 +465,13 @@ def speaker_text(words) -> str:
 
 
 def from_audio(requester, session, link, budget: DiskBudget | None = None, progress=None,
-               speakers_model=None, feed_language='') -> Transcript:
+               speakers_model=None, feed_language='', admit=None) -> Transcript:
     """Whisper on the episode's audio, told its language (speech_language, `feed_language` the feed's
     word for it), or with `speakers_model` (models that label speakers, the paid ones, in order) the text with who
     speaks. The file and its pieces are deleted after.
-    `progress(stage, done, total)`: 'download', then 'transcribe' before each piece."""
+    `progress(stage, done, total)`: 'download', then 'transcribe' before each piece.
+    `admit(seconds)`: told the measured length before any model call; raises AudioRefused, or returns the
+    speaker models to use for that length (None: Whisper)."""
     progress = progress or (lambda *args: None)
     budget = budget or DiskBudget(os.path.join(work_dir, 'records'))
     name = 'r_ai_%d.audio' % time.time_ns()
@@ -460,19 +479,29 @@ def from_audio(requester, session, link, budget: DiskBudget | None = None, progr
     try:
         progress('download', 0, 0)
         download.fetch(requester, link)
-        return from_file(session, download.path, progress, speakers_model, feed_language)
+        return from_file(session, download.path, progress, speakers_model, feed_language, admit)
     finally:
         download.close()
 
 
-def from_file(session, path, progress=None, speakers_model=None, feed_language='') -> Transcript:
-    """Transcribe a local file; the caller owns the original, temporary pieces are always removed."""
+def from_file(session, path, progress=None, speakers_model=None, feed_language='', admit=None) -> Transcript:
+    """Transcribe a local file; the caller owns the original, temporary pieces are always removed.
+    Its length is measured first (`admit`: from_audio)."""
     progress = progress or (lambda *args: None)
     try:
         media.refuse_playlist(path)
     except media.NotMedia as e:
         raise TranscriptUnavailable(str(e))
     with tempfile.TemporaryDirectory(dir=os.path.join(work_dir, 'records'), prefix='r_ai_') as pieces_dir:
+        try:
+            path = normalize(path, pieces_dir)
+            seconds = _duration(path)
+        except (ValueError, OSError, subprocess.SubprocessError) as e:
+            raise TranscriptUnavailable('the audio cannot be read: %s' % type(e).__name__)
+        if seconds > MAX_AUDIO_SECONDS:
+            raise AudioRefused('the audio is over %d s: not transcribed' % MAX_AUDIO_SECONDS)
+        if admit is not None:
+            speakers_model = admit(seconds)
         for model in speaker_chain(speakers_model):
             try:
                 return _with_speakers(session, path, os.path.join(pieces_dir, 'speakers'), model, progress)

@@ -333,9 +333,14 @@ def finish(request_id, status, seconds=None, database=None):
                      'WHERE id=?', (status, None if seconds is None else int(seconds), request_id))
 
 
-def retry_or_fail(request, database=None) -> bool:
-    """Back to pending while attempts remain; True when it failed for good."""
-    failed = request['attempts'] >= MAX_ATTEMPTS
+def reserve_seconds(request_id, seconds, database=None):
+    """The request's audio is longer than it was reckoned: it counts `seconds` from now on."""
+    _write(database, 'UPDATE ai_requests SET seconds=? WHERE id=? AND seconds<?', (int(seconds), request_id, int(seconds)))
+
+
+def retry_or_fail(request, database=None, final=False) -> bool:
+    """Back to pending while attempts remain (`final`: none does); True when it failed for good."""
+    failed = final or request['attempts'] >= MAX_ATTEMPTS
     finish(request['id'], 'failed' if failed else 'pending', database=database)
     return failed
 

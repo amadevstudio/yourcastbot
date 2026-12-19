@@ -310,6 +310,9 @@ def _speaker_chain(tmp):
     transcript.transcribe_piece = lambda *args: None
     transcript.work_dir = tmp
     transcript._gone.clear()
+    measured = (transcript.normalize, transcript._duration)
+    transcript.normalize = lambda path, out_dir: path
+    transcript._duration = lambda path: 60.0
     try:
         found = transcript.from_file(None, 'episode.mp3', speakers_model=('gone/stt', 'slow/stt', 'good/stt'))
         _assert((found.source, found.model, tried) == ('speakers', 'good/stt', ['gone/stt', 'slow/stt', 'good/stt']),
@@ -333,6 +336,7 @@ def _speaker_chain(tmp):
          transcript.transcribe_piece, transcript.work_dir, gone) = saved
         transcript._gone.clear()
         transcript._gone.update(gone)
+        transcript.normalize, transcript._duration = measured
 
     _assert(config._model_list('x-ai/grok-stt-1.0') == ('x-ai/grok-stt-1.0',) + config.PAID_TRANSCRIBE_FALLBACKS
             and config._model_list(' a/b , x-ai/grok-stt-2.0 ')[:2] == ('a/b', 'x-ai/grok-stt-2.0')
@@ -704,7 +708,7 @@ def test_worker(db):
 
     saved = (ai_watcher.summary.summarize, ai_watcher.episode_transcript, ai.db_path, usage.db_path)
     ai_watcher.summary.summarize = down
-    ai_watcher.episode_transcript = lambda episode, session, progress=None, speakers=False: (transcript.Transcript(
+    ai_watcher.episode_transcript = lambda episode, session, progress=None, speakers=False, admit=None: (transcript.Transcript(
         'words', 'whisper', 0.02, 3600.0), True)
     ai.db_path = usage.db_path = db
     try:
@@ -725,7 +729,7 @@ def test_worker(db):
             raise RuntimeError('Bad Request: message to edit not found')
         edits.append((chat_id, message_id, message['text']))
 
-    def whisper(episode, session, progress=None, speakers=False):
+    def whisper(episode, session, progress=None, speakers=False, admit=None):
         progress('download')
         progress('transcribe', 1, 2)
         progress('transcribe', 2, 2)
@@ -1032,7 +1036,7 @@ def test_transcript_requests(db, ai_watcher):
     transcript the chat paid for costs no more hours."""
     files, edits, deleted = [], [], []
 
-    def whisper(episode, session, progress=None, speakers=False):
+    def whisper(episode, session, progress=None, speakers=False, admit=None):
         progress('download')
         progress('transcribe', 1, 1)
         return transcript.Transcript('[0:00] spoken words', 'whisper', 0.03, 1830.4), True
@@ -1068,7 +1072,7 @@ def test_transcript_requests(db, ai_watcher):
         # the same chat's summary of it: the transcript is cached and paid for, only the model call
         ai.save_transcript('t1', '[0:00] spoken words', 'whisper', 0.03, 1830.4, database=db)
         ai_watcher.summary.summarize = lambda *a, **k: ('Gist.', 0.002)
-        ai_watcher.episode_transcript = lambda episode, session, progress=None, speakers=False: (
+        ai_watcher.episode_transcript = lambda episode, session, progress=None, speakers=False, admit=None: (
             transcript.Transcript('[0:00] spoken words', 'whisper', 0.0, 1830.4), False)
         mine, _ = ai.enqueue(520, 't1', 'original', 0, db)
         theirs, _ = ai.enqueue(521, 't1', 'original', 1800, db)
@@ -1090,7 +1094,7 @@ def test_transcript_requests(db, ai_watcher):
         files.clear()
         cached = ai_watcher.process({'id': 0, 'chat_id': 522, 'ref': 't1', 'lang': '', 'seconds': 1800,
                                      'kind': ai.TRANSCRIPT}, None, edit=edit, send_file=send_file, delete=delete)
-        ai_watcher.episode_transcript = lambda episode, session, progress=None, speakers=False: (
+        ai_watcher.episode_transcript = lambda episode, session, progress=None, speakers=False, admit=None: (
             transcript.Transcript('the feed text', 'feed', 0.0, 0.0), False)
         ai.remember_episode('t2', 'https://cdn.example/show/t2.mp3', 9, 'Two', 'Show', 1800, database=db)
         feed = ai_watcher.process({'id': 0, 'chat_id': 522, 'ref': 't2', 'lang': '', 'seconds': 1800,
@@ -1105,7 +1109,7 @@ def test_transcript_requests(db, ai_watcher):
     # speakers is not; the summary goes to the paid model
     made = []
 
-    def from_audio(requester, session, link, progress=None, speakers_model=None, feed_language=''):
+    def from_audio(requester, session, link, progress=None, speakers_model=None, feed_language='', admit=None):
         made.append(speakers_model)
         return transcript.Transcript('[0:00] Speaker 1: Hi.', 'speakers' if speakers_model else 'whisper', 0.02, 600.0)
     saved = (ai_watcher.transcript.from_audio, ai_watcher.transcript.episode_feed, ai.db_path,
@@ -1137,7 +1141,7 @@ def test_transcript_requests(db, ai_watcher):
     saved = (ai_watcher.summary.summarize, ai_watcher.episode_transcript, ai_watcher.paid_models.summary_model,
              ai_watcher.paid_models.speakers, ai_watcher.paid_models.speakers_fit, ai.db_path, usage.db_path)
     ai_watcher.summary.summarize = lambda *a, **k: models.append(k.get('model')) or ('Gist.', 0.01)
-    ai_watcher.episode_transcript = lambda episode, session, progress=None, speakers=False: (
+    ai_watcher.episode_transcript = lambda episode, session, progress=None, speakers=False, admit=None: (
         models.append(('speakers', speakers)) or transcript.Transcript('t', 'feed', 0.0, 0.0), False)
     ai_watcher.paid_models.summary_model = lambda chat_id, database=None: 'paid/strong' if chat_id == 530 else 'base'
     ai_watcher.paid_models.speakers = lambda chat_id, database=None: chat_id == 530
@@ -1329,12 +1333,99 @@ def test_transcript_button(db, module):
          module.offer_message) = saved
 
 
+def test_measured(tmp):
+    """The audio is measured as we encode it before any model is asked (a feed's itunes:duration, or an MP3's
+    header, is its author's word): past MAX_AUDIO_SECONDS nothing is made, and `admit` sees the length first."""
+    import shutil
+    import subprocess
+    if not shutil.which('ffmpeg'):
+        print('test_measured: no ffmpeg here, skipped')
+        return
+    os.makedirs(os.path.join(tmp, 'records'), exist_ok=True)
+    source = os.path.join(tmp, 'three.mp3')
+    subprocess.run(['ffmpeg', '-loglevel', 'error', '-y', '-f', 'lavfi', '-i', 'sine=d=3', '-b:a', '64k', source],
+                   check=True)
+    calls, seen = [], []
+    saved = (transcript.transcribe_piece, transcript._with_speakers, transcript.speech_language, transcript.work_dir,
+             transcript.MAX_AUDIO_SECONDS)
+    transcript.transcribe_piece = lambda session, path, offset=0.0, language=None: calls.append('whisper') or \
+        transcript.Transcript('[0:00] Hi.', transcript.WHISPER, 0.001, 3.0)
+    transcript._with_speakers = lambda *args: calls.append('speakers') or \
+        transcript.Transcript('[0:00] Speaker 1: Hi.', transcript.SPEAKERS, 0.01, 3.0)
+    transcript.speech_language = lambda *args: calls.append('language') or (None, 0.0)
+    transcript.work_dir = tmp
+    try:
+        found = transcript.from_file(None, source, speakers_model=('paid/stt',), admit=lambda s: seen.append(s))
+        _assert(2.5 < seen[0] < 3.5 and found.source == transcript.WHISPER and 'speakers' not in calls,
+                "the length as encoded reaches admit, which picks the model (None: Whisper)")
+        _assert(transcript.from_file(None, source, admit=lambda s: ('paid/stt',)).source == transcript.SPEAKERS,
+                "admit may give the paid model")
+        calls.clear()
+
+        def refuse(seconds):
+            raise transcript.AudioRefused('over the quota')
+        try:
+            transcript.from_file(None, source, speakers_model=('paid/stt',), admit=refuse)
+            _assert(False, "refused by admit")
+        except transcript.AudioRefused:
+            _assert(calls == [], "refused before any model is asked")
+        transcript.MAX_AUDIO_SECONDS, seen[:] = 1, []
+        try:
+            transcript.from_file(None, source, admit=lambda s: seen.append(s))
+            _assert(False, "over the cap")
+        except transcript.AudioRefused:
+            _assert(calls == [] and seen == [], "over the cap: refused, nothing asked")
+        _assert(not [p for p in os.listdir(os.path.join(tmp, 'records')) if p.startswith('r_ai_')],
+                "the encoded copy goes with its folder")
+    finally:
+        (transcript.transcribe_piece, transcript._with_speakers, transcript.speech_language, transcript.work_dir,
+         transcript.MAX_AUDIO_SECONDS) = saved
+
+
+def test_admission(db):
+    """The worker admits the measured audio: more than the request reserved must fit the quota now (then
+    it is reserved), else AudioRefused, failed at once (a retry would download it again)."""
+    from types import SimpleNamespace
+    from app.jobs import ai_watcher
+    asked = []
+    saved = (ai_watcher.quota.check, ai_watcher.paid_models.speakers_fit, ai_watcher.paid_models.speaker_models,
+             ai.db_path)
+    ai_watcher.quota.check = lambda chat_id, needed, *a, **k: asked.append(needed) or SimpleNamespace(
+        allowed=needed <= 3600)
+    ai_watcher.paid_models.speakers_fit = lambda chat_id, seconds, *a, **k: seconds <= 1800
+    ai_watcher.paid_models.speaker_models = lambda: ('paid/stt',)
+    ai.db_path = db
+    try:
+        request_id, _ = ai.enqueue(601, 'long', 'en', 60, db)
+        request = {'id': request_id, 'chat_id': 601, 'seconds': 60}
+        _assert(ai_watcher.admission(request, False)(50) is None and asked == [],
+                "shorter than reckoned: nothing more to ask")
+        _assert(ai_watcher.admission(request, True)(1200) == ('paid/stt',) and asked == [1140],
+                "longer: the difference is asked; the paid model while the length fits its hours")
+        _assert(ai._one(db, 'SELECT seconds FROM ai_requests WHERE id=?', (request_id,))['seconds'] == 1200,
+                "and the measured length is what the request counts from now on")
+        _assert(ai_watcher.admission({'id': None, 'chat_id': 601, 'seconds': 60}, True)(3000) is None,
+                "a length past the paid model's hours: Whisper")
+        try:
+            ai_watcher.admission({'id': None, 'chat_id': 601, 'seconds': 1}, False)(36000)
+            _assert(False, "a 10-hour file that said one second")
+        except transcript.AudioRefused:
+            _assert(asked[-1] == 35999, "a 10-hour file that said one second is refused")
+        _assert(ai.retry_or_fail({'id': request_id, 'attempts': 1}, db, final=True)
+                and ai._one(db, 'SELECT status FROM ai_requests WHERE id=?', (request_id,))['status'] == 'failed',
+                "a refused audio fails at once, its reservation given back")
+    finally:
+        (ai_watcher.quota.check, ai_watcher.paid_models.speakers_fit, ai_watcher.paid_models.speaker_models,
+         ai.db_path) = saved
+
+
 def main():
     test_transcripts()
     test_openrouter()
     with tempfile.TemporaryDirectory() as tmp:
         test_transcription(tmp)
         test_speakers(tmp)
+        test_measured(tmp)
         test_language(tmp)
         db = os.path.join(tmp, 'test.sqlite')
         test_queue_and_quota(db)
@@ -1342,6 +1433,7 @@ def main():
         test_auto(os.path.join(tmp, 'auto.sqlite'))
         test_hint(os.path.join(tmp, 'hint.sqlite'))
         test_worker(os.path.join(tmp, 'worker.sqlite'))
+        test_admission(os.path.join(tmp, 'admission.sqlite'))
     print("all AI summary checks passed")
 
 
