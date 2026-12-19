@@ -279,6 +279,11 @@ def main(argv=None):
         except Exception as e:
             logger.err("Shelve move skipped:", e)
         try:
+            from db.migrate import migrate
+            migrate()
+        except Exception as e:
+            logger.err("DB migrations skipped:", e)
+        try:
             from db.hot_indexes import build_hot_path_indexes
             build_hot_path_indexes()
         except Exception as e:
