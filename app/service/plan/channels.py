@@ -202,7 +202,11 @@ def status_line(chat_id, language_code, database=None) -> str:
 
 def pay_note(chat_id, language_code, database=None) -> str:
     """Under the pages that sell a plan, for a holder: what is bought replaces it."""
-    if entitlements.of(chat_id, database).grant != KIND:
+    import sqlite3
+    try:
+        if entitlements.of(chat_id, database).grant != KIND:
+            return ''
+    except sqlite3.OperationalError:
         return ''
     return '\n\n' + get_message('chanPlanPayNote', language_code)
 
