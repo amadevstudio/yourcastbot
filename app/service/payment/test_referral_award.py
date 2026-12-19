@@ -30,6 +30,7 @@ def _assert_eq(got, expected, label):
 class FakeDB:
     subscription = {}
     saved = []
+    changes = []
 
     def __init__(self, _path):
         pass
@@ -44,27 +45,35 @@ class FakeDB:
         return {'id': tariff_id, 'level': 3, 'price': 500,
                 'notify_count': -1, 'compression': 0}
 
-    def subscribeUserToTariffByTg(self, tg_id, tariff_id, balance, time_left, notify_count):
+    def subscribeUserToTariffByTg(self, tg_id, tariff_id, balance, time_left, notify_count, **write):
+        if FakeDB.changes:  # a payment lands between the read and the write
+            FakeDB.subscription = dict(FakeDB.subscription, **FakeDB.changes.pop(0))
+            return False
         FakeDB.saved.append((tariff_id, balance, time_left, notify_count))
+        return True
 
-    def end_plan_grant(self, user_id, reason, restore=False):
+    def has_plan_grant(self, user_id):
         return False  # no grant here (db/test_plan_grants.py has them)
+
+    def getExtremeTariff(self, kind):
+        return {'id': 3, 'notify_count': -1}
 
     def close(self):
         pass
 
 
-def _award_with(notify_count):
+def _award_with(notify_count, changes=(), mode='reged'):
     FakeDB.subscription = {
         'tariff_id': 3, 'balance': 100, 'time_left': 50, 'notify_count': notify_count}
     FakeDB.saved = []
+    FakeDB.changes = list(changes)
     original = paymentSafeModule.SQLighter
     paymentSafeModule.SQLighter = FakeDB
     try:
-        giveAward(1001, 1002, 'reged')
+        giveAward(1001, 1002, mode)
     finally:
         paymentSafeModule.SQLighter = original
-    return FakeDB.saved[0]
+    return FakeDB.saved[0] if FakeDB.saved else None
 
 
 def _temp_db():
@@ -292,6 +301,13 @@ def main():
     _assert_eq(notify_count_after_referral(0, 20), 20, "spent plan gets the bonus")
     _assert_eq(notify_count_after_referral(5, 20), 25, "counted plan gets the bonus")
     _assert_eq(_award_with(-1)[3], -1, "giveAward keeps an unlimited plan unlimited")
+    # the referrer's own payment between the award's read and write is kept, not overwritten
+    _assert_eq(_award_with(-1, changes=[{'balance': 600}])[1], 600,
+               "an award recomputed from the row a payment changed keeps the payment")
+    _assert_eq(_award_with(-1, changes=[{'balance': 600}], mode='replenished')[1], 600,
+               "so does the award for a friend's payment")
+    _assert_eq(_award_with(-1, changes=[{'balance': 1}] * 3), None,
+               "a row that never holds still gets no blind write")
     _assert_eq(_award_with(5)[3], 25, "giveAward adds the bonus to a counted plan")
     _payment_awards_once()
     _invitee_gets_longer_welcome()

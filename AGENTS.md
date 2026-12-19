@@ -497,6 +497,20 @@ the hour ticks it when it starts; a server down for hours ticks once.
 `get_user_by_tg` finds or creates (`INSERT OR IGNORE`), never deletes: on a
 busy database it deleted the row and made a new `users.id`, orphaning the
 plan. Lock: `python db/test_get_user_by_tg.py` (CD gate).
+
+A tariff row computed from one read before is written only while it is still
+what was read (`subscribeUserToTariffByUid(expected=tariff_state(row))`, one
+`BEGIN IMMEDIATE`: the plan, the balance, the days; not the deliveries, every
+delivery counts them down). The change-plan page and the referral award wrote
+absolute values, so a payment, a Stars refund or the tick in between was
+overwritten: money credited lost, a refund's debt erased. The grant's end and
+the bundles' settlement (`end_grant`, `settle`) go in the same transaction. A
+row that changed: change-plan computes again once (then an error), an award up
+to three times; neither ever writes blind. A webhook's credit reads a one-time
+offer's flag under its own lock (`offerOnce`): an offer spent meanwhile is a
+top-up of what was paid, as `at_credit` makes it. Stars keep crediting as sold.
+Lock: `python db/test_tariff_write.py` (CD gate),
+`python app/service/payment/test_referral_award.py`.
 Locks: `python app/jobs/test_tariff_tick.py`,
 `python app/jobs/test_digest_outbox.py`.
 
