@@ -104,6 +104,7 @@ def main():
         if stats["writes"] < 1 or stats["reads"] < 1:
             raise AssertionError("no work done: %r" % stats)
         print("concurrent: writes=%d reads=%d errors=0" % (stats["writes"], stats["reads"]))
+        _test_concurrent_wal_switch(tmpdir)
         print("OK")
     finally:
         for conn in conns:
@@ -114,6 +115,31 @@ def main():
         for name in os.listdir(tmpdir):
             os.remove(os.path.join(tmpdir, name))
         os.rmdir(tmpdir)
+
+
+def _test_concurrent_wal_switch(tmpdir):
+    """8 threads opening a fresh DELETE-mode database simultaneously never hit SQLITE_BUSY."""
+    path = os.path.join(tmpdir, "switch.db")
+    seed = sqlite3.connect(path)
+    seed.execute("CREATE TABLE t (v INTEGER)")
+    seed.commit()
+    seed.close()
+    errors = []
+
+    def open_once():
+        try:
+            c = connect_sqlite(path)
+            c.close()
+        except Exception as exc:
+            errors.append(exc)
+
+    threads = [threading.Thread(target=open_once) for _ in range(8)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join(timeout=10)
+    if errors:
+        raise AssertionError("concurrent WAL switch failed: %r" % errors)
 
 
 if __name__ == "__main__":
