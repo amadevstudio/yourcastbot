@@ -14,8 +14,28 @@ import config
 BOT_TOKEN = re.compile(r"\d{6,}:[A-Za-z0-9_-]{30,}")
 
 
+# Other keys by their format (OpenRouter, GitHub, Yandex OAuth), and every secret config holds by its value:
+# a key is quoted by an error as easily as the bot's token (audit 2026-12-18).
+KEY_FORMATS = re.compile(r"sk-or-v1-[0-9a-f]{32,}|github_pat_\w{30,}|gh[pousr]_[A-Za-z0-9]{30,}|y0_[\w-]{30,}")
+SECRET_NAME = re.compile(r"token|key|secret|hash|password|_p\d", re.IGNORECASE)
+QUEUE_LINES = 10_000  # a disk that does not take lines must not fill the memory with them
+
+
+def config_secrets(source=config) -> list:
+    """Values of the settings named like secrets, longest first (8 characters at least: no common word)."""
+    values = {value for name, value in vars(source).items()
+              if isinstance(value, str) and len(value) >= 8 and SECRET_NAME.search(name)}
+    return sorted(values, key=len, reverse=True)
+
+
+_SECRETS = config_secrets()
+
+
 def redact(text: str) -> str:
-    return BOT_TOKEN.sub("<bot token>", text)
+    for secret in _SECRETS:
+        if secret in text:
+            text = text.replace(secret, "<secret>")
+    return KEY_FORMATS.sub("<key>", BOT_TOKEN.sub("<bot token>", text))
 
 
 # class Logger(metaclass=Singleton):
@@ -36,7 +56,8 @@ class Logger:
         self.file = file
         self.__set_dated_filename()
 
-        self.__write_queue = queue.Queue()
+        self.__write_queue = queue.Queue(maxsize=QUEUE_LINES)
+        self.dropped = 0
 
         write_thread = threading.Thread(target=self.__writer)
         write_thread.daemon = True
@@ -45,9 +66,14 @@ class Logger:
     def __writer(self):
         while True:
             result = self.__write_queue.get()
-            result = result.encode('utf-8')
-            with open(f"{self.__bot_path}/log/{self.dated_file}.log", "ab") as f:  # add in binary mode
-                f.write(result)
+            try:
+                with open(f"{self.__bot_path}/log/{self.dated_file}.log", "ab") as f:  # add in binary mode
+                    f.write(result.encode('utf-8'))
+            except Exception as e:  # a full disk, a folder gone: the line is lost, never the writer
+                try:
+                    sys.stderr.write("logger: %s: %s\n" % (type(e).__name__, e))
+                except Exception:
+                    pass
 
     def __set_dated_filename(self, now=None):
         if now is None:
@@ -75,7 +101,10 @@ class Logger:
 
         if config.server and self.file is not None:
             self.__set_dated_filename(now)
-            self.__write_queue.put(result)
+            try:
+                self.__write_queue.put_nowait(result)
+            except queue.Full:
+                self.dropped += 1
         else:
             print(result, flush=True)
 

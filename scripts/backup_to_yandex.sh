@@ -30,6 +30,7 @@ DATE=`date '+%Y-%m-%d'`
 # it does not show up in `ps`).
 HOME_DIR="${1:?work dir required}"
 BACKUP_DIR="$HOME_DIR/backup"
+umask 077  # the archives hold the whole database: readable by their owner only
 DIRS="db"
 
 # Yandex.Disk токен (как получить - см. на neblog.info)
@@ -95,9 +96,15 @@ function checkError()
     parseJson 'error' "$1"
 }
 
+# The token goes to curl as its config on stdin: an argument is in /proc/<pid>/cmdline for the whole upload.
+function authConfig()
+{
+    printf 'header = "Authorization: OAuth %s"\n' "$TOKEN"
+}
+
 function getUploadUrl()
 {
-    json_out=$(curl -s -H "Authorization: OAuth $TOKEN" \
+    json_out=$(authConfig | curl -s -K - \
         "https://cloud-api.yandex.net:443/v1/disk/resources/upload/?path=app:/${backupName}&overwrite=true")
     json_error=$(checkError "$json_out")
     if [[ $json_error != '' ]];
@@ -120,9 +127,9 @@ function uploadFile
     then
         json_out=$(mktemp)
         curl_exit=0
-        http_code=$(curl -sS -o "$json_out" -w "%{http_code}" \
+        http_code=$(authConfig | curl -sS -K - -o "$json_out" -w "%{http_code}" \
             --connect-timeout 30 --max-time 3600 \
-            -T "$1" -H "Authorization: OAuth $TOKEN" -- "$uploadUrl") || curl_exit=$?
+            -T "$1" -- "$uploadUrl") || curl_exit=$?
         if [[ "$curl_exit" -ne 0 || ( "$http_code" != 201 && "$http_code" != 200 ) ]];
         then
             logger "$PROJECT - Yandex.Disk upload curl=$curl_exit HTTP $http_code $(tr '\n' ' ' < "$json_out")"
@@ -179,7 +186,7 @@ function remove_old_backups() {
                 logger "Skip deleting empty or just-uploaded name: '$name'"
                 continue
             fi
-            curl -X DELETE -s -H "Authorization: OAuth $TOKEN" \
+            authConfig | curl -X DELETE -s -K - \
                 "https://cloud-api.yandex.net:443/v1/disk/resources?path=app:/${name}&permanently=true"
         done
     fi

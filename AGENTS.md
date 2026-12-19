@@ -1778,6 +1778,24 @@ runs where the bot's requirements are installed),
 `python app/core/sender/test_record_delivery.py`,
 `python app/service/record/test_free_limit.py`.
 
+## Secrets in logs and files
+
+Every log line goes through `logger.redact`: the bot's token, the keys by their
+format (OpenRouter, GitHub, Yandex) and every value config holds under a name
+like a secret (token, key, secret, hash, password, Robokassa's `payment_p*`; 8+
+characters). A key quoted by an error reached `/api/diag/errors` as easily as
+the token. The log writer never dies of a failed write, and its queue holds
+`QUEUE_LINES` (10k): a disk that takes nothing drops lines, never the memory.
+`constants.py`, `constant_texts.py` and `telethon_sessions/` are the owner's
+only (0600, the folder 0700), set at every supervisor start
+(`lib/tools/private_files.secure`) and written so (`write_private`). The
+backup's Yandex token goes to curl as its config on stdin (`-K -`), never as
+an argument (`ps` shows those for the whole upload), and its archives are
+`umask 077`. The Docker image (dev only) leaves out what `.gitignore` does,
+runs as a user of its own, and debugpy listens on the host's loopback only.
+Locks: `python lib/tools/test_logger_place.py`, `python lib/tools/test_private_files.py`,
+`python scripts/test_db_snapshot.py` (CD gates).
+
 ## Nightly backup
 
 `app/jobs/backup_db.py` runs `scripts/backup_to_yandex.sh` once a day

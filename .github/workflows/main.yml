@@ -71,6 +71,7 @@ jobs:
           python3 lib/requests/test_download_resume.py
           python3 lib/tools/test_logger_place.py
           python3 lib/tools/test_runtime_logging.py
+          python3 lib/tools/test_private_files.py
           python3 db/test_feed_recovery.py
           python3 db/test_channel_poll.py
           python3 db/test_listening.py

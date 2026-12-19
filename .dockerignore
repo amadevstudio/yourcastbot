@@ -25,3 +25,20 @@
 **/values.dev.yaml
 LICENSE
 README.md
+# what .gitignore keeps out of the repository stays out of the image too: secrets, the database, sessions
+constants.py
+constant_texts.py
+**/.env.*
+**/*.pem
+**/*.session*
+db/*.db*
+db/*.lock
+db/updater_crash.flag
+log/
+backup/
+records/
+telethon_sessions/
+tmp/
+feed_cache/
+admin/web/dist
+**/*.bak
