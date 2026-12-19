@@ -394,6 +394,15 @@ Lock: `python app/jobs/test_payment_effects.py` (CD gate).
   event. Before, Patreon wrote no row: revenue, payers and "ever paid" never
   saw a patron. Credits before that are `last_replenishment` only, so "paid
   for" is `tariff_rows.paid_for_days` (a payment or a Patreon credit).
+  A month is credited once per patron, not per account (`credit_month(payer=
+  payer_keys(member id, email))`, the key in `invoice_hash`; rows from before
+  it are keyed by their account's email): the email is not verified, so an
+  account credited for the month could hand its email on and the next one
+  was credited the same month again (audit 2026-12-18). Only a patron whose
+  `last_charge_status` is `Paid` is credited. The check never raises out of
+  the hourly watcher (`check_patreon_accounts_safely`: it died on a patron
+  with no plan, `getTariffById(0)` None, and took the bot role with it), runs
+  one at a time, and the update button asks at most once in 10 minutes a chat.
   Lock: `python app/service/payment/test_patreon_credit.py` (CD gate).
 - The payment webhooks are served by the admin process
   (`app/admin_web/webhooks.py`) at the paths the PHP listeners had

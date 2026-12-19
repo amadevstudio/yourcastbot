@@ -151,7 +151,7 @@ def test_credit_once_per_email(patreon):
                 patch.object(patreon, 'creatorId', CREATOR), \
                 patch.object(patreon, 'creator_email', 'owner@example.com'), \
                 patch.object(patreon, 'special_paid_emails', []), \
-                patch.object(patreon, 'load_patrons', return_value={'fan@example.com': {'cents': 500}}), \
+                patch.object(patreon, 'load_patrons', return_value={'fan@example.com': {'id': 'm1', 'cents': 500, 'last_charge_status': 'Paid'}}), \
                 patch.object(patreon, 'outer_sender'):
             patreon.check_patreon_accounts()
             first = _balances(path)
@@ -190,7 +190,7 @@ def test_midnight_month_boundary(patreon):
 
     try:
         with patch.object(patreon, "db_path", path), patch.object(patreon, "special_paid_emails", []), \
-                patch.object(patreon, "load_patrons", return_value={"fan@example.com": {"cents": 500}}), \
+                patch.object(patreon, "load_patrons", return_value={"fan@example.com": {"id": "m1", "cents": 500, "last_charge_status": "Paid"}}), \
                 patch.object(patreon, "outer_sender"), patch.object(patreon.analytics_events, "track"), \
                 patch.object(datetime, "datetime", Midnight):
             patreon.check_patreon_accounts()
@@ -205,6 +205,100 @@ def test_midnight_month_boundary(patreon):
         os.remove(path)
 
 
+def test_moved_email_is_not_credited_again(patreon):
+    """An account credited for the month hands its email to another: the month is the patron's,
+    not the account's, so the second account gets nothing this month (audit 2026-12-18: repeated
+    on any number of accounts, one membership paid them all)."""
+    path, db = _db_with_users(2001, 2002)
+    uid = {tg: db.connection.execute("SELECT id FROM users WHERE telegramId = ?", (tg,)).fetchone()[0]
+           for tg in (2001, 2002)}
+    db.connection.execute("INSERT INTO payment_service_user_data (user_id, service_type, email, active) "
+                          "VALUES (?, 'patreon', 'fan@example.com', 1)", (uid[2001],))
+    db.connection.commit()
+    db.close()
+    patrons = {'fan@example.com': {'id': 'm1', 'cents': 500, 'last_charge_status': 'Paid'}}
+    try:
+        with patch.object(patreon, 'db_path', path), patch.object(patreon, 'special_paid_emails', []), \
+                patch.object(patreon, 'load_patrons', return_value=patrons), \
+                patch.object(patreon, 'outer_sender'), patch.object(patreon.analytics_events, 'track'):
+            patreon.check_patreon_accounts()
+            import sqlite3
+            with sqlite3.connect(path) as con:
+                con.execute("UPDATE payment_service_user_data SET email = 'other@example.com' WHERE user_id = ?",
+                            (uid[2001],))
+                con.execute("INSERT INTO payment_service_user_data (user_id, service_type, email, active) "
+                            "VALUES (?, 'patreon', 'fan@example.com', 1)", (uid[2002],))
+            patreon.check_patreon_accounts()
+            balances = _balances(path, (2001, 2002))
+    finally:
+        os.remove(path)
+    _assert(balances == {2001: 500, 2002: 0}, "a moved email is not credited again the same month: %r" % balances)
+
+
+def test_rows_from_before_the_key(patreon):
+    """A month credited before the payer key (invoice_hash NULL) is keyed by the email its account has."""
+    path, db = _db_with_users(2001, 2002)
+    uid = {tg: db.connection.execute("SELECT id FROM users WHERE telegramId = ?", (tg,)).fetchone()[0]
+           for tg in (2001, 2002)}
+    db.connection.execute("INSERT INTO payment_service_user_data (user_id, service_type, email, active, "
+                          "last_replenishment) VALUES (?, 'patreon', 'fan@example.com', 1, NULL)", (uid[2002],))
+    db.connection.execute("INSERT INTO payment_service_user_data (user_id, service_type, email, active, "
+                          "last_replenishment) VALUES (?, 'patreon', 'Fan@Example.com ', 1, '2026-12-02')", (uid[2001],))
+    db.connection.commit()
+    db.close()
+    from db import patreon as ledger
+    import sqlite3
+    try:
+        with sqlite3.connect(path) as con:
+            con.execute("INSERT INTO payment_history VALUES (?, 'patreon', '2026-12', NULL, 'paid', 500, "
+                        "'2026-12-02')", (uid[2001],))
+            con.execute("DELETE FROM payment_service_user_data WHERE user_id = ?", (uid[2002],))
+        # 2001 hands the email over after its December credit, before this deploy
+        with sqlite3.connect(path) as con:
+            con.execute("INSERT INTO payment_service_user_data (user_id, service_type, email, active) "
+                        "VALUES (?, 'patreon', 'fan2@example.com', 1)", (uid[2002],))
+        credited = ledger.credit_month(uid[2002], '2026-12', 500, 500, '2026-12-19', database=path,
+                                       payer=ledger.payer_keys('m1', 'fan@example.com'))
+    finally:
+        os.remove(path)
+    _assert(credited is False, "the month credited before the key, under that email, is not credited again")
+
+
+def test_unpaid_charge_and_no_plan(patreon):
+    """An active patron whose last charge was declined credits nothing; a patron with no plan
+    (tariff 0) is credited without killing the check (getTariffById(0) was None: TypeError)."""
+    path, db = _db_with_users(2001, 2002)
+    for tg, email in ((2001, 'declined@example.com'), (2002, 'free@example.com')):
+        uid = db.connection.execute("SELECT id FROM users WHERE telegramId = ?", (tg,)).fetchone()[0]
+        db.connection.execute("INSERT INTO payment_service_user_data (user_id, service_type, email, active) "
+                              "VALUES (?, 'patreon', ?, 1)", (uid, email))
+        if tg == 2002:
+            db.connection.execute("UPDATE user_tariff_cs SET tariff_id = 0, time_left = 0 WHERE uid = ?", (uid,))
+    db.connection.commit()
+    db.close()
+    patrons = {'declined@example.com': {'id': 'm2', 'cents': 500, 'last_charge_status': 'Declined'},
+               'free@example.com': {'id': 'm3', 'cents': 300, 'last_charge_status': 'Paid'}}
+    try:
+        with patch.object(patreon, 'db_path', path), patch.object(patreon, 'special_paid_emails', []), \
+                patch.object(patreon, 'load_patrons', return_value=patrons), \
+                patch.object(patreon, 'outer_sender'), patch.object(patreon.analytics_events, 'track'):
+            patreon.check_patreon_accounts()
+            balances = _balances(path, (2001, 2002))
+    finally:
+        os.remove(path)
+    _assert(balances == {2001: 0, 2002: 300}, "declined: nothing; no plan: credited, no crash: %r" % balances)
+
+
+def test_force_is_throttled(patreon):
+    patreon._forced_at.clear()
+    _assert(patreon.force_allowed(1, now=1000.0) and not patreon.force_allowed(1, now=1100.0)
+            and patreon.force_allowed(2, now=1100.0) and patreon.force_allowed(1, now=1000.0 + patreon.FORCE_EVERY),
+            "a chat refreshes Patreon at most once in FORCE_EVERY seconds")
+    with patch.object(patreon, 'check_patreon_accounts', side_effect=RuntimeError('boom')):
+        patreon.check_patreon_accounts_safely()
+    _assert(True, "a failing check does not raise out of the watcher")
+
+
 def main():
     test_email_taken_once()
     test_credit_month()
@@ -212,6 +306,10 @@ def main():
     if patreon is not None:
         test_credit_once_per_email(patreon)
         test_midnight_month_boundary(patreon)
+        test_moved_email_is_not_credited_again(patreon)
+        test_rows_from_before_the_key(patreon)
+        test_unpaid_charge_and_no_plan(patreon)
+        test_force_is_throttled(patreon)
     print("all patreon credit checks passed")
 
 

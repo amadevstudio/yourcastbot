@@ -20,13 +20,26 @@ from db.connection import connect_sqlite
 SERVICE = 'patreon'
 
 
+def payer_keys(member_id, email) -> tuple[str, ...]:
+    """Who paid a month: the Patreon member (stored), and its email (rows from before the key)."""
+    by_email = 'email:%s' % (email or '').strip().lower()
+    if member_id:
+        return 'member:%s' % member_id, by_email
+    return (by_email,)  # the creator's debug address has no member
+
+
 def credit_month(user_id, month: str, credit_cents: int, paid_cents: int, day: str,
-                 database=None) -> bool:
+                 database=None, payer: tuple[str, ...] = ()) -> bool:
     """Add credit_cents to the user's balance for that month, once; True if it was credited.
 
     paid_cents is what the patron pays (the payment's amount); credit_cents
     can be more (special_paid_emails get the top plan's price). A pledge of
-    nothing is written as 'credited', not 'paid': it is not money."""
+    nothing is written as 'credited', not 'paid': it is not money.
+
+    `payer` (payer_keys): a month is credited once per payer, not per account. The email is not
+    verified: an account credited for the month could hand its email to another, and that one
+    was credited the same month again, and so on (audit 2026-12-18). The key is the row's
+    invoice_hash; rows from before it get the email their account has now (it had not moved)."""
     if database is None:
         from config import db_path as database
     connection = connect_sqlite(database)
@@ -44,6 +57,20 @@ def credit_month(user_id, month: str, credit_cents: int, paid_cents: int, day: s
         if not written:
             connection.execute("ROLLBACK")
             return False
+        if payer:
+            connection.execute(
+                "UPDATE payment_history SET invoice_hash = 'email:' || (SELECT lower(trim(d.email)) "
+                "FROM payment_service_user_data d WHERE d.user_id = payment_history.user_id AND d.service_type = ?) "
+                "WHERE service_type = ? AND invoice_hash IS NULL AND rowid != ?", (SERVICE, SERVICE, inserted.lastrowid))
+            twice = connection.execute(
+                "SELECT 1 FROM payment_history WHERE service_type = ? AND invoice_id = ? AND invoice_hash IN (%s) "
+                "AND rowid != ? LIMIT 1" % ','.join('?' * len(payer)),
+                (SERVICE, month, *payer, inserted.lastrowid)).fetchone()
+            if twice:
+                connection.execute("ROLLBACK")
+                return False
+            connection.execute("UPDATE payment_history SET invoice_hash = ? WHERE rowid = ?",
+                               (payer[0], inserted.lastrowid))
         if connection.execute("SELECT 1 FROM user_tariff_cs WHERE uid = ?", (int(user_id),)).fetchone():
             connection.execute("UPDATE user_tariff_cs SET balance = balance + ? WHERE uid = ?",
                                (int(credit_cents), int(user_id)))
