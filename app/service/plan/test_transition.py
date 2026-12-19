@@ -108,6 +108,20 @@ def main():
     _assert(activate.allowed and activate.balance == 50 and activate.time_left == PERIOD and activate.notify_count == 400,
             "inactive switch with sufficient balance activates fresh period")
 
+    # Real sqlite3.Row rows (no .get() method) work identically
+    import sqlite3
+    mem = sqlite3.connect(":memory:")
+    mem.row_factory = sqlite3.Row
+    mem.execute("CREATE TABLE t (id INTEGER, level INTEGER, price INTEGER, notify_count INTEGER)")
+    mem.execute("CREATE TABLE s (tariff_id INTEGER, balance INTEGER, time_left INTEGER, notify_count INTEGER)")
+    mem.execute("INSERT INTO t VALUES (3, 3, 500, -1), (1, 1, 100, 60)")
+    mem.execute("INSERT INTO s VALUES (3, 200, 720, -1)")
+    row_cur, row_des = mem.execute("SELECT * FROM t ORDER BY id DESC").fetchall()
+    row_sub = mem.execute("SELECT * FROM s").fetchone()
+    row_res = apply_plan_switch(row_cur, row_des, row_sub, PERIOD, paid=True, circle_used_in_period=12)
+    _assert(row_res.allowed and row_res.notify_count == 48 and row_res.refund_cents == full_half,
+            "sqlite3.Row inputs work without .get()")
+
 
 if __name__ == "__main__":
     main()

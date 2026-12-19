@@ -318,8 +318,8 @@ def _show_inactive_plan(data, tariff, balance, notice=None, rows=()):
 
 
 def _desire_ai_cap_cents(desire_tariff) -> int:
-    price = int(desire_tariff.get('price') or 0)
-    level = int(desire_tariff.get('level') or 0)
+    price = int(transition.field(desire_tariff, 'price', 0))
+    level = int(transition.field(desire_tariff, 'level', 0))
     if price <= 0 or level <= 0:
         return 0
     if not features.profile(features.level_key(level)).get('ai_budget'):
@@ -333,7 +333,8 @@ def _switch_usage_context(chat_id, current_tariff, desire_tariff) -> dict:
     ai_spent_cents = int(round(usage.ai_spent_since(chat_id, since, database=db_path) * 100))
     circle_used = (
         usage.circle_deliveries_since(chat_id, since, database=db_path)
-        if int(current_tariff.get('notify_count') or 0) == -1 and int(desire_tariff.get('notify_count') or 0) >= 0
+        if int(transition.field(current_tariff, 'notify_count', 0)) == -1
+        and int(transition.field(desire_tariff, 'notify_count', 0)) >= 0
         else 0
     )
     return {

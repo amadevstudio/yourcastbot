@@ -68,10 +68,21 @@ def notify_count_on_switch(
     return max(0, desire_nc - current_nc + int(current_left or 0))
 
 
+def field(row, key: str, default=0):
+    """Read `key` from a dict or sqlite3.Row (which has no .get())."""
+    if row is None:
+        return default
+    try:
+        value = row[key]
+    except (KeyError, IndexError, TypeError):
+        return default
+    return default if value is None else value
+
+
 def apply_plan_switch(
-    current_tariff: dict,
-    desire_tariff: dict,
-    current_subscription: dict | None,
+    current_tariff,
+    desire_tariff,
+    current_subscription,
     period: int,
     *,
     paid: bool = True,
@@ -81,20 +92,21 @@ def apply_plan_switch(
     circle_used_in_period: int = 0,
 ) -> SwitchPlanResult:
     """Compute the post-switch `(balance, time_left, notify_count)` for any plan move."""
-    cur_price = int(current_tariff['price'] or 0)
-    des_price = int(desire_tariff['price'] or 0)
-    des_id = int(desire_tariff['id'] or 0)
-    des_nc = int(desire_tariff['notify_count'] or 0)
-    cur_nc = int(current_tariff['notify_count'] or 0)
+    cur_price = int(field(current_tariff, 'price', 0))
+    des_price = int(field(desire_tariff, 'price', 0))
+    des_id = int(field(desire_tariff, 'id', 0))
+    des_nc = int(field(desire_tariff, 'notify_count', 0))
+    cur_nc = int(field(current_tariff, 'notify_count', 0))
 
-    balance = int((current_subscription or {}).get('balance') or 0) - int(bundle_back or 0)
-    has_sub = current_subscription is not None and current_subscription.get('time_left') is not None
+    balance = int(field(current_subscription, 'balance', 0)) - int(bundle_back or 0)
+    raw_time_left = field(current_subscription, 'time_left', None)
+    has_sub = current_subscription is not None and raw_time_left is not None
     refund_cents = 0
     upgrade_cents = 0
 
     if has_sub:
-        time_left = int(current_subscription['time_left'] or 0)
-        cur_left = int(current_subscription.get('notify_count') or 0)
+        time_left = int(raw_time_left)
+        cur_left = int(field(current_subscription, 'notify_count', 0))
         if cur_price < des_price:
             upgrade_cents = upgrade_cost_cents(cur_price, des_price, time_left, period)
             if upgrade_cents > balance:
