@@ -484,6 +484,19 @@ Relay" digest and moves their `last_guid` past the episode. Renew on the
 last hour (`time_left <= 1`, the same condition in `prolong_users` and
 `get_users_who_can_be_prolonged`), before the countdown. The digest
 re-reads the tariff when it sends, not when it was queued.
+
+A tick is one `BEGIN IMMEDIATE` transaction (`db/tariff_clock.tick`: the
+lists, the renewal, the hour taken) marked with its UTC hour
+(`bot_runtime_kv` `tariff_tick_hour`): an hour is ticked once, whoever asks.
+It was four transactions, so a failure between them charged a period and took
+no hour. A tick the database refuses is tried again each minute for half an
+hour (`tariff_tick.tick_hour`), then the creator hears it; an error never ends
+the balance watcher (its death took the whole jobs role). A process down at
+the hour ticks it when it starts; a server down for hours ticks once.
+
+`get_user_by_tg` finds or creates (`INSERT OR IGNORE`), never deletes: on a
+busy database it deleted the row and made a new `users.id`, orphaning the
+plan. Lock: `python db/test_get_user_by_tg.py` (CD gate).
 Locks: `python app/jobs/test_tariff_tick.py`,
 `python app/jobs/test_digest_outbox.py`.
 

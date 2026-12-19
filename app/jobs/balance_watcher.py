@@ -5,7 +5,8 @@ import time
 from app.i18n.messages import get_message
 from app.jobs.relay_remind import (
     clear_relay_d3_sent, relay_nudge_markup, send_relay_d3_reminders)
-from app.jobs.tariff_tick import run_tariff_tick
+from app.controller.builders.adminModule import send_message_to_creator
+from app.jobs.tariff_tick import due_at_start, hour_key, tick_hour
 from app.service import analytics_events
 from app.service.ai import paid_models
 from app.service.payment import plan_end, stars_subscription
@@ -15,7 +16,7 @@ from app.service.payment.referral import invite_row
 from app.jobs.winback import send_winback_messages, start_winback
 from app.service.payment.storefront import plan_off_text
 from config import db_path, tariff_period
-from db import runtime_kv
+from db import runtime_kv, tariff_clock
 from db.connection import connect_sqlite
 from lib.telegram.general.message_master import outer_sender
 from lib.tools.logger import logger
@@ -27,6 +28,13 @@ PLAN_OFF_RETRY_HOURS = 24
 
 
 def balance_watcher(update_time):
+    # A process down at the hour (a crash, a restart at hh:00) ticks it now, once.
+    try:
+        hour = hour_key()
+        if due_at_start(tariff_clock.last_hour(db_path), hour):
+            run_hour(hour)
+    except Exception as e:
+        logger.err("tariff tick at start:", e)
     while True:
         if update_time == 'per_hour':
             delta = datetime.timedelta(hours=1)
@@ -37,69 +45,82 @@ def balance_watcher(update_time):
             wait_seconds = 3600
         time.sleep(wait_seconds)
         time.sleep(1)  # bcs of repeats in 1 second
-
-        prolonged_users, not_prolonged_users, tariffs = run_tariff_tick()
-        # # INFO: Debug string
-        # not_prolonged_users = [{
-        # 	'balance': 0, 'telegramId': creatorId, 'lang': 'ru',
-        # 	'tid': 3, 'tprice': 10, 'tlevel': 3, 'tnc': 100}]
-
-        tariffs_by_id = {}
-        for tariff in tariffs:
-            tariffs_by_id[tariff['id']] = tariff
-
-        lang = 'no_lang'
-        for pu in prolonged_users:
-            if pu['telegramId']:
-                clear_relay_d3_sent(pu['telegramId'])
-                if lang != pu['lang']:
-                    lang = pu['lang']
-
-                message_base = get_message("tariff_prolonged_by_daemon", lang) + "\n\n"
-
-                balance = int(pu['balance']) - int(pu['tprice'])
-
-                tariff_str = decode_tariff(pu['tlevel'], lang)
-                message = message_base + get_tariff_info_message(
-                    tariff_str, balance, pu['tprice'], tariff_period, pu['tnc'], lang)
-                outer_sender(pu['telegramId'], [{'type': 'text', 'text': message}])
-
         try:
-            retry_plan_off_notices(tariffs_by_id)
-        except Exception as e:
-            logger.err("plan_off retry batch:", e)
+            run_hour(hour_key())
+        except Exception as e:  # the thread outlives an hour's error: its death took the jobs role
+            logger.err("balance watcher hour:", e)
 
+
+def _tick_failed(hour, error):
+    send_message_to_creator(
+        "Tariff tick %s did not go (%s). Plans were not renewed or counted down this hour."
+        % (hour, type(error).__name__), level='error')
+
+
+def run_hour(hour):
+    """The hour's tick (once, retried), then its messages."""
+    result = tick_hour(hour, on_fail=_tick_failed)
+    if result is None:
+        return
+    after_tick(*result)
+
+
+def after_tick(prolonged_users, not_prolonged_users, tariffs):
+    tariffs_by_id = {}
+    for tariff in tariffs:
+        tariffs_by_id[tariff['id']] = tariff
+
+    lang = 'no_lang'
+    for pu in prolonged_users:
+        if pu['telegramId']:
+            clear_relay_d3_sent(pu['telegramId'])
+            if lang != pu['lang']:
+                lang = pu['lang']
+
+            message_base = get_message("tariff_prolonged_by_daemon", lang) + "\n\n"
+
+            balance = int(pu['balance']) - int(pu['tprice'])
+
+            tariff_str = decode_tariff(pu['tlevel'], lang)
+            message = message_base + get_tariff_info_message(
+                tariff_str, balance, pu['tprice'], tariff_period, pu['tnc'], lang)
+            outer_sender(pu['telegramId'], [{'type': 'text', 'text': message}])
+
+    try:
+        retry_plan_off_notices(tariffs_by_id)
+    except Exception as e:
+        logger.err("plan_off retry batch:", e)
+
+    try:
+        start_winback(not_prolonged_users)
+    except Exception as e:
+        logger.warn("winback/start:", e)
+
+    for npu in not_prolonged_users:
         try:
-            start_winback(not_prolonged_users)
-        except Exception as e:
-            logger.warn("winback/start:", e)
-
-        for npu in not_prolonged_users:
-            try:
-                message, offered = plan_off_message(npu, tariffs_by_id.get(npu['tid']))
-            except Exception as e:  # one user's notice never holds back the others'
-                logger.err("plan_off notice:", npu['telegramId'], e)
-                message, offered = None, False
-            # the trial-to-paid funnel: a plan nobody paid for that ended is a trial that did not convert
-            analytics_events.plan_off(npu['telegramId'], npu['tlevel'], offer=offered)
-            if message is None:
-                continue
-            try:
-                if not outer_sender(npu['telegramId'], [message]):
-                    note_plan_off_unsent(npu['telegramId'])
-            except Exception as e:
-                logger.err(e)
-
+            message, offered = plan_off_message(npu, tariffs_by_id.get(npu['tid']))
+        except Exception as e:  # one user's notice never holds back the others'
+            logger.err("plan_off notice:", npu['telegramId'], e)
+            message, offered = None, False
+        # the trial-to-paid funnel: a plan nobody paid for that ended is a trial that did not convert
+        analytics_events.plan_off(npu['telegramId'], npu['tlevel'], offer=offered)
+        if message is None:
+            continue
         try:
-            send_relay_d3_reminders()
+            if not outer_sender(npu['telegramId'], [message]):
+                note_plan_off_unsent(npu['telegramId'])
         except Exception as e:
-            logger.err("relay_d3_batch:", e)
+            logger.err(e)
 
-        try:
-            send_winback_messages()
-        except Exception as e:
-            logger.err("winback_batch:", e)
+    try:
+        send_relay_d3_reminders()
+    except Exception as e:
+        logger.err("relay_d3_batch:", e)
 
+    try:
+        send_winback_messages()
+    except Exception as e:
+        logger.err("winback_batch:", e)
 
 def plan_off_message(npu, tariff_row, database=None):
     """(the message, offered) for a plan the tick did not renew: the plan's own text,

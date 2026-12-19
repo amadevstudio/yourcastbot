@@ -16,7 +16,9 @@ if _ROOT not in sys.path:
     sys.path.insert(0, _ROOT)
 
 from app.jobs.nosub_digest import DIGEST_COOLDOWN, should_send_nosub_digest  # noqa: E402
+from app.jobs import tariff_tick  # noqa: E402
 from app.jobs.tariff_tick import run_tariff_tick  # noqa: E402
+from db import tariff_clock  # noqa: E402
 from config import tariff_period  # noqa: E402
 from db.sqliteAdapter import SQLighter  # noqa: E402
 
@@ -191,7 +193,102 @@ def main():
     finally:
         os.remove(path)
 
+    test_hour_once()
+    test_failure_rolls_back()
+    test_tick_hour_survives_errors()
+    test_due_at_start()
     print("all tariff tick checks passed")
+
+
+def _fresh():
+    fd, path = tempfile.mkstemp(suffix=".sqlite")
+    os.close(fd)
+    db = SQLighter(path)
+    try:
+        _schema(db.connection)
+        _add_user(db.connection, PAYER, 1000, 1)
+        _add_user(db.connection, SHORT, 100, 5)
+    finally:
+        db.close()
+    return path
+
+
+def test_hour_once():
+    """An hour is ticked once, whoever asks: a restart in the hour takes no second hour."""
+    path = _fresh()
+    try:
+        first = run_tariff_tick(database=path, hour="2026-12-19T15")
+        _assert_eq(_ids(first[0]), [PAYER], "the hour renews the payer")
+        again = run_tariff_tick(database=path, hour="2026-12-19T15")
+        _assert_eq(again, None, "the same hour again does nothing")
+        _assert_eq(_state(path, SHORT)['time_left'], 4, "one hour taken, not two")
+        _assert_eq(_state(path, PAYER)['balance'], 1000 - PRICE, "charged once")
+        nxt = run_tariff_tick(database=path, hour="2026-12-19T16")
+        _assert(nxt is not None, "the next hour ticks")
+        _assert_eq(_state(path, SHORT)['time_left'], 3, "and takes its hour")
+    finally:
+        os.remove(path)
+
+
+def test_failure_rolls_back():
+    """A tick that fails half way leaves nothing half done: no charge without its hour."""
+    path = _fresh()
+    real = tariff_clock.count_down
+
+    def broken(execute):
+        raise RuntimeError("disk I/O error")
+
+    tariff_clock.count_down = broken
+    try:
+        try:
+            run_tariff_tick(database=path, hour="2026-12-19T15")
+            raised = False
+        except RuntimeError:
+            raised = True
+        _assert(raised, "the failure reaches the caller")
+        _assert_eq(_state(path, PAYER)['balance'], 1000, "the renewal is rolled back")
+        _assert_eq(_state(path, SHORT)['time_left'], 5, "no hour taken")
+    finally:
+        tariff_clock.count_down = real
+    try:
+        again = run_tariff_tick(database=path, hour="2026-12-19T15")
+        _assert(again is not None, "the failed hour is not marked: a retry ticks it")
+        _assert_eq(_state(path, PAYER)['balance'], 1000 - PRICE, "charged once on the retry")
+    finally:
+        os.remove(path)
+
+
+def test_tick_hour_survives_errors():
+    """A busy database is retried; a tick that never goes is logged, never a dead process."""
+    calls = []
+
+    def flaky(hour):
+        calls.append(hour)
+        if len(calls) < 3:
+            raise RuntimeError("database is locked")
+        return ([], [], [])
+
+    _assert_eq(tariff_tick.tick_hour("h", tick=flaky, sleep=lambda s: None),
+               ([], [], []), "a retry after a lock ticks")
+    _assert_eq(len(calls), 3, "tried until it went")
+
+    def dead(hour):
+        raise RuntimeError("database is locked")
+
+    failed = []
+    _assert_eq(tariff_tick.tick_hour("h", tick=dead, sleep=lambda s: None, tries=4,
+                                     on_fail=lambda h, e: failed.append(h)),
+               None, "a tick that never goes returns None, no exception")
+    _assert_eq(failed, ["h"], "the creator hears it once")
+
+
+def test_due_at_start():
+    _assert_eq(tariff_tick.due_at_start(None, "2026-12-19T15"), False,
+               "no mark yet (first start): wait for the hour")
+    _assert_eq(tariff_tick.due_at_start("2026-12-19T15", "2026-12-19T15"), False,
+               "the hour was ticked: wait")
+    _assert_eq(tariff_tick.due_at_start("2026-12-19T14", "2026-12-19T15"), True,
+               "the process was down at the hour: tick it now")
 
 
 if __name__ == "__main__":

@@ -11,7 +11,7 @@ from config import (
 
 from db.connection import connect_sqlite
 from db.dbTypes import UserDBType
-from db import payment_effects, payments, plan_grants
+from db import payment_effects, payments, plan_grants, tariff_clock
 from db.hot_indexes import ensure_hot_path_indexes
 from db.user_status import mark_user_deleted
 
@@ -1349,24 +1349,20 @@ class SQLighter:
         self.set_user_flag(telegramId, 'rich_hint_sent')
 
     def get_user_by_tg(self, telegramId):
+        # Finds the chat's row or creates it; never deletes one. It used to answer
+        # any error (a busy database) by deleting the row and inserting a new one:
+        # a new users.id, and the plan keyed by the old id orphaned.
+        key = (str(telegramId),)
         with self.connection:
-            try:
-                return self.cursor.execute(
-                    'SELECT * FROM users WHERE telegramId = ?',
-                    (str(telegramId),)).fetchall()[0]
-            except Exception:
-                self.cursor.execute(
-                    'DELETE FROM users WHERE telegramId = ?',
-                    (str(telegramId),))
-                self.connection.commit()
-                self.cursor.execute(
-                    'INSERT INTO users (telegramId, nosub_digest_sent_at, '
-                    'created_at) VALUES (?, datetime(\'now\'), datetime(\'now\'))',
-                    (str(telegramId),))
-                self.connection.commit()
-                return self.cursor.execute(
-                    'SELECT * FROM users WHERE telegramId = ?',
-                    (str(telegramId),)).fetchall()[0]
+            row = self.cursor.execute(
+                'SELECT * FROM users WHERE telegramId = ?', key).fetchone()
+            if row is not None:
+                return row
+            self.cursor.execute(
+                'INSERT OR IGNORE INTO users (telegramId, nosub_digest_sent_at, '
+                'created_at) VALUES (?, datetime(\'now\'), datetime(\'now\'))', key)
+        return self.cursor.execute(
+            'SELECT * FROM users WHERE telegramId = ?', key).fetchone()
 
     def delete_user_tg(self, telegramId, hard=True):
         # ВНИМАНИЕ: деструктивно и необратимо. Удаляет все подписки пользователя, а также
@@ -1972,52 +1968,21 @@ class SQLighter:
             self.connection.commit()
 
     def decrease_all_time_left(self):
-        # Подписка помеченного удалённым заморожена: он ничего не получает, поэтому
-        # его дни не должны сгорать. Когда он вернётся, отсчёт продолжится с того же места.
+        # SQL and its rule: db/tariff_clock.py (the tick runs them in one transaction)
         with self.connection:
-            self.cursor.execute(
-                "UPDATE user_tariff_cs \
-                SET time_left = time_left - 1\
-                WHERE time_left > 0 AND tariff_id != 0\
-                    AND NOT EXISTS (SELECT 1 FROM users u \
-                        WHERE u.id = user_tariff_cs.uid \
-                            AND u.deleted_at IS NOT NULL)")
+            rowcount = tariff_clock.count_down(self.cursor.execute)
             self.connection.commit()
+            return rowcount
 
     def get_users_who_can_be_prolonged(self):
         with self.connection:
-            sql = """
-                SELECT utc.balance, u.telegramId, u.lang,
-                    t.price as tprice, t.level AS tlevel, t.notify_count as tnc
-                FROM user_tariff_cs utc
-                INNER JOIN tariffs t ON t.id = utc.tariff_id
-                INNER JOIN users u ON u.id = utc.uid
-                WHERE utc.balance >= t.price AND utc.time_left <= 1
-                    AND u.deleted_at IS NULL
-                    -- a grant's plan is never renewed from money (db/plan_grants.py)
-                    AND %s
-                ORDER BY u.lang
-            """ % (plan_grants.NOT_HELD_SQL % 'u.id')
             plan_grants.ensure_table(self.connection)
-            return self.cursor.execute(sql).fetchall()
+            return tariff_clock.renewable(self.cursor.execute)
 
     def get_users_who_cannot_be_prolonged(self):
         with self.connection:
-            sql = """
-                SELECT utc.balance, u.telegramId, u.lang,
-                    t.id as tid, t.price as tprice, t.level AS tlevel,
-                    t.notify_count as tnc
-                FROM user_tariff_cs utc
-                INNER JOIN tariffs t ON t.id = utc.tariff_id
-                INNER JOIN users u ON u.id = utc.uid
-                WHERE utc.balance < t.price AND utc.time_left = 1
-                    AND u.deleted_at IS NULL
-                    -- a grant ends by its check, which says so (app/jobs/plan_grants.py)
-                    AND %s
-                ORDER BY u.lang
-            """ % (plan_grants.NOT_HELD_SQL % 'u.id')
             plan_grants.ensure_table(self.connection)
-            return self.cursor.execute(sql).fetchall()
+            return tariff_clock.ending(self.cursor.execute)
 
     def get_users_nearing_expiry(self, max_hours):
         with self.connection:
@@ -2039,37 +2004,10 @@ class SQLighter:
             return self.cursor.execute(sql, (int(max_hours),)).fetchall()
 
     def prolong_users(self, tariff_period):
-        # Помеченного удалённым не продлеваем: списывать с баланса за выпуски,
-        # которые ему всё равно не отправляются, нельзя. Тот же фильтр стоит в
-        # get_users_who_can_be_prolonged, и условия обязаны совпадать — иначе
-        # деньги списываются, а уведомление о списании не уходит.
-        # Продлеваем на последнем часе (time_left <= 1), до decrease_all_time_left:
-        # при time_left = 0 все проверки тарифа считают пользователя бесплатным,
-        # и до следующего тика он получал дайджест «без Relay» вместо выпуска.
+        # SQL and its rule: db/tariff_clock.py (the tick runs them in one transaction)
         with self.connection:
-            sql = """
-                UPDATE user_tariff_cs
-                SET time_left = time_left + ?,
-                    balance = balance - (
-                        SELECT price FROM tariffs
-                        WHERE tariffs.id = user_tariff_cs.tariff_id),
-                    notify_count = (
-                        SELECT notify_count FROM tariffs
-                        WHERE tariffs.id = user_tariff_cs.tariff_id)
-                WHERE balance >= (
-                    SELECT price FROM tariffs
-                    WHERE tariffs.id = user_tariff_cs.tariff_id
-                ) AND time_left <= 1
-                    AND NOT EXISTS (
-                        SELECT 1 FROM users u
-                        WHERE u.id = user_tariff_cs.uid
-                            AND u.deleted_at IS NOT NULL)
-                    -- as get_users_who_can_be_prolonged: never a grant's plan
-                    AND %s
-            """ % (plan_grants.NOT_HELD_SQL % 'user_tariff_cs.uid')
             plan_grants.ensure_table(self.connection)
-            self.cursor.execute(sql, (str(tariff_period),))
-            rowcount = self.cursor.rowcount
+            rowcount = tariff_clock.prolong(self.cursor.execute, tariff_period)
             self.connection.commit()
             return rowcount
 
