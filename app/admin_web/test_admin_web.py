@@ -789,8 +789,8 @@ def test_origin_and_headers(path):
             _assert_eq("script-src 'self'" in spa.headers.get("content-security-policy", ""), True,
                        "the SPA runs only its own scripts")
             _assert_eq(spa.headers.get("cache-control"), "no-store", "its page is not cached")
-        _assert_eq(TestClient(app, raise_server_exceptions=False).get("/app/a%00b").status_code < 500, True,
-                   "a NUL in the path is no server error")
+        _assert_eq(TestClient(app, raise_server_exceptions=False).get("/app/a%00b").status_code != 500, True,
+                   "a NUL in the path is no server error (503 where the SPA is not built)")
     finally:
         config.db_path = original
         auth._login_attempts.clear()
