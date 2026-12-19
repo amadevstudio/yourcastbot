@@ -577,7 +577,7 @@ def recovery_stats(conn, out=print, now=None):
 
 def _describe_feed(url, get, out):
     """GET url as the updater does (no validators) and show what it parses."""
-    from lxml import etree
+    from lib.markup import safe_xml
     try:
         response = get(url)
     except Exception as e:
@@ -588,7 +588,7 @@ def _describe_feed(url, get, out):
         response.status_code, response.url, response.headers.get("Content-Type"),
         len(response.content or b""), ", redirects %s" % redirects if redirects else ""))
     try:
-        doc = etree.fromstring(response.content)
+        doc = safe_xml.feed(response.content)
     except Exception as e:
         out("  not XML: %s; starts with %r" % (e, (response.content or b"")[:120]))
         return
@@ -770,7 +770,7 @@ def feed_probe(conn, channel_id, out=print, get=None, itunes=None):
     from app.service.podcast import rss
     if get is None:
         def get(url):
-            return rss.feed_requester.get(url, timeout=rss.FEED_REQUEST_TIMEOUT)
+            return rss.feed_requester.get(url, timeout=rss.FEED_REQUEST_TIMEOUT, max_bytes=rss.FEED_MAX_BYTES)
     if itunes is None:
         def itunes(itunes_id):
             response = rss.requester.get(

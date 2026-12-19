@@ -1021,7 +1021,11 @@ class Sender:
             self.compressed_file_size_mb = os.path.getsize(path) / MB_NUMBER
             self.__prepare_status_template()
         self.__update_status_message("uploading_to_telegram_servers")
-        return bot_telethon.upload(self.thonbot, path, callback=self.__upload_file_callback)
+        try:
+            return bot_telethon.upload(self.thonbot, path, callback=self.__upload_file_callback)
+        finally:
+            if path != self._file.path and os.path.exists(path):
+                os.remove(path)  # the compressed copy, outside DiskBudget: it stayed on disk for good
 
     def _agent_message(self, chat_id, caption):
         message = {

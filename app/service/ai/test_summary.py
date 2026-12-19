@@ -986,7 +986,8 @@ def test_feed_transcript(db, module):
     asked = []
 
     class Requester:
-        def get(self, url, timeout=None):
+        def get(self, url, timeout=None, max_bytes=None):
+            assert max_bytes, "a feed's transcript is read up to a size"
             asked.append((url, timeout))
             return SimpleResponse(200, 'WEBVTT\n\n00:00:01.000 --> 00:00:03.000\nFrom the feed.', 'text/vtt')
 

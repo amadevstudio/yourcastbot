@@ -78,6 +78,11 @@ jobs:
           python3 app/jobs/test_digest_episodes.py
           python3 lib/net/test_enclosure.py
           python3 lib/net/test_public_only.py
+          python3 lib/net/test_bounded.py
+          python3 lib/markup/test_safe_xml.py
+          python3 lib/markup/test_linear_markup.py
+          python3 lib/tools/test_media.py
+          python3 lib/telegram/test_image_digger.py
           python3 app/jobs/test_feed_health.py
           python3 app/repository/storage/test_sqlite_storage.py
           python3 lib/telegram/general/test_errors.py

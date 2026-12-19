@@ -87,7 +87,18 @@ def _reason(call):
     return None
 
 
+
+def test_dot_segments():
+    """`..` in a link went to the API as /repos/../user: the token's own account."""
+    from app.service.studio import github
+    for url in ('https://github.com/../user', 'https://github.com/a/..', 'https://github.com/a/b/tree/../x',
+                'https://github.com/a/b/blob/main/../../x', 'https://github.com/./b'):
+        assert github.parse(url) is None, url
+    assert github.parse('https://github.com/a.b/c.d/tree/main/src').slug == 'a.b/c.d'
+    print('ok  "." and ".." are no owner, repository, branch or folder')
+
 def main():
+    test_dot_segments()
     repo = github.parse('https://github.com/acme/foxes')
     _assert((repo.owner, repo.name, repo.kind, repo.path) == ('acme', 'foxes', None, ''), "a repository link")
     folder = github.parse('https://github.com/acme/foxes/tree/main/docs/')

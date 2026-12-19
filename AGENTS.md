@@ -523,6 +523,20 @@ never by `service_name`: since the ETag updater every channel with an
   feed, listed or not. Do not fetch a feed's URL with bare `requests`.
   Tests serving from 127.0.0.1 call `public_only.allow_private(True)`.
   Lock: `python lib/net/test_public_only.py` (CD gate).
+- **What a feed names is data, not a path or a program** (audit 2026-12-18).
+  A cover is an http(s) address (`url.is_web_url`) or the placeholder:
+  `image_digger` reads from disk only files under `static/`. ffmpeg and
+  ffprobe run through `lib/tools/media` (`-protocol_whitelist file,pipe`
+  before every input; a file that starts as a playlist is refused). XML goes
+  through `lib/markup/safe_xml` (feeds: entities of their own inline DTD,
+  nothing external; OPML and studio files: none, and no DTD in any encoding).
+  A feed, a feed's transcript and an iVoox page are read up to a size with
+  inflated bytes counted (`Requester.get(max_bytes=)`, `lib/net/bounded`).
+  `public_only` refuses a name of local addresses before connecting too, and
+  takes no proxy from the environment. Anchors in descriptions are found in
+  linear time (`telegram_html.protect_links`). Locks: `python lib/tools/test_media.py`,
+  `python lib/markup/test_safe_xml.py`, `python lib/net/test_bounded.py`,
+  `python lib/markup/test_linear_markup.py`, `python lib/telegram/test_image_digger.py` (CD gates).
 - Every `podcast_info` carries `itunes_listed`. A missing key means
   RSS-only (safe default), so a builder that drops it silently breaks
   delivery for listed podcasts.

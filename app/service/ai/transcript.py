@@ -46,6 +46,7 @@ from lib.markup import telegram_html
 from lib.requests.url import normalize_url
 from lib.system.disk_budget import BudgetedDownload, DiskBudget
 from lib.tools.logger import logger
+from lib.tools import media
 
 PODCAST_NS = '{https://podcastindex.org/namespace/1.0}'
 # readable first: plain text, then subtitles, then JSON and HTML
@@ -202,11 +203,14 @@ def transcript_text(body: str, content_type: str = '') -> str:
     return timed(parts)
 
 
+FEED_TRANSCRIPT_MAX_BYTES = 20 * 1024 * 1024  # a 10-hour VTT is ~3 MB
+
+
 def from_feed(requester, channel_root, link, timeout=60) -> Transcript | None:
     url = transcript_url(channel_root, link)
     if url is None:
         return None
-    response = requester.get(url, timeout=timeout)
+    response = requester.get(url, timeout=timeout, max_bytes=FEED_TRANSCRIPT_MAX_BYTES)
     if response is None or response.status_code != 200:
         return None
     text = transcript_text(response.text, response.headers.get('Content-Type', ''))
@@ -238,7 +242,8 @@ def feed_language(channel_root) -> str:
 
 
 def _duration(path) -> float:
-    probe = subprocess.run(['ffprobe', '-v', 'error', '-show_entries', 'format=duration', '-of', 'csv=p=0', path],
+    media.refuse_playlist(path)  # NotMedia is a ValueError: "no duration" to every caller
+    probe = subprocess.run(media.ffprobe('-v', 'error', '-show_entries', 'format=duration', '-of', 'csv=p=0', path),
                            check=True, capture_output=True, text=True, timeout=60)
     return float(probe.stdout.strip())
 
@@ -278,7 +283,7 @@ def speech_language(session, path, out_dir, feed='') -> tuple[str | None, float]
     for number, part in enumerate(LANGUAGE_SAMPLES):
         sample = os.path.join(out_dir, 'language%d.mp3' % number)
         try:
-            subprocess.run(['nice', '-n', '10', 'ffmpeg', '-nostdin', '-loglevel', 'error', '-y',
+            subprocess.run(['nice', '-n', '10', *media.ffmpeg(), '-nostdin', '-loglevel', 'error', '-y',
                             '-ss', '%.1f' % (duration * part), '-t', str(SAMPLE_SECONDS), '-i', path,
                             '-vn', '-ac', '1', '-ar', '16000', '-b:a', '24k', sample], check=True, timeout=120)
             code, sample_cost = detect_language(session, sample)
@@ -299,7 +304,7 @@ def split_audio(path, out_dir) -> list[str]:
     """Mono 16 kHz 24 kbps mp3 pieces of at most PIECE_SECONDS, in order."""
     pattern = os.path.join(out_dir, 'piece%03d.mp3')
     subprocess.run(
-        ['nice', '-n', '10', 'ffmpeg', '-nostdin', '-loglevel', 'error', '-y', '-i', path,
+        ['nice', '-n', '10', *media.ffmpeg(), '-nostdin', '-loglevel', 'error', '-y', '-i', path,
          '-vn', '-ac', '1', '-ar', '16000', '-b:a', '24k',
          '-f', 'segment', '-segment_time', str(PIECE_SECONDS), pattern],
         check=True, timeout=1800)
@@ -330,9 +335,9 @@ def split_overlapping(path, out_dir) -> list[tuple[str, float]]:
     one after the first OVERLAP_SECONDS longer at its start."""
     whole = os.path.join(out_dir, 'whole.mp3')
     subprocess.run(
-        ['nice', '-n', '10', 'ffmpeg', '-nostdin', '-loglevel', 'error', '-y', '-i', path,
+        ['nice', '-n', '10', *media.ffmpeg(), '-nostdin', '-loglevel', 'error', '-y', '-i', path,
          '-vn', '-ac', '1', '-ar', '16000', '-b:a', '24k', whole], check=True, timeout=1800)
-    probe = subprocess.run(['ffprobe', '-v', 'error', '-show_entries', 'format=duration', '-of', 'csv=p=0', whole],
+    probe = subprocess.run(media.ffprobe('-v', 'error', '-show_entries', 'format=duration', '-of', 'csv=p=0', whole),
                            check=True, capture_output=True, text=True, timeout=60)
     try:
         duration = float(probe.stdout.strip())
@@ -342,7 +347,7 @@ def split_overlapping(path, out_dir) -> list[tuple[str, float]]:
     while number * SPEAKER_PIECE_SECONDS < duration:
         start = max(0.0, number * SPEAKER_PIECE_SECONDS - OVERLAP_SECONDS)
         piece = os.path.join(out_dir, 'piece%03d.mp3' % number)
-        subprocess.run(['nice', '-n', '10', 'ffmpeg', '-nostdin', '-loglevel', 'error', '-y', '-ss', '%.3f' % start,
+        subprocess.run(['nice', '-n', '10', *media.ffmpeg(), '-nostdin', '-loglevel', 'error', '-y', '-ss', '%.3f' % start,
                         '-t', '%.3f' % ((number + 1) * SPEAKER_PIECE_SECONDS - start), '-i', whole, '-c', 'copy',
                         piece],
                        check=True, timeout=600)
@@ -463,6 +468,10 @@ def from_audio(requester, session, link, budget: DiskBudget | None = None, progr
 def from_file(session, path, progress=None, speakers_model=None, feed_language='') -> Transcript:
     """Transcribe a local file; the caller owns the original, temporary pieces are always removed."""
     progress = progress or (lambda *args: None)
+    try:
+        media.refuse_playlist(path)
+    except media.NotMedia as e:
+        raise TranscriptUnavailable(str(e))
     with tempfile.TemporaryDirectory(dir=os.path.join(work_dir, 'records'), prefix='r_ai_') as pieces_dir:
         for model in speaker_chain(speakers_model):
             try:

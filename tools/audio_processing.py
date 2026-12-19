@@ -1,7 +1,10 @@
-# pip install pydub
-from pydub import AudioSegment
+import os
+import subprocess
+
 import mutagen
 import datetime
+
+from lib.tools import media
 
 from lib.tools.logger import logger
 
@@ -39,37 +42,32 @@ def audio_duration_seconds(path: str) -> int | None:
 
 
 def compress_audio(fname, bitrate):
+	"""The file at `bitrate` kbps as an MP3 beside it, tags kept; the original when it is already
+	lighter or cannot be compressed. ffmpeg streams (pydub decoded the whole episode into memory)
+	and reads files only (lib/tools/media). The caller removes the copy after the upload."""
+	fname_compressed = None
 	try:
 		print(
 			"compressing audio to: " + str(bitrate) + "; ",
 			datetime.datetime.now(), flush=True)
-		# без easy: f.tags.getall('TIT2') для названия
 		f = mutagen.File(fname, easy=True)
 		file_bitrate = f.info.bitrate / 1000
 		if file_bitrate < bitrate:
 			return fname
 
-		ainfo = {}
-		tags_saving = ['title', 'album', 'artist', 'genre', 'year']
-		for t in tags_saving:
-			try:
-				ainfo[t] = f[t][0]
-			except Exception:
-				ainfo[t] = ''
-		sound = AudioSegment.from_file(fname)
-
+		media.refuse_playlist(fname)
 		fname_splitted = fname.split('.')
 		fname_compressed = '.'.join(fname_splitted[0:-1]) \
 			+ '_compressed.' + fname_splitted[-1]
-
-		sound.export(
-			fname_compressed,
-			format="mp3",
-			bitrate=str(bitrate) + 'k',
-			# заголовок, исполнитель, альбом, жанр (Podcast), год
-			tags=ainfo)
+		subprocess.run(
+			['nice', '-n', '10', *media.ffmpeg(
+				'-nostdin', '-loglevel', 'error', '-y', '-i', fname, '-vn', '-map_metadata', '0',
+				'-codec:a', 'libmp3lame', '-b:a', '%dk' % int(bitrate), '-f', 'mp3', fname_compressed)],
+			check=True, timeout=1800)
 		return fname_compressed
 
 	except Exception as e:
 		logger.err(e)
+		if fname_compressed is not None and os.path.exists(fname_compressed):
+			os.remove(fname_compressed)
 		return fname

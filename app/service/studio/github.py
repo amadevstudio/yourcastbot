@@ -74,6 +74,9 @@ def parse(url) -> Repo | None:
     if not found or found.group(1).lower() in ('orgs', 'settings', 'marketplace', 'topics', 'collections',
                                                'sponsors', 'features', 'about', 'login', 'explore'):
         return None
+    if any(part and not part.strip('.') for part in (found.group(1), found.group(2), found.group(4))) or \
+            '..' in (found.group(5) or '').split('/'):
+        return None  # "." and "..": /repos/../user asked the API for the token's own account
     return Repo(found.group(1), found.group(2), found.group(3), found.group(4), found.group(5))
 
 

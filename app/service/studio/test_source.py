@@ -156,6 +156,26 @@ def file_cases():
     found = source.from_file(epub.getvalue(), 'book.epub')
     _assert(found.title == 'Book' and 'quick brown fox' in found.text, "EPUB: chapters in spine order, its title")
 
+    many = io.BytesIO()
+    count = source.ZIP_MAX_READS + 100
+    with zipfile.ZipFile(many, 'w', zipfile.ZIP_DEFLATED) as archive:
+        archive.writestr('META-INF/container.xml', '<container><rootfiles><rootfile full-path="b.opf"/>'
+                                                   '</rootfiles></container>')
+        archive.writestr('b.opf', '<package><manifest>%s</manifest><spine>%s</spine></package>' % (
+            ''.join('<item id="c%d" href="c%d.xhtml"/>' % (i, i) for i in range(count)),
+            ''.join('<itemref idref="c%d"/>' % i for i in range(count))))
+        for i in range(count):
+            archive.writestr('c%d.xhtml' % i, '<html><body><!-- %s --></body></html>' % ('x' * 2000))
+    parsed = []
+    real_html_text = source.html_text
+    source.html_text = lambda data, *args: parsed.append(1) or real_html_text(data, *args)
+    try:
+        _reason(lambda: source.from_file(many.getvalue(), 'many.epub'))
+    finally:
+        source.html_text = real_html_text
+    _assert(len(parsed) <= source.ZIP_MAX_READS, "an EPUB of %d empty chapters is read %d entries at most (%d)"
+            % (count, source.ZIP_MAX_READS, len(parsed)))
+
     found = source.from_file(_pdf(['Fox line %d about the river and the dog' % i for i in range(40)]), 'notes.pdf')
     _assert(found.title == 'Fox notes' and 'Fox line 39' in found.text, "PDF: read in a process of its own")
     _assert(_reason(lambda: source.from_file(b'%PDF-1.4 garbage' * 50, 'x.pdf')) == source.BROKEN,

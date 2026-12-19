@@ -54,11 +54,17 @@ class Requester:
             return self.headers
 
     # response = requests.get(api_url_base, params=payload)
-    def get(self, url_base, params={}, verify=False, headers=None, timeout=None):
+    def get(self, url_base, params={}, verify=False, headers=None, timeout=None, max_bytes=None):
+        """`max_bytes`: the body is read up to that many bytes, inflated (lib/net/bounded.TooLarge past it)."""
         session = self.__get_session()
         session_headers = self.__decide_request_headers(headers)
-        return session.get(
-            url_base, params=params, verify=verify, headers=session_headers, allow_redirects=True, timeout=timeout)
+        response = session.get(
+            url_base, params=params, verify=verify, headers=session_headers, allow_redirects=True, timeout=timeout,
+            stream=max_bytes is not None)
+        if max_bytes is not None:
+            from lib.net.bounded import read_capped
+            read_capped(response, max_bytes)
+        return response
 
     # A stall in the middle of a big file (a 670 MB video from a CDN that
     # went quiet for 30 s) is resumed from the byte it stopped at, not failed.
