@@ -180,11 +180,20 @@ def test_one_way_in():
             "the half-way cleaner (tags out, entities kept) is gone")
 
 
+def test_href_http_only():
+    """href() admits only http(s) URLs: tg://, javascript:, data:, relative paths become empty."""
+    from lib.markup import telegram_html
+    _assert(telegram_html.href("https://t.me/yourcast") == "https://t.me/yourcast", "https kept")
+    _assert(telegram_html.href("HTTP://example.com/?a=1&b=2") == "HTTP://example.com/?a=1&amp;b=2", "http kept")
+    for bad in ("tg://resolve?domain=x", "javascript:alert(1)", "data:text/html,x", "/etc/passwd", ""):
+        _assert(telegram_html.href(bad) == "", "href refuses %r" % bad)
+
+
 def main():
     for case in (test_entities_are_decoded, test_raw_markup_is_escaped, test_long_description_fits_a_message,
                  test_site_link_is_not_markdown_escaped, test_card_layout_is_kept,
                  test_genre_names_are_escaped, test_records_header, test_search_card_is_html,
-                 test_search_card_without_release_date,
+                 test_search_card_without_release_date, test_href_http_only,
                  test_one_way_in):
         print("-- %s" % case.__name__)
         case()

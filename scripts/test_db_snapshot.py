@@ -136,6 +136,29 @@ def test_backup_script_keeps_the_token_out_of_ps():
             "every curl reads the header from stdin")
     _assert("$TOKEN" not in "".join(curls) and re.search(r"^umask 077", script, re.M),
             "no token in an argument, archives private")
+    _assert(re.search(r"^set -euo pipefail", script, re.M), "backup script runs with set -euo pipefail")
+    # parseJson is invoked under set -euo pipefail on responses without an 'error' key
+    funcs = re.search(r"(function parseJson\(\).*?function checkError\(\).*?\n\})", script, re.S)
+    _assert(funcs is not None, "parseJson and checkError present")
+    probe = subprocess.run(
+        ["bash", "-c", "set -euo pipefail; " + funcs.group(1) + "; out=$(checkError '{\"href\":\"ok\"}'); test -z \"$out\""],
+        capture_output=True, text=True)
+    _assert(probe.returncode == 0, "checkError survives missing key under set -euo pipefail")
+
+
+def test_special_chars_in_source_path(tmp):
+    """A path holding '?', '#' or '%' is URI-escaped before sqlite3.connect(..., uri=True)."""
+    src = os.path.join(tmp, "a?b#c%20.db")
+    conn = _live_db(src)
+    conn.execute("INSERT INTO pay (batch, amount) VALUES (7, 42)")
+    conn.commit()
+    conn.close()
+    dst = os.path.join(tmp, "escaped_copy.db")
+    snapshot(src, dst)
+    copy = sqlite3.connect(dst)
+    _assert(copy.execute("SELECT SUM(amount) FROM pay").fetchone()[0] == 42,
+            "source path with ?, #, % is copied cleanly")
+    copy.close()
 
 
 def main():
@@ -145,6 +168,7 @@ def main():
         test_copy_under_writes_is_consistent(tmp)
         test_missing_source_is_an_error_not_an_empty_db(tmp)
         test_broken_copy_is_refused_by_the_cli(tmp)
+        test_special_chars_in_source_path(tmp)
     print("all db_snapshot tests passed")
 
 

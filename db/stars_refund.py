@@ -31,6 +31,26 @@ STARS_SERVICE_TYPE = 'telegramStars'  # starsPaymentModule.STARS_SERVICE_TYPE (n
 PACK_SERVICE_TYPE = 'telegramStarsPack'  # db/click_packs.SERVICE_TYPE
 SERVICE_TYPES = (STARS_SERVICE_TYPE, PACK_SERVICE_TYPE)
 REFUNDED = 'refunded'
+SUBSCRIPTION_FLAGS = (  # stars_subscription.FLAGS (no app.service import here)
+    'stars_sub_until', 'stars_sub_charge', 'stars_sub_nonce', 'stars_sub_plan', 'stars_sub_cents')
+
+
+def _clear_subscription_flags(execute, user_id: int, charge_id: str, invoice_hash: str | None) -> None:
+    if not any(row[1] == 'flags' for row in execute("PRAGMA table_info(users)")):
+        return
+    row = execute(
+        "SELECT json_extract(COALESCE(flags, '{}'), '$.stars_sub_charge'), "
+        "json_extract(COALESCE(flags, '{}'), '$.stars_sub_nonce') "
+        "FROM users WHERE id = ?", (user_id,)).fetchone()
+    if row is None:
+        return
+    sub_charge, sub_nonce = row[0], row[1]
+    is_first = sub_charge is not None and str(sub_charge) == charge_id
+    is_renewal = bool(sub_nonce) and str(invoice_hash or '').startswith(str(sub_nonce) + ':')
+    if is_first or is_renewal:
+        execute(
+            "UPDATE users SET flags = json_remove(flags, %s) WHERE id = ?"
+            % ", ".join("'$.%s'" % key for key in SUBSCRIPTION_FLAGS), (user_id,))
 
 
 def apply_refund(charge_id, database=None, period=tariff_period):
@@ -44,13 +64,14 @@ def apply_refund(charge_id, database=None, period=tariff_period):
         connection.execute("BEGIN IMMEDIATE")
         back = "COALESCE(bundle_back, 0)" if payments.has_column(connection, 'bundle_back') else "0"
         payment = connection.execute(
-            "SELECT user_id, amount - " + back + ", service_type FROM payment_history "
+            "SELECT user_id, amount - " + back + ", service_type, invoice_hash FROM payment_history "
             "WHERE service_type IN (?, ?) AND invoice_id = ? AND status = 'paid'",
             SERVICE_TYPES + (str(charge_id),)).fetchone()
         if payment is None:
             connection.commit()
             return None
-        user_id, amount, service_type = int(payment[0]), int(payment[1] or 0), payment[2]
+        user_id, amount, service_type, invoice_hash = (
+            int(payment[0]), int(payment[1] or 0), payment[2], payment[3])
         connection.execute(
             "UPDATE payment_history SET status = ? WHERE service_type = ? AND invoice_id = ?",
             (REFUNDED, service_type, str(charge_id)))
@@ -79,6 +100,7 @@ def apply_refund(charge_id, database=None, period=tariff_period):
         connection.execute(
             "UPDATE user_tariff_cs SET balance = ?, time_left = ? WHERE uid = ?",
             (balance, time_left, user_id))
+        _clear_subscription_flags(connection.execute, user_id, str(charge_id), invoice_hash)
         connection.commit()
         return {'user_id': user_id, 'amount': amount, 'hours': hours,
                 'time_left': time_left, 'balance': balance, 'tariff_id': tariff_id, 'pack': 0}

@@ -15,6 +15,7 @@ system python3, not the bot's venv.
 import os
 import sqlite3
 import sys
+from urllib.parse import quote
 
 
 class SnapshotError(Exception):
@@ -27,7 +28,8 @@ def snapshot(src, dst):
         os.remove(dst)
     try:
         # mode=ro: a missing source fails here instead of becoming an empty db.
-        source = sqlite3.connect('file:%s?mode=ro' % src, uri=True, timeout=60)
+        source = sqlite3.connect('file:%s?mode=ro' % quote(os.path.abspath(src), safe='/'),
+                                 uri=True, timeout=60)
     except sqlite3.Error as e:
         raise SnapshotError('cannot open %s: %s' % (src, e))
     target = sqlite3.connect(dst)

@@ -42,7 +42,11 @@ def text(raw: str | None) -> str:
 
 
 def href(url: str | None) -> str:
-    return ''.join(_HREF_UNSAFE.get(ch, ch) for ch in str(url or '').strip())
+    """Escape a URL for href="...". Non-http(s) schemes (tg://, javascript:, data:) return ''."""
+    cleaned = str(url or '').strip()
+    if not re.match(r'https?://', cleaned, re.IGNORECASE):
+        return ''
+    return ''.join(_HREF_UNSAFE.get(ch, ch) for ch in cleaned)
 
 
 def visible_length(markup: str) -> int:
