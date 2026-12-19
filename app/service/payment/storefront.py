@@ -97,6 +97,14 @@ def tariffs_for_storefront(tariffs, current_tariff_id=0):
     return priced or rows
 
 
+def plan_price_button(button_label, price_label, is_current, language_code) -> str:
+    """Uniform price button label across Stars and CryptoBot storefronts."""
+    text = "%s — %s" % (button_label, price_label)
+    if is_current:
+        text += " (%s)" % get_message("curr_tariff", language_code).lower()
+    return text
+
+
 def showcase_tariff(tariffs):
     """The Relay row of the tariff table, or None."""
     return next((_tariff_dict(t) for t in tariffs or []

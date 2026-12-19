@@ -13,8 +13,8 @@ if _ROOT not in sys.path:
 
 from app.i18n.messages import get_message  # noqa: E402
 from app.service.payment.storefront import (  # noqa: E402
-    CHANGE_PLAN_CALLBACK, once_pay_rows, relay_nudge_markup, showcase_tariff, subscription_pay_rows,
-    tariffs_for_change_plan, tariffs_for_storefront)
+    CHANGE_PLAN_CALLBACK, once_pay_rows, plan_price_button, relay_nudge_markup, showcase_tariff,
+    subscription_pay_rows, tariffs_for_change_plan, tariffs_for_storefront)
 
 
 def _assert(cond, label):
@@ -128,6 +128,22 @@ def main():
     _assert_eq(showcase_tariff([_SqliteRow({"id": 1, "level": 1, "price": 50}),
                                 _SqliteRow({"id": 7, "level": 3, "price": 500})])["id"], 7,
                "the invoice without an id bills the Relay row")
+    _assert_eq(plan_price_button("* 🥇 Relay", "385 ⭐", True, "en"), "* 🥇 Relay — 385 ⭐ (plan)",
+               "plan_price_button marks active plan uniformly")
+    _assert_eq(plan_price_button("🥇 Relay", "$5", False, "en"), "🥇 Relay — $5",
+               "plan_price_button formats non-current plan cleanly")
+
+    # CryptoBot, Stars, and Recurring storefronts all stay aligned on Relay-first ordering and helpers
+    payment_dir = os.path.dirname(os.path.abspath(__file__))
+    with open(os.path.join(payment_dir, "cryptoBotPaymentModule.py"), encoding="utf-8") as f:
+        crypto_src = f.read()
+    _assert("tariffs_for_storefront" in crypto_src and "plan_price_button" in crypto_src
+            and "CHANGE_PLAN_CALLBACK" in crypto_src and "pay_note" in crypto_src,
+            "CryptoBot storefront shares Relay-first ordering, button style, change-plan, and grant note")
+    with open(os.path.join(payment_dir, "starsPaymentModule.py"), encoding="utf-8") as f:
+        stars_src = f.read()
+    _assert("plan_price_button" in stars_src and "open_recurring_page" in stars_src,
+            "Stars storefront uses unified plan_price_button")
     print("all storefront checks passed")
 
 

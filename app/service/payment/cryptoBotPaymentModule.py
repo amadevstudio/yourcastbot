@@ -14,6 +14,8 @@ from app.service.payment.paymentModule import (
 from app.service.payment import purchase
 from app.service.payment.offers import BUNDLES_CALLBACK, BUNDLES_CRYPTO, longest_bundle
 from app.service.payment.paymentSafeModule import money_text
+from app.service.payment.storefront import CHANGE_PLAN_CALLBACK, plan_price_button, tariffs_for_storefront
+from app.service.plan import channels as channel_plan
 from config import crypto_bot_api_key, crypto_bot_api_key_test
 from config import db_path
 from db.sqliteAdapter import SQLighter
@@ -58,7 +60,8 @@ def open_subscription_page(data: ControllerParams):
     page = get_amount_input_message(
         data['language_code'], tariff['id'], balance, time_left, notify_left)
     render_messages(data['chat_id'], [{
-        'type': 'text', 'text': page['message'], 'reply_markup': page['markup'],
+        'type': 'text', 'text': page['message'] + channel_plan.pay_note(data['chat_id'], data['language_code']),
+        'reply_markup': page['markup'],
         'disable_web_page_preview': True}])
 
 
@@ -151,6 +154,7 @@ def get_amount_input_message(language_code, tariff_id, balance, time_left, notif
             tariff_lvl = tariff['level']
             tariff_price = tariff['price']
 
+    for tariff in tariffs_for_storefront(tariffs, tariff_id):
         tariff_texts = get_tariff_description_and_button_text(
             tariff, {'id': tariff_id}, language_code)
 
@@ -159,10 +163,8 @@ def get_amount_input_message(language_code, tariff_id, balance, time_left, notif
 
         # кнопки
         cbd = {"tp": "bs_crbot_input", "pl": tariff['id']}  # the amount is the plan's, read on the tap
-        button_text = get_message("tariff_lvl" + str(tariff['level']), language_code) \
-            + " – $" + money_text(tariff['price'])
-        if tariff_id == tariff['id']:
-            button_text += " (" + get_message("curr_tariff", language_code).lower() + ")"
+        button_text = plan_price_button(
+            tariff_texts['button_text'], "$" + money_text(tariff['price']), tariff_id == tariff['id'], language_code)
         menu_keyboard.append([{'text': button_text, 'callback_data': cbd}])
 
     tariff_str = decode_tariff(tariff_lvl, language_code)
@@ -172,6 +174,10 @@ def get_amount_input_message(language_code, tariff_id, balance, time_left, notif
                            'callback_data': {'tp': BUNDLES_CALLBACK, 'pay': BUNDLES_CRYPTO}}])
     menu_keyboard.append([{'text': get_message('cryptobotOtherAmount', language_code),
                            'callback_data': {'tp': 'bs_crbot_input'}}])
+    running = tariff_id > 0 and time_left is not None and time_left > 0
+    if running:
+        menu_keyboard.append([{'text': get_message('tariffs', language_code),
+                               'callback_data': {'tp': CHANGE_PLAN_CALLBACK}}])
     menu_keyboard.append([go_back_inline_button(language_code)])
 
     result = {

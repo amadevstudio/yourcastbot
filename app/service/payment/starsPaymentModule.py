@@ -29,7 +29,7 @@ from app.service.payment.referral import invite_row
 from app.service.payment.offers import (
     BUNDLES_CALLBACK, BUNDLES_CRYPTO, charged_cents, longest_bundle, offer_open, plan_terms_open, prepaid_months_sold)
 from app.service.payment.storefront import (
-    CHANGE_PLAN_CALLBACK, plan_name, showcase_tariff, tariffs_for_storefront)
+    CHANGE_PLAN_CALLBACK, plan_name, plan_price_button, showcase_tariff, tariffs_for_storefront)
 from app.service.plan import channels as channel_plan
 from config import db_path, prepay_bundles
 from db import plan_grants
@@ -303,9 +303,8 @@ def get_sub_message(
         message_text += tariff_texts["text"] + "\n\n"
 
         stars_amount = stars_for_balance(tariff['price'], rate_x1000)
-        button_text = f"{tariff_texts['button_text']} — {stars_amount} ⭐"
-        if tariff_id == tariff['id']:
-            button_text += " (" + get_message("curr_tariff", language_code).lower() + ")"
+        button_text = plan_price_button(
+            tariff_texts['button_text'], f"{stars_amount} ⭐", tariff_id == tariff['id'], language_code)
         menu_keyboard.append([{
             'text': button_text,
             'callback_data': {'tp': 'bs_stars_pay', 'v': tariff['id']}
@@ -574,10 +573,11 @@ def open_recurring_page(data: ControllerParams):
     on the Stars page), and Patreon. A running Stars subscription shows its next
     charge instead of the plans: Telegram would charge two."""
     language_code = data['language_code']
-    tariff, _balance, _time_left, _notify_left = get_tariff_params_by_tg(data['chat_id'], purchase=True)
-    text = get_message('payRecurringBody', language_code)
+    tariff, _balance, time_left, _notify_left = get_tariff_params_by_tg(data['chat_id'], purchase=True)
+    text = get_message('payRecurringBody', language_code) + channel_plan.pay_note(data['chat_id'], language_code)
     menu_keyboard: list[list[InlineButtonData]] = []
     until = stars_subscription.until(data['chat_id'])
+    running = tariff['id'] > 0 and time_left is not None and time_left > 0
     if until:
         text += "\n\n" + get_message('starsSubActiveUntil', language_code).format(
             date=datetime.datetime.fromtimestamp(until).strftime('%d.%m.%Y'))
@@ -597,6 +597,9 @@ def open_recurring_page(data: ControllerParams):
                     stars=stars_for_balance(plan['price'], rate_x1000)),
                 'callback_data': {'tp': stars_subscription.OFFER_CALLBACK, 'v': plan['id']}}])
     menu_keyboard.append([{'text': get_message('payViaPatreon', language_code), 'callback_data': {'tp': 'bs_patr'}}])
+    if running:
+        menu_keyboard.append([{'text': get_message('tariffs', language_code),
+                               'callback_data': {'tp': CHANGE_PLAN_CALLBACK}}])
     menu_keyboard.append([go_back_inline_button(language_code)])
     render_messages(data['chat_id'], [{'type': 'text', 'text': text, 'reply_markup': menu_keyboard}])
 
