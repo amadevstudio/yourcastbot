@@ -24,6 +24,8 @@ if _ROOT not in sys.path:
 
 SENT = []  # (chat, text) the stub Telethon client was asked to send
 BLOCKED = set()  # chats that blocked the bot: Telethon raises UserIsBlockedError
+SESSIONS = []  # what each Telethon client was started with: never a session file
+FAIL_LOGIN = []  # non-empty: the Telethon login fails (no network)
 
 
 def _assert(cond, label):
@@ -44,10 +46,12 @@ def _stub_telethon():
     class TelegramClient:
         loop = Loop()
 
-        def __init__(self, *args, **kwargs):
-            pass
+        def __init__(self, session, *args, **kwargs):
+            SESSIONS.append(session)
 
         def start(self, **kwargs):
+            if FAIL_LOGIN:
+                raise ConnectionError("Telegram is unreachable")
             return self
 
         def __enter__(self):
@@ -65,8 +69,10 @@ def _stub_telethon():
     telethon.TelegramClient = TelegramClient
     custom = types.ModuleType("telethon.tl.custom")
     custom.Button = types.SimpleNamespace(inline=lambda *args: None)
+    sessions = types.ModuleType("telethon.sessions")
+    sessions.MemorySession = lambda: "memory"  # credit.telegram_bot: no session file to share
     sys.modules.update({"telethon": telethon, "telethon.tl": types.ModuleType("telethon.tl"),
-                        "telethon.tl.custom": custom})
+                        "telethon.tl.custom": custom, "telethon.sessions": sessions})
 
 
 def _database():
@@ -121,13 +127,16 @@ def _ref_id(path, tg):
         conn.close()
 
 
-def _run(script, argv):
-    saved = (sys.argv[:], os.getcwd())
+def _run(script, argv, stdin=""):
+    """The script as the admin process runs it (webhooks.run_script): argv, and the input on stdin."""
+    import io
+    saved = (sys.argv[:], os.getcwd(), sys.stdin)
     sys.argv = [script] + argv
+    sys.stdin = io.StringIO(stdin)
     try:
         runpy.run_path(os.path.join(_ROOT, "scripts", "payment", script), run_name="__main__")
     finally:
-        sys.argv, cwd = saved
+        sys.argv, cwd, sys.stdin = saved
         os.chdir(cwd)
 
 
@@ -158,7 +167,7 @@ def _crypto(invoice_id, tg, cents, plan=None, months=None, discount=None, invoic
         "status": "paid", "payload": json.dumps(payload)}, **(invoice or {}))})
     key = hashlib.sha256(token).digest()
     signature = hmac.new(key, body.encode("utf-8"), hashlib.sha256).hexdigest()
-    _run("cryptoBot.py", [_ROOT, _b64(body), _b64(json.dumps({"Crypto-Pay-Api-Signature": signature}))])
+    _run("cryptoBot.py", [_ROOT], _b64(body) + "\n" + _b64(json.dumps({"Crypto-Pay-Api-Signature": signature})) + "\n")
 
 
 def _robokassa(inv_id, tg, summa, sign=True):
@@ -166,7 +175,7 @@ def _robokassa(inv_id, tg, summa, sign=True):
     params = {"OutSum": summa, "InvId": str(inv_id), "Shp_summa": summa, "Shp_uid": str(tg)}
     base = "%s:%s:%s:Shp_summa=%s:Shp_uid=%s" % (summa, inv_id, config.payment_p2_test, summa, tg)
     params["SignatureValue"] = hashlib.md5(base.encode()).hexdigest().upper() if sign else "0" * 32
-    _run("subscription_income.py", [_b64(json.dumps(params)), _ROOT])
+    _run("subscription_income.py", ["-", _ROOT], _b64(json.dumps(params)) + "\n")
 
 
 def main():
@@ -260,6 +269,20 @@ def main():
             _assert(_balance(path, payer)[0] == 500, "blocked payer, invoice %d: credited" % invoice)
             _assert(_ref_id(path, payer) is None and any(chat == inviter for chat, _ in SENT),
                     "blocked payer, invoice %d: the inviter is awarded and told" % invoice)
+
+        # the login fails (no network): the payment and the inviter's award stay, only the notices go
+        for invoice, payer, inviter, pay in ((80, 6030, 6031, lambda: _crypto(80, 6030, 500)),
+                                             (9005, 6032, 6033, lambda: _robokassa(9005, 6032, "5.0"))):
+            _invite(path, payer, inviter)
+            FAIL_LOGIN.append(1)
+            try:
+                pay()
+            finally:
+                FAIL_LOGIN.clear()
+            _assert(_balance(path, payer)[0] == 500 and _ref_id(path, payer) is None,
+                    "no Telegram, invoice %d: credited and the inviter awarded" % invoice)
+        _assert(SESSIONS and all(session == "memory" for session in SESSIONS),
+                "every webhook's client keeps its session in memory: no file two webhooks share")
 
         _robokassa(9004, 6027, "0.004")
         _assert(_charged(path, 9004) is None, "a Robokassa amount under a cent is no payment (it was 0, paid)")

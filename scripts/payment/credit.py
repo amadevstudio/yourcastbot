@@ -33,6 +33,18 @@ def credit_once(tg_id, service: str, invoice_id, cents: int, invoice_hash=None, 
         db.close()
 
 
+def telegram_bot():
+    """The bot's Telethon client for a webhook's notices, its session in memory only.
+
+    The scripts shared session files ('www-data', 'yourcastbot': SQLite in DELETE mode): two
+    webhooks at once failed with "database is locked", the CryptoBot one before its credit.
+    Started after the credit: a login that fails loses a notice, never a payment."""
+    from telethon import TelegramClient
+    from telethon.sessions import MemorySession
+    return TelegramClient(MemorySession(), config.app_api_id, config.app_api_hash).start(
+        bot_token=config.token)
+
+
 def notify(bot, coroutine, what: str) -> bool:
     """Run one Telegram notice of a payment already credited; a failure is logged, never raised.
 

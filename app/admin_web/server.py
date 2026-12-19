@@ -462,9 +462,26 @@ app.include_router(api)
 
 
 # Payment webhooks at the paths the PHP listeners had (webhooks.py): outside /api, no admin session
+async def _bounded_body(request: Request, limit: int) -> bytes | None:
+    """The request's body, None past `limit` bytes (read no further: a body has no size of its own)."""
+    try:
+        if int(request.headers.get("content-length") or 0) > limit:
+            return None
+    except ValueError:
+        return None
+    body = bytearray()
+    async for chunk in request.stream():
+        body += chunk
+        if len(body) > limit:
+            return None
+    return bytes(body)
+
+
 @app.post(webhooks.CRYPTOBOT_PATH)
 async def cryptobot_webhook(request: Request):
-    body = await request.body()
+    body = await _bounded_body(request, webhooks.MAX_BODY)
+    if body is None:
+        return PlainTextResponse("", status_code=413)
     status, text = await run_in_threadpool(
         webhooks.cryptobot, body, request.headers.get("crypto-pay-api-signature", ""))
     return PlainTextResponse(text, status_code=status)

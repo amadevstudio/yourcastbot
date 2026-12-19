@@ -424,9 +424,18 @@ Revenue and payers on the admin pages count every payment, as before. Locks:
   never by PHP: PHP 7.4 on the server is open to PHP2Shell (2026-10). nginx
   (`deploy/nginx-yourcast-php.conf`, installed by CD) proxies the two paths,
   lets only Robokassa's addresses reach the Result URL, answers 404 to any
-  other `.php` and hides `.git` (the site folder is a git checkout). The
-  scripts get the arguments PHP gave them. Lock:
-  `python app/admin_web/test_admin_web.py` (needs the bot's requirements).
+  other `.php` and hides `.git` (the site folder is a git checkout).
+  A request costs a process only when it can be a payment (2026-12-19: 40
+  unsigned POSTs held the admin's whole thread pool): a CryptoBot body is at
+  most 64 KB and its signature is checked in the admin process first
+  (`webhook_input.crypto_signed`; the script checks it again), at most four
+  scripts run at once (503 past them; CryptoBot retries), and the input goes
+  on stdin, never argv. The scripts keep their Telethon session in memory
+  (`credit.telegram_bot`: two webhooks at once locked the shared session file,
+  the CryptoBot one before its credit) and log in after the credit and the
+  inviter's award: no Telegram loses a notice, never a payment. Locks:
+  `python app/admin_web/test_admin_web.py`, `python scripts/payment/test_webhook_credit.py`
+  (bot requirements).
 - What a webhook credits is checked against what was paid (2026-12-19):
   CryptoBot's payload `amount` is whole cents above 0; a dollar invoice
   (`currency_type` fiat) credits its terms only when the invoice's own `amount`

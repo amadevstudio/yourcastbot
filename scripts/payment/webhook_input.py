@@ -54,3 +54,28 @@ def robokassa_result(raw: str) -> Optional[dict[str, Any]]:
     if any(key not in params for key in needed):
         return None
     return params
+
+
+def crypto_net(params: dict) -> str:
+    """'testnet' when the invoice's own payload says so (the bot's testnet invoices), else 'mainnet'."""
+    try:
+        inner = json.loads(params["payload"]["payload"])
+    except (KeyError, TypeError, ValueError):
+        return "mainnet"
+    return "testnet" if isinstance(inner, dict) and inner.get("net") == "testnet" else "mainnet"
+
+
+def crypto_signed(body_text: str, signature: str, server: bool, mainnet_key, testnet_key) -> bool:
+    """Is this CryptoBot webhook signed with the key of its net (Crypto Pay API: HMAC-SHA256 of
+    the raw body with SHA-256 of the token)? A testnet invoice on the server is not (testnet
+    coins are free). The admin process asks this before it starts the script: an unsigned
+    request costs no process; the script checks it again."""
+    from lib.api.payment.cryptoBotApi import CryptoBotApi
+    parsed = crypto_invoice(body_text, "{}")
+    if parsed is None:
+        return False
+    net = crypto_net(parsed[0])
+    if net == "testnet" and server:
+        return False
+    key = testnet_key if net == "testnet" else mainnet_key
+    return CryptoBotApi(key or "", net).isDataSignatureCorrect(body_text, signature or "")

@@ -10,7 +10,6 @@
 # sudo chmod u+x /home/yourcast/yourcast/scripts/payment/subscription_income.py
 
 
-from telethon import TelegramClient  # , events
 from telethon.tl.custom import Button
 
 import hashlib
@@ -25,7 +24,6 @@ import base64
 
 bot_path = str(sys.argv[2])
 
-# python scripts/subscription_income.py '{"out_summ":"367.14","OutSum":"367.14","inv_id":"3","InvId":"3","crc":"D0DE7F8580F03B6CD32AE70275527C6F","SignatureValue":"D0DE7F8580F03B6CD32AE70275527C6F","PaymentMethod":"Qiwi","IncSum":"402.57","IncCurrLabel":"Qiwi40QiwiRM","IsTest":"1","EMail":"","Fee":"0.0","Shp_summa":"5.0","Shp_uid":"6070615"}'
 sys.path.insert(1, bot_path)
 
 import config
@@ -35,9 +33,11 @@ from app.i18n.messages import get_message
 from app.service.payment.paymentSafeModule import get_tariff_info_message, decode_tariff, award_referrer_for_payment
 from scripts.payment.webhook_input import robokassa_result
 from lib.tools.money import cents
-from scripts.payment.credit import credit_once, notify
+from scripts.payment.credit import credit_once, notify, telegram_bot
 
-getps = base64.b64decode(sys.argv[1]).decode('utf-8')
+# the query parameters, base64: '-' reads them from stdin (the admin process: argv has a size limit
+# and is visible to every local user in the process list)
+getps = base64.b64decode(sys.stdin.read().strip() if sys.argv[1] == '-' else sys.argv[1]).decode('utf-8')
 
 isOk = False
 output = ""
@@ -81,14 +81,10 @@ try:
 	hash_object = hashlib.md5(res.encode())
 	signature = hash_object.hexdigest().upper()
 	crc_norm = str(crc).upper()
-	app_id = config.app_api_id
-	api_hash = config.app_api_hash
-	bot_token = config.token
 
 	if len(signature) != len(crc_norm) or not hmac.compare_digest(signature, crc_norm):
 		output = "bad sign\n"
-		bot = TelegramClient(
-			'yourcastbot', app_id, api_hash).start(bot_token=bot_token)
+		bot = telegram_bot()
 
 		# an unsigned request names any uid: it reaches the creator only, never that
 		# chat (anyone could make the bot write to anyone) and makes no users row
@@ -177,9 +173,18 @@ async def notify_refer(refer_id, message):
 	message = await bot.send_message(int(refer_id), message, parse_mode="HTML")
 
 if isOk:
+	# the inviter's award before any Telegram call: a login that fails loses a notice, never the award
 	try:
-		bot = TelegramClient(
-			'yourcastbot', app_id, api_hash).start(bot_token=bot_token)
+		refer_id, refer_message = award_referrer_for_payment(user['telegramId'])
+	except Exception as e:
+		refer_id, refer_message = None, None
+		if config.server:
+			with open(payment_log_path, 'a+') as pfl:
+				pfl.write("%s %s: robokassa referral award failed\n" % (type(e).__name__, e))
+		else:
+			print(e, flush=True)
+	try:
+		bot = telegram_bot()
 
 		message = "New robokassa income uid=%s inv=%s" % (
 			params.get("Shp_uid"), inv_id)
@@ -198,10 +203,9 @@ if isOk:
 					psl.write(
 						"robokassa paid uid=%s inv=%s\n" % (
 							params.get("Shp_uid"), inv_id))
-		refer_id, message = award_referrer_for_payment(user['telegramId'])
-		if message is not None:
+		if refer_message is not None:
 			with bot:
-				notify(bot, notify_refer(refer_id, message), "inviter")
+				notify(bot, notify_refer(refer_id, refer_message), "inviter")
 
 	except Exception as e:
 		exc_type, exc_obj, exc_tb = sys.exc_info()
