@@ -1,7 +1,7 @@
 import datetime
 import time
 
-from app.service.payment.patreonPaymentModule import check_patreon_accounts
+from app.service.payment.patreonPaymentModule import check_patreon_accounts_safely
 
 
 def patreon_watcher(update_time):
@@ -15,4 +15,4 @@ def patreon_watcher(update_time):
             wait_seconds = 3600
         time.sleep(wait_seconds)
         time.sleep(1)  # bcs of repeats in 1 second
-        check_patreon_accounts()
+        check_patreon_accounts_safely()

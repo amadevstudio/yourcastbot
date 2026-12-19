@@ -1,6 +1,7 @@
 import calendar
 import datetime
 import threading
+import time
 from typing import Any
 
 import requests
@@ -143,6 +144,7 @@ def check_patreon_accounts(initiator=None):
     creator = normal_email(creator_email)
     patrons[creator] = {
         "cents": 100,
+        "last_charge_status": "Paid",
     }
 
     db = SQLighter(db_path)
@@ -166,8 +168,10 @@ def check_patreon_accounts(initiator=None):
         if patron_email in patrons:
             patron = patrons[patron_email]
 
-            # TODO: check if patron active and update status
-            # if active:
+            # an active patron whose last charge did not go through (declined, refunded, pending,
+            # fraud) has not paid this month: the pledge is a promise, not money
+            if patron.get('last_charge_status') != 'Paid':
+                continue
 
             last_update = data['last_replenishment']
             user_id = data['user_id']
@@ -200,6 +204,7 @@ def check_patreon_accounts(initiator=None):
                                 or today.day >= last_date.day
                                 or today.day == calendar.monthrange(today.year, today.month)[1])
                 ):
+                    db.close()
                     # посылаем инициатору сообщение, что уже было пополнено в этом месяце
                     if initiator is not None:
                         if initiator['telegramId'] == user['telegramId']:
@@ -219,7 +224,8 @@ def check_patreon_accounts(initiator=None):
             paid_cents = int(patron['cents'])
             if not patreon_ledger.credit_month(
                     user['id'], today.strftime("%Y-%m"), cents, paid_cents,
-                    today.isoformat(), database=db_path):
+                    today.isoformat(), database=db_path,
+                    payer=patreon_ledger.payer_keys(patron.get('id'), patron_email)):
                 db.close()
                 if initiator is not None and initiator['telegramId'] == user['telegramId']:
                     initiator_answer = get_message(
@@ -232,6 +238,8 @@ def check_patreon_accounts(initiator=None):
 
             tariff = db.getTariffById(current_subscription['tariff_id'])
             db.close()
+            if tariff is None:  # no plan (tariff 0): the message names none; it killed the watcher
+                tariff = {'level': 0, 'price': 0}
 
             tariff_str = decode_tariff(tariff['level'], user['lang'])
 
@@ -321,6 +329,7 @@ def load_patrons() -> dict[str, Any] | None:
                 continue
 
             members[patron_email.lower()] = {
+                'id': member.get('id'),
                 'cents': attributes.get('currently_entitled_amount_cents') or 0,
                 'status': attributes.get('patron_status'),
                 'last_charge_date': attributes.get('last_charge_date'),
@@ -335,10 +344,46 @@ def load_patrons() -> dict[str, Any] | None:
     return members
 
 
+# One check at a time (each reads every page of the campaign's members), and a chat asks at most
+# once in FORCE_EVERY seconds: a tap started a thread every time.
+FORCE_EVERY = 600
+_check_lock = threading.Lock()
+_forced_at: dict[int, float] = {}
+
+
+def force_allowed(chat_id, now=None) -> bool:
+    now = time.monotonic() if now is None else now
+    with _check_lock:
+        for chat, at in list(_forced_at.items()):
+            if now - at >= FORCE_EVERY:
+                del _forced_at[chat]
+        if int(chat_id) in _forced_at:
+            return False
+        _forced_at[int(chat_id)] = now
+        return True
+
+
+def check_patreon_accounts_safely(initiator=None) -> None:
+    """The check, never raising (the hourly watcher died on an exception and took the bot role
+    with it) and never two at once (a second waits for the first)."""
+    with _running:
+        try:
+            check_patreon_accounts(initiator=initiator)
+        except Exception as e:
+            logger.err("Patreon check failed", e)
+
+
+_running = threading.Lock()
+
+
 # пользователь решил обновить вручную
 def patreon_force_watcher(data: ControllerParams):
+    if not force_allowed(data['chat_id']):
+        notify(data['callback'], data['message'], get_message('updateInProgress', data['language_code']))
+        return
     notify(data['callback'], data['message'], get_message('updateInProgress', data['language_code']))
     one_fire_watcher = threading.Thread(
-        target=check_patreon_accounts,
-        kwargs={'initiator': {"telegramId": data['chat_id'], "language_code": data['language_code']}})
+        target=check_patreon_accounts_safely,
+        kwargs={'initiator': {"telegramId": data['chat_id'], "language_code": data['language_code']}},
+        daemon=True)
     one_fire_watcher.start()
