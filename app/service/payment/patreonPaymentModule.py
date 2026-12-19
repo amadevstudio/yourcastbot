@@ -234,12 +234,12 @@ def check_patreon_accounts(initiator=None):
                 continue
             analytics_events.track(user['telegramId'], 'payment', {
                 'method': 'patreon', 'amount_cents': paid_cents})
-            refer_tg_id, award_message = award_referrer_for_payment(user['telegramId'])
-            if award_message is not None:
-                try:
+            try:
+                refer_tg_id, award_message = award_referrer_for_payment(user['telegramId'], database=db_path)
+                if award_message is not None:
                     outer_sender(refer_tg_id, [{'type': 'text', 'text': award_message}])
-                except Exception as e:
-                    logger.warn("patreon referral award notice:", type(e).__name__)
+            except Exception as e:
+                logger.warn("patreon referral award:", type(e).__name__, e)
 
             message = get_message("balanceFromPatreonAdded", user['lang'])
 

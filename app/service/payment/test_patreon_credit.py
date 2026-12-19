@@ -315,9 +315,8 @@ def test_patreon_referral_award(patreon):
 
     patrons = {'ref@example.com': {'id': 'm-ref', 'cents': 500, 'last_charge_status': 'Paid'}}
     awarded = []
-    from app.service.payment import paymentSafeModule
     try:
-        with patch.object(patreon, 'db_path', path), patch.object(paymentSafeModule, 'db_path', path), \
+        with patch.object(patreon, 'db_path', path), \
                 patch.object(patreon, 'special_paid_emails', []), \
                 patch.object(patreon, 'load_patrons', return_value=patrons), \
                 patch.object(patreon, 'outer_sender', lambda tg, msgs: awarded.append((tg, msgs))), \

@@ -194,7 +194,7 @@ def notify_count_after_referral(notify_count, bonus) -> int:
     return int(notify_count) + int(bonus)
 
 
-def award_referrer_for_payment(invitee_tg_id):
+def award_referrer_for_payment(invitee_tg_id, database=None):
     """(referrer chat id, message) for an invitee's payment, or (None, None).
 
     Once per invitee, whatever the pay method: the referrer is taken off the
@@ -202,17 +202,18 @@ def award_referrer_for_payment(invitee_tg_id):
     payment awards nothing. A crash in between loses one bonus, never doubles it.
     """
     from db.tariff_rows import ever_paid
-    if not ever_paid(invitee_tg_id, db_path):
+    target = db_path if database is None else database
+    if not ever_paid(invitee_tg_id, target):
         # a top-up below any plan's price is no payment for a plan: the inviter waits for one
         return None, None
-    db = SQLighter(db_path)
+    db = SQLighter(target)
     try:
         refer_tg_id = db.claim_referrer(invitee_tg_id)
     finally:
         db.close()
     if refer_tg_id is None:
         return None, None
-    return refer_tg_id, giveAward(refer_tg_id, invitee_tg_id, 'replenished')
+    return refer_tg_id, giveAward(refer_tg_id, invitee_tg_id, 'replenished', database=target)
 
 
 # Дать подарок за приглашение или начало использование
@@ -271,11 +272,11 @@ def _award_row(mode, current, granted, db):
             "award_with_s_subscribed")
 
 
-def giveAward(refer_tg_id, refered_tg_id, mode, invited=False):
+def giveAward(refer_tg_id, refered_tg_id, mode, invited=False, database=None):
     if not mode:
         mode = 'reged'
 
-    db = SQLighter(db_path)
+    db = SQLighter(db_path if database is None else database)
     user = db.get_user_by_tg(refer_tg_id)
 
     if user is None:
