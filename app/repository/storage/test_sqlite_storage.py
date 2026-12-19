@@ -128,8 +128,33 @@ def test_migration(db, tmp):
                True, "no shelves (fresh install) still marks the move done")
 
 
+def test_claim_once(db):
+    """One caller in the window, whoever runs at once: the read and the write were two
+    transactions, so two processes both read nothing and both ran the job."""
+    import threading
+    now = 1_800_000_000.0
+    wins = []
+    start = threading.Barrier(8)
+
+    def claim():
+        start.wait()
+        wins.append(telegram_cache.claim_once("cover:x", 3600, now=now, database=db))
+
+    threads = [threading.Thread(target=claim) for _ in range(8)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+    _assert_eq(wins.count(True), 1, "eight at once: one claims")
+    _assert_eq(telegram_cache.claim_once("cover:x", 3600, now=now + 3599, database=db), False,
+               "inside the window: no")
+    _assert_eq(telegram_cache.claim_once("cover:x", 3600, now=now + 3601, database=db), True,
+               "after it: the next window")
+
+
 def main():
     tmp = tempfile.mkdtemp(prefix="yourcast_sqlite_storage_")
+    test_claim_once(os.path.join(tmp, "once.sqlite"))
     test_menu_states(os.path.join(tmp, "fsm.sqlite"))
     test_cache_expiry(os.path.join(tmp, "cache.sqlite"))
     test_migration(os.path.join(tmp, "migrate.sqlite"), tmp)

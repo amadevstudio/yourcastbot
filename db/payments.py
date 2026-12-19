@@ -96,7 +96,8 @@ def brought_share(chat_id, database=None, now=None) -> float:
         database = config.db_path
     now = time.time() if now is None else now
     since = time.strftime('%Y-%m-%d %H:%M:%S', time.localtime(now - BROUGHT_DAYS * 86400))
-    connection = sqlite3.connect(database)
+    from db.connection import connect_sqlite
+    connection = connect_sqlite(database)
     try:
         user = connection.execute("SELECT id, flags, created_at FROM users WHERE telegramId = ?",
                                   (int(chat_id),)).fetchone()
@@ -118,8 +119,10 @@ def brought_share(chat_id, database=None, now=None) -> float:
         if source == 'affiliate' and (user[2] or '') >= affiliate_since:
             share *= 1.0 - config.affiliate_commission
         return share
-    except sqlite3.OperationalError:  # a minimal database without these tables
-        return 1.0
+    except sqlite3.OperationalError as e:
+        if 'no such' in str(e):  # a minimal database without these tables or columns
+            return 1.0
+        raise  # 1.0 is the most a budget gives: a busy database is no reason for it
     finally:
         connection.close()
 

@@ -1021,6 +1021,15 @@ Rules:
   the manual refresh per feed. Locks: `python db/test_send_outbox.py`,
   `python app/core/balancers/test_record_balancer.py`,
   `python app/core/sender/test_record_delivery.py`.
+- **Outbox reads take no write lock.** The table, its index and the old
+  circle rows' fix run once per process and database (`outbox.ensure_table`);
+  they ran on every connection, and the fix's UPDATE locked the database for
+  writers even when it matched nothing. A background job's "once per window"
+  (`telegram_cache.claim_once`) is one upsert: two processes never both claim
+  it. `payments.brought_share` reads a busy database as an error, never as the
+  full budget. Locks: `python db/test_send_outbox.py`,
+  `python app/repository/storage/test_sqlite_storage.py`,
+  `python db/test_brought_share.py`.
 - **Claim order.** Clicks newest first (the person is waiting now).
   Circle oldest first: one row per episode, one in flight per channel, so
   a catch-up arrives in order and an old row is never passed forever.
