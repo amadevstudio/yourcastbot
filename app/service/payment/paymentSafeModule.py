@@ -153,12 +153,14 @@ def apply_balance_replenishment(db: SQLighter, user, amount_cents: int) -> Payme
     }
 
 
-def get_tariff_params_by_tg(telegram_id: int, purchase=False) -> Tuple[TariffParams, int, int, int]:
+def get_tariff_params_by_tg(
+        telegram_id: int, purchase=False, database=None) -> Tuple[TariffParams, int, int, int]:
     """(tariff, balance, hours left, deliveries left). `purchase`: as the pages that sell a plan see it,
     where a grant's plan (db/plan_grants.py) is no plan (what is bought replaces it): its balance only."""
-    db = SQLighter(db_path)
+    target = db_path if database is None else database
+    db = SQLighter(target)
     subscription = db.getUserSubscriptionByTg(telegram_id)
-    if subscription is not None and purchase and plan_grants.active_kind(telegram_id):
+    if subscription is not None and purchase and plan_grants.active_kind(telegram_id, database=target):
         subscription = {"tariff_id": 0, 'balance': subscription['balance'], 'time_left': 0, 'notify_count': 0}
     if subscription is None:
         subscription = {
@@ -276,7 +278,8 @@ def giveAward(refer_tg_id, refered_tg_id, mode, invited=False, database=None):
     if not mode:
         mode = 'reged'
 
-    db = SQLighter(db_path if database is None else database)
+    target = db_path if database is None else database
+    db = SQLighter(target)
     user = db.get_user_by_tg(refer_tg_id)
 
     if user is None:
@@ -357,7 +360,7 @@ def giveAward(refer_tg_id, refered_tg_id, mode, invited=False, database=None):
         # message += get_message("award_welcome", language_code)
 
     db.close()
-    tariff, balance, time_left, notify_left = get_tariff_params_by_tg(refer_tg_id)
+    tariff, balance, time_left, notify_left = get_tariff_params_by_tg(refer_tg_id, database=target)
     tariff_str = decode_tariff(tariff['level'], language_code)
     message += "\n\n" + get_tariff_info_message(
         tariff_str, balance, tariff['price'], time_left, notify_left, language_code)
