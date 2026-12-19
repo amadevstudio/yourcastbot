@@ -682,16 +682,88 @@ def test_nginx_php_snippet():
         _assert_eq("allow %s;" % ip in snippet, True, "nginx lets Robokassa's %s in" % ip)
 
 
+def test_session_security(path):
+    """The cookie's key is not the bot's token; logout ends every cookie of its admin; a removed
+    admin's cookie opens nothing; a session in use is renewed; a crafted cookie is a 401."""
+    from app.admin_web import server
+    original = config.db_path, config.server, config.admin_session_secret, config.token
+    config.db_path, config.server, config.admin_session_secret = path, False, ""
+    auth._stored_secret.clear()
+    auth._login_attempts.clear()
+    try:
+        token = auth.sign_session(1, "ops@yourcast.test")
+        config.token = "another:bot-token"
+        _assert_eq(auth.read_session(token) is not None, True, "the cookie does not depend on the bot's token")
+        old_key = hashlib.sha256(("yc-admin|" + "another:bot-token").encode()).digest()
+        import hmac as _hmac
+        import json as _json
+        body = _json.dumps({"id": 1, "mail": "ops@yourcast.test", "exp": int(time.time()) + 3600,
+                            "v": auth.session_version(1)}, separators=(",", ":")).encode()
+        forged = body.hex() + "." + _hmac.new(old_key, body, hashlib.sha256).hexdigest()
+        _assert_eq(auth.read_session(forged), None, "a cookie signed with the token's key is refused")
+        _assert_eq(auth.read_session(body.hex() + ".é" + "0" * 63), None,
+                   "a signature with non-ASCII is refused, not a 500")
+
+        client = TestClient(app)
+        _assert_eq(client.post("/api/login", json={"mail": "ops@yourcast.test", "password": "secret"}).status_code,
+                   200, "login")
+        stolen = client.cookies.get(auth.COOKIE_NAME)
+        _assert_eq(client.get("/api/me").status_code, 200, "the session works")
+        _assert_eq(client.post("/api/logout").status_code, 200, "logout")
+        thief = TestClient(app)
+        thief.cookies.set(auth.COOKIE_NAME, stolen)
+        _assert_eq(thief.get("/api/me").status_code, 401, "a copy of a logged-out cookie opens nothing")
+
+        client = TestClient(app)
+        client.post("/api/login", json={"mail": "ops@yourcast.test", "password": "secret"})
+        aged = auth.sign_session(1, "ops@yourcast.test", now=time.time() - auth.SESSION_TTL_SEC * 0.75)
+        client.cookies.set(auth.COOKIE_NAME, aged)
+        renewed = client.get("/api/me")
+        _assert_eq((renewed.status_code, auth.COOKIE_NAME in renewed.headers.get("set-cookie", "")), (200, True),
+                   "a session past half its day is renewed")
+        conn = SQLighter(path).connection
+        conn.execute("UPDATE admins SET id = 99 WHERE id = 1")
+        conn.commit()
+        _assert_eq(client.get("/api/me").status_code, 401, "a removed admin's cookie opens nothing")
+        conn.execute("UPDATE admins SET id = 1 WHERE id = 99")
+        conn.commit()
+
+        class Peer:
+            def __init__(self, host, real):
+                self.client = type("C", (), {"host": host})()
+                self.headers = {"x-real-ip": real}
+        _assert_eq(server._client_ip(Peer("203.0.113.5", "10.0.0.1")), "203.0.113.5",
+                   "X-Real-IP from anyone but nginx is not believed")
+        _assert_eq(server._client_ip(Peer("127.0.0.1", "198.51.100.7")), "198.51.100.7",
+                   "from nginx it is the client's address")
+
+        for i in range(server.MAX_ACCOUNT_ATTEMPTS):
+            spread = TestClient(app, headers={"X-Real-IP": "192.0.2.%d" % i})
+            spread.post("/api/login", json={"mail": "ops@yourcast.test", "password": "guess%d" % i})
+        late = TestClient(app, headers={"X-Real-IP": "192.0.2.250"})
+        _assert_eq(late.post("/api/login", json={"mail": "ops@yourcast.test", "password": "secret"}).status_code,
+                   429, "guesses spread over addresses stop at the account's limit")
+    finally:
+        config.db_path, config.server, config.admin_session_secret, config.token = original
+        auth._stored_secret.clear()
+        auth._login_attempts.clear()
+
+
 def main():
+    from app.admin_web import server
+    server.TRUSTED_PROXIES.add("testclient")  # the test client stands for nginx
+    tmpdir = tempfile.mkdtemp(prefix="yourcast_admin_web_")
+    config.db_path = os.path.join(tmpdir, "auth.db")  # sessions keep their key and versions in the database
+    auth._stored_secret.clear()
     test_auth_roundtrip()
     test_login_rate_limit()
     test_payment_scripts_no_debug_side_effects()
     test_payment_webhooks()
     test_nginx_php_snippet()
     test_feed_probe()
-    tmpdir = tempfile.mkdtemp(prefix="yourcast_admin_web_")
     path = os.path.join(tmpdir, "admin.db")
     _prepare(path)
+    test_session_security(path)
     test_queries_and_mailer(path)
     test_http(path)
     test_mail_upload_http()

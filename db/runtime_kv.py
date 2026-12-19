@@ -110,6 +110,19 @@ def items_with_prefix(prefix, database=None):
         conn.close()
 
 
+def setdefault_kv(key, value, database=None):
+    """The key's value; `value` is stored first when there is none (one statement: two
+    processes asking at once get the same value)."""
+    conn = _connect(database)
+    try:
+        conn.execute(
+            "INSERT OR IGNORE INTO bot_runtime_kv (key, value) VALUES (?, ?)", (str(key), str(value)))
+        return conn.execute(
+            "SELECT value FROM bot_runtime_kv WHERE key = ?", (str(key),)).fetchone()["value"]
+    finally:
+        conn.close()
+
+
 def incr_kv(key, database=None):
     """Atomically increment an integer value, starting from 0."""
     conn = _connect(database)
