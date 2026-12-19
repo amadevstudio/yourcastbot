@@ -234,6 +234,20 @@ Lock: `python app/jobs/test_payment_effects.py` (CD gate).
   message says so and where to turn them off; a renewal, a top-up with no plan
   running or a chat that chose off hears nothing.
 
+## Paid for a plan
+
+"Paid" (`tariff_rows.ever_paid`, `paid_for_days`: a plan paid for, its AI hours
+and budget, better models, half the days back on a downgrade, the trial offer,
+the inviter's award) needs a payment charged at least the cheapest plan's price
+(`payments.plan_payment_sql`: `status = 'paid'`, no pack, `COALESCE(charged,
+amount) >= MIN(tariffs.price > 0)`). A CryptoBot top-up of $0.01 used to turn
+the welcome Relay into a paid Relay (audit 2026-12-18). A Patreon credit counts
+as its payment row; a `last_replenishment` alone only from before Patreon wrote
+rows (`PATREON_ROWS_SINCE`, 2026-10-24), so a pledge of nothing is not paid.
+The inviter's award waits for such a payment (`ref_id` is kept until then).
+Revenue and payers on the admin pages count every payment, as before. Locks:
+`python db/test_tariff_rows.py` (CD gate), `python app/service/payment/test_referral_award.py`.
+
 ## Referrals, paywall, prepaid months, win-back
 
 - A payment awards the inviter once per invitee, whatever the pay method

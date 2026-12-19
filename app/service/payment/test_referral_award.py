@@ -111,9 +111,20 @@ def _payment_awards_once():
         db.register_new_user(1001, 'en')
         db.register_new_user(1002, 'en', 1001)
         db.register_new_user(1003, 'en', 1003)
+        db.register_new_user(1004, 'en', 1001)
         db.subscribeUserToTariffByTg(1001, 3, 0, 10, -1)
+        db.connection.executescript("""
+            CREATE TABLE payment_history (user_id INTEGER, service_type TEXT, invoice_id TEXT, invoice_hash TEXT,
+                status TEXT, amount INTEGER, datetime TEXT, charged INTEGER);
+            INSERT INTO payment_history SELECT id, 'cryptoBot', 'a', NULL, 'paid', 500, '2026-12-19', NULL
+                FROM users WHERE telegramId IN (1002, 1003);
+            INSERT INTO payment_history SELECT id, 'cryptoBot', 'b', NULL, 'paid', 1, '2026-12-19', NULL
+                FROM users WHERE telegramId = 1004;
+        """)
+        db.connection.commit()
         db.close()
         with patch.object(paymentSafeModule, 'db_path', path):
+            cent = paymentSafeModule.award_referrer_for_payment(1004)
             first = paymentSafeModule.award_referrer_for_payment(1002)
             second = paymentSafeModule.award_referrer_for_payment(1002)
             itself = paymentSafeModule.award_referrer_for_payment(1003)
@@ -124,6 +135,12 @@ def _payment_awards_once():
         _assert_eq(_plan(path, 1001), (3, 10 + paymentSafeModule.tariff_ref_sub_period),
                    "and the plan is not extended twice")
         _assert_eq(itself, (None, None), "nobody is their own referral")
+        _assert_eq(cent, (None, None), "a payment below the cheapest plan's price (a cent) awards nothing")
+        import sqlite3
+        conn = sqlite3.connect(path)
+        kept = conn.execute("SELECT ref_id FROM users WHERE telegramId = 1004").fetchone()[0]
+        conn.close()
+        _assert_eq(kept, 1001, "and the inviter is kept for the invitee's first real payment")
     finally:
         os.remove(path)
 
