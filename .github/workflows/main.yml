@@ -112,6 +112,7 @@ jobs:
           python3 app/service/record/test_free_limit.py
           python3 db/test_click_packs.py
           python3 app/service/plan/test_entitlements.py
+          python3 app/service/plan/test_transition.py
           python3 app/service/plan/test_rates.py
           python3 db/test_plan_grants.py
           python3 db/test_plan_counts.py

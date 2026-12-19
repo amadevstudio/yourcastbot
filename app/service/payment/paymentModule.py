@@ -1,4 +1,5 @@
 import math
+import time
 from telebot import types  # type: ignore
 
 from app.controller.general.notify import notify
@@ -24,11 +25,12 @@ from app.service.payment.paymentSafeModule import \
 from app.service.payment.offers import BUNDLES_CALLBACK, bundle_discount_back, longest_bundle
 from app.service.payment.storefront import (
     once_pay_rows, tariffs_for_change_plan, subscription_pay_rows)
-from app.service.plan import channels as channel_plan, features
+from app.service.plan import channels as channel_plan, features, transition
+import config
 from config import creatorId
 from config import db_path, tariff_period
 from db.sqliteAdapter import SQLighter, tariff_state
-from db import plan_grants
+from db import plan_grants, usage
 from db.tariff_rows import paid_for_days
 from lib.telegram.general.message_master import render_messages, InlineButtonData
 from lib.tools.logger import logger
@@ -315,7 +317,34 @@ def _show_inactive_plan(data, tariff, balance, notice=None, rows=()):
         'reply_markup': keyboard}])
 
 
-def downgrade_text(chat_id, current_tariff, desire_tariff, time_left, language_code, bundle_back=0) -> str:
+def _desire_ai_cap_cents(desire_tariff) -> int:
+    price = int(desire_tariff.get('price') or 0)
+    level = int(desire_tariff.get('level') or 0)
+    if price <= 0 or level <= 0:
+        return 0
+    if not features.profile(features.level_key(level)).get('ai_budget'):
+        return 0
+    share = config.payout_share.get('telegramStars', 1.0) * config.ai_budget_share
+    return int(price * share)
+
+
+def _switch_usage_context(chat_id, current_tariff, desire_tariff) -> dict:
+    since = time.time() - tariff_period * 3600
+    ai_spent_cents = int(round(usage.ai_spent_since(chat_id, since, database=db_path) * 100))
+    circle_used = (
+        usage.circle_deliveries_since(chat_id, since, database=db_path)
+        if int(current_tariff.get('notify_count') or 0) == -1 and int(desire_tariff.get('notify_count') or 0) >= 0
+        else 0
+    )
+    return {
+        'ai_spent_cents': ai_spent_cents,
+        'desire_ai_cap_cents': _desire_ai_cap_cents(desire_tariff),
+        'circle_used': circle_used,
+    }
+
+
+def downgrade_text(chat_id, current_tariff, desire_tariff, time_left, language_code,
+                   bundle_back=0, refund=None) -> str:
     """The question before a move to a cheaper plan or off: the days, what comes back to the balance
     (the chat ever paid: the same half as the move gives), the prepaid months' discount that leaves
     it, what going back costs, a Stars subscription that the move cancels."""
@@ -328,8 +357,14 @@ def downgrade_text(chat_id, current_tariff, desire_tariff, time_left, language_c
         plan = decode_tariff(desire_tariff['level'], language_code)
         lines = [get_message('planDowngradeAsk', language_code).format(current=current, plan=plan),
                  get_message('planDowngradeDays', language_code).format(days=days_left_text(time_left), plan=plan)]
-    refund = int(((time_left - 1) / tariff_period) * difference / 2)
-    if refund > 0 and paid_for_days(chat_id):
+    if refund is None:
+        ctx = _switch_usage_context(chat_id, current_tariff, desire_tariff)
+        refund = transition.downgrade_refund_cents(
+            current_tariff['price'], desire_tariff['price'], time_left, tariff_period,
+            paid=paid_for_days(chat_id), ai_spent_cents=ctx['ai_spent_cents'],
+            desire_ai_cap_cents=ctx['desire_ai_cap_cents'],
+        )
+    if refund > 0:
         lines.append(get_message('planDowngradeRefund', language_code).format(refund=money_text(refund)))
     if bundle_back:
         lines.append(get_message('bundleDiscountBack', language_code).format(amount=money_text(bundle_back)))
@@ -441,6 +476,8 @@ def choose_bot_subscription_tariff(data: ControllerParams, confirmed=False, _ret
         bundle_back, bundle_settle = (bundle_discount_back(
             data['chat_id'], current_tariff['price'], current_subscription['balance'])
             if running else (0, []))
+        ctx = _switch_usage_context(data['chat_id'], current_tariff, desire_tariff)
+        paid = paid_for_days(data['chat_id'])
         if running and int(desire_tariff['price']) < int(current_tariff['price']) and not (
                 confirmed and int(data['united_data'].get('c', -1)) == int(current_tariff['id'])):
             yes = (get_message('planOffYes', data['language_code']) if int(desire_tariff['id']) == 0
@@ -449,81 +486,37 @@ def choose_bot_subscription_tariff(data: ControllerParams, confirmed=False, _ret
             confirm = {'tp': CONFIRM_TARIFF_ACTION, 'v': desire_tariff['id'], 'c': current_tariff['id']}
             if 'from_level' in data['united_data']:
                 confirm['from_level'] = purchase_level
+            preview_refund = transition.downgrade_refund_cents(
+                current_tariff['price'], desire_tariff['price'],
+                int(current_subscription['time_left']), tariff_period,
+                paid=paid, ai_spent_cents=ctx['ai_spent_cents'],
+                desire_ai_cap_cents=ctx['desire_ai_cap_cents'],
+            )
             render_messages(data['chat_id'], [{
                 'type': 'text',
                 'text': downgrade_text(data['chat_id'], current_tariff, desire_tariff,
                                        int(current_subscription['time_left']), data['language_code'],
-                                       bundle_back),
+                                       bundle_back, refund=preview_refund),
                 'reply_markup': [[{'text': yes, 'callback_data': confirm}]] + after_action_keyboard}])
             return
-        if bundle_back:
-            current_subscription = dict(current_subscription, balance=int(current_subscription['balance']) - bundle_back)
 
-        # если сейчас есть подписка
-        if current_subscription is not None and current_subscription['time_left'] is not None:
-
-            # и текущий тариф дешевле
-            if current_tariff['price'] < desire_tariff['price']:
-                # rounded up, at least a cent: a few hours left made the upgrade free
-                price_diff = math.ceil((current_subscription['time_left'] / tariff_period)
-                                       * (desire_tariff['price'] - current_tariff['price']))
-                if current_subscription['time_left'] > 0:
-                    price_diff = max(1, price_diff)
-                # если не хватает баланса, чтобы подписаться
-                if price_diff > int(current_subscription['balance']):
-                    message_str = get_message("notEnoughMoneyToActivate", data['language_code']).format(
-                        missing=money_text(price_diff - int(current_subscription['balance']), 0.5))
-                    render_messages(data['chat_id'], [{
-                        'type': 'text', 'text': message_str,
-                        'reply_markup': [_stars_top_up_row(data['language_code'])] + after_action_keyboard}])
-                    return
-                else:
-                    new_balance = int(current_subscription['balance']) - price_diff
-
-            # но если текущий тариф дороже, то частичный возврат
-            else:
-                price_diff = int(
-                    ((current_subscription['time_left'] - 1) / tariff_period)
-                    * (current_tariff['price'] - desire_tariff['price']) / 2)
-                new_balance = int(current_subscription['balance'])
-                # half of the days left goes back to the balance, if anything was ever
-                # paid: the welcome trial's days were not, they must not become money
-                if price_diff > 0 and paid_for_days(data['chat_id']):
-                    new_balance += price_diff
-
-            # If new tariff notify_count is inf, set inf
-            if desire_tariff['notify_count'] == -1:
-                new_notify_count = -1
-            # If current is inf, set new
-            elif current_tariff['notify_count'] == -1:
-                new_notify_count = desire_tariff['notify_count']
-            # New notify count is distance between them
-            else:  # desire_tariff['notify_count'] >= 0 and current_tariff['notify_count'] >= 0
-                new_notify_count = int(
-                    desire_tariff['notify_count']
-                    - current_tariff['notify_count'] + current_subscription['notify_count'])
-                if new_notify_count < 0:
-                    new_notify_count = 0
-
-            new_time_left = current_subscription['time_left']
-
-        else:
-            if current_subscription is not None:
-                new_balance = current_subscription['balance']
-                new_time_left = current_subscription['time_left']
-                new_notify_count = current_subscription['notify_count']
-            else:
-                new_balance = 0
-                new_time_left = 0
-                new_notify_count = 0
-
-        if not new_time_left:
-            # as the tick renews (balance >= price): the period starts now, with the plan's own deliveries
-            # (a count carried from a plan with no days was what was left of an old period)
-            if new_balance >= desire_tariff['price'] and int(desire_tariff['id']) > 0:
-                new_balance = new_balance - desire_tariff['price']
-                new_time_left = tariff_period
-                new_notify_count = desire_tariff['notify_count']
+        switched = transition.apply_plan_switch(
+            current_tariff, desire_tariff, current_subscription, tariff_period,
+            paid=paid, bundle_back=bundle_back,
+            ai_spent_cents=ctx['ai_spent_cents'],
+            desire_ai_cap_cents=ctx['desire_ai_cap_cents'],
+            circle_used_in_period=ctx['circle_used'],
+        )
+        if not switched.allowed:
+            message_str = get_message("notEnoughMoneyToActivate", data['language_code']).format(
+                missing=money_text(switched.missing_cents, 0.5))
+            render_messages(data['chat_id'], [{
+                'type': 'text', 'text': message_str,
+                'reply_markup': [_stars_top_up_row(data['language_code'])] + after_action_keyboard}])
+            return
+        new_balance = switched.balance
+        new_time_left = switched.time_left
+        new_notify_count = switched.notify_count
 
         if grant:
             if new_time_left == 0:  # short of the chosen plan: the grant's plan keeps running

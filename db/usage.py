@@ -130,6 +130,28 @@ def count_since(chat_id, kind, since, database=None) -> int:
         c.close()
 
 
+def circle_deliveries_since(chat_id, since, database=None) -> int:
+    """Automatic ('circle') deliveries sent to `chat_id` and its owned Telegram channels."""
+    keys = [chat_key(chat_id)]
+    c = connect(database)
+    try:
+        try:
+            for row in c.execute('SELECT tg_id FROM tg_channels WHERE user_id = ?', (int(chat_id),)).fetchall():
+                key = chat_key(row[0])
+                if key not in keys:
+                    keys.append(key)
+        except sqlite3.OperationalError:
+            pass
+        placeholders = ','.join('?' for _ in keys)
+        row = c.execute(
+            "SELECT count(*) FROM usage_events WHERE kind='circle' AND at>=? AND user_id IN (%s)" % placeholders,
+            (since, *keys),
+        ).fetchone()
+        return int(row[0] or 0) if row else 0
+    finally:
+        c.close()
+
+
 def ai_spent_since(chat_id, since, database=None) -> float:
     """What this chat's AI cost since `since` (epoch): summaries, transcripts, questions, podcasts made."""
     c = connect(database)

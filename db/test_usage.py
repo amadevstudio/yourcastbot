@@ -66,6 +66,22 @@ class UsageTest(unittest.TestCase):
         usage.record_deliveries([], 'rec', 'https://a/1.mp3', downloaded_mb=10, database=self.db)
         self.assertEqual(usage.per_user(0, database=self.db), {})
 
+    def test_circle_deliveries_since_includes_owned_channels(self):
+        import sqlite3
+        now = time.time()
+        conn = sqlite3.connect(self.db)
+        conn.execute("CREATE TABLE IF NOT EXISTS tg_channels (id INTEGER PRIMARY KEY, user_id INTEGER, tg_id TEXT)")
+        conn.execute("INSERT INTO tg_channels (user_id, tg_id) VALUES (101, '-100777')")
+        conn.execute("INSERT INTO tg_channels (user_id, tg_id) VALUES (101, '@my_cast')")
+        conn.execute("INSERT INTO tg_channels (user_id, tg_id) VALUES (202, '-100888')")
+        conn.commit()
+        conn.close()
+        usage.record_deliveries([101, -100777, '@my_cast', -100888], 'circle', 'https://a/1.mp3',
+                                database=self.db, at=now - 3600)
+        usage.record_deliveries([101], 'rec', 'https://a/2.mp3', database=self.db, at=now - 1800)
+        usage.record_deliveries([101], 'circle', 'https://a/3.mp3', database=self.db, at=now - 40 * 86400)
+        self.assertEqual(usage.circle_deliveries_since(101, now - 30 * 86400, database=self.db), 3)
+
 
 if __name__ == '__main__':
     unittest.main()
