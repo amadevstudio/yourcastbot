@@ -1584,6 +1584,15 @@ into broken English, and a Persian show's feed says "en" (2026-11-02).
   (an hour when there is none) when asked, what Whisper measured once
   transcribed, and 0 when someone else's summary served the request;
   requests on their way count, failed ones do not (`ai_requests.seconds`).
+  The feed's word is only the reservation (audit 2026-12-18: a 10-hour file
+  that said "00:00:01" passed a trial's quota and was transcribed whole).
+  Before any model is asked the audio is encoded as it is sent (mono 16 kHz
+  mp3, `transcript.normalize`, cut past `MAX_AUDIO_SECONDS`, 8 h) and that
+  copy is measured, not the source's header; past 8 h nothing is made. More
+  than the request reserved must fit the quota and budget then
+  (`ai_watcher.admission`: reserved anew at the measure; the paid model
+  only while the length fits its hours), else the request fails at once
+  (`transcript.AudioRefused`, no second download) and costs nothing.
   A plan nobody paid for yet (the welcome Relay, referral days; not
   `tariff_rows.paid_for_days`: no `paid` row in `payment_history`, no
   Patreon credit) has `config.ai_summary_trial_hours` (5) whatever

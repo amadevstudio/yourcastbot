@@ -322,7 +322,7 @@ class BotSim:
             from app.service.ai import transcript
             from db import ai
             if _state['ai'] == 'fake':
-                def fake_transcript(episode, session, progress=None, speakers=False):
+                def fake_transcript(episode, session, progress=None, speakers=False, admit=None):
                     cached = ai.transcript(episode['ref'])
                     if cached is None:  # cached as the real one is: questions read it
                         ai.save_transcript(episode['ref'], FAKE_TRANSCRIPT, 'feed', 0.0, 600)

@@ -32,7 +32,7 @@ import requests
 from app.controller.builders.summaryModule import send_transcript_file, summary_message
 from app.i18n.messages import get_message
 from app.service import analytics_events
-from app.service.ai import paid_models, summary, transcript
+from app.service.ai import paid_models, quota, summary, transcript
 from db import ai, usage
 from lib.requests import requesterModule
 from lib.telegram.general.message_master import message_deleter, message_editor, outer_sender
@@ -43,10 +43,29 @@ IDLE_SLEEP_SECONDS = 5
 requester = requesterModule.Requester(attempts=0, total_attempts=0)
 
 
-def episode_transcript(episode, session, progress=None, speakers=False) -> tuple[transcript.Transcript, bool]:
+def admission(request, speakers):
+    """transcript.from_audio's `admit`: the audio as measured, not the feed's itunes:duration, is what the
+    request may cost. More than it reserved must fit the chat's quota and budget now (else AudioRefused,
+    no model asked) and is reserved; the paid model only while that length fits its hours."""
+    reserved = int(request.get('seconds') or 0)
+
+    def admit(measured):
+        extra = int(measured) - reserved
+        if extra > 0:
+            if not quota.check(request['chat_id'], extra).allowed:
+                raise transcript.AudioRefused('the audio is %d s longer than reckoned: over the quota' % extra)
+            if request.get('id'):
+                ai.reserve_seconds(request['id'], measured)
+        if speakers and (extra <= 0 or paid_models.speakers_fit(request['chat_id'], measured)):
+            return paid_models.speaker_models()
+        return None
+    return admit
+
+
+def episode_transcript(episode, session, progress=None, speakers=False, admit=None) -> tuple[transcript.Transcript, bool]:
     """(transcript, made from the audio now): cached (free now), the feed's, or Whisper's; a new one is
     cached. `speakers`: the paid model, which also makes Whisper's cached one again.
-    `progress(stage, done, total)` follows the transcription."""
+    `progress(stage, done, total)` follows the transcription; `admit`: transcript.from_audio's."""
     cached = ai.transcript(episode['ref'])
     upgrade = speakers and cached is not None and cached['source'] == transcript.WHISPER
     if cached is not None and (episode.get('owner_chat') is not None or not upgrade):
@@ -69,7 +88,7 @@ def episode_transcript(episode, session, progress=None, speakers=False) -> tuple
     found = found or transcript.from_audio(
         requester, session, episode['link'], progress=progress,
         speakers_model=paid_models.speaker_models() if speakers else None,
-        feed_language=transcript.feed_language(root))
+        feed_language=transcript.feed_language(root), admit=admit)
     ai.save_transcript(episode['ref'], found.text, found.source, found.cost_usd, found.seconds)
     return found, made
 
@@ -131,8 +150,8 @@ def process(request, session, send=outer_sender, edit=message_editor, send_file=
     if cached is not None:
         text, cost, charged = cached['text'], 0.0, 0
     else:
-        found, made = episode_transcript(episode, session, progress, paid_models.speakers_fit(
-            request['chat_id'], request['seconds'] or episode.get('seconds')))
+        speakers = paid_models.speakers_fit(request['chat_id'], request['seconds'] or episode.get('seconds'))
+        found, made = episode_transcript(episode, session, progress, speakers, admission(request, speakers))
         _note_paid(request, found, made)
         if not made and ai.audio_paid(request['chat_id'], request['ref'], exclude=request.get('id'), done_only=True):
             charged = 0  # this chat paid for the audio (its transcript): the model call is cents
@@ -175,7 +194,8 @@ def process_transcript(request, session, edit=message_editor, send_file=send_tra
         raise summary.SummaryUnavailable('episode is not known any more')
     wants = paid_models.speakers(request['chat_id'])
     speakers = wants and paid_models.speakers_fit(request['chat_id'], request['seconds'] or episode.get('seconds'))
-    found, made = episode_transcript(episode, session, status_updater(request, edit), speakers)
+    found, made = episode_transcript(episode, session, status_updater(request, edit), speakers,
+                                     admission(request, speakers))
     _note_paid(request, found, made)
     charged = (round(found.seconds) or request['seconds']) if made else 0
     usage.record_transcript(request['chat_id'], request['ref'], found.cost_usd if made else 0.0)
@@ -239,7 +259,8 @@ def ai_watcher():
             except Exception as e:
                 logger.warn('ai_watcher/request', request['id'], e)
                 # a summary nobody tapped for (a new episode) fails quietly
-                if ai.retry_or_fail(request) and not request.get('auto'):
+                # audio longer than the request may cost fails at once: a retry would download it again
+                if ai.retry_or_fail(request, final=isinstance(e, transcript.AudioRefused)) and not request.get('auto'):
                     from app.service.ai import voice
                     if not _voice_member(request['ref']):
                         voice.remove_audio(request['ref'])
