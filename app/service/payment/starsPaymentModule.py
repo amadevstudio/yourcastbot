@@ -574,7 +574,8 @@ def open_recurring_page(data: ControllerParams):
     charge instead of the plans: Telegram would charge two."""
     language_code = data['language_code']
     tariff, _balance, time_left, _notify_left = get_tariff_params_by_tg(data['chat_id'], purchase=True)
-    text = get_message('payRecurringBody', language_code) + channel_plan.pay_note(data['chat_id'], language_code)
+    text = (get_message('payRecurringBody', language_code)
+            + channel_plan.pay_note(data['chat_id'], language_code, database=stars_subscription.db_path))
     menu_keyboard: list[list[InlineButtonData]] = []
     until = stars_subscription.until(data['chat_id'])
     running = tariff['id'] > 0 and time_left is not None and time_left > 0

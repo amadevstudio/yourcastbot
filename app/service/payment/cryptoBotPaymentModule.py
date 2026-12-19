@@ -60,7 +60,8 @@ def open_subscription_page(data: ControllerParams):
     page = get_amount_input_message(
         data['language_code'], tariff['id'], balance, time_left, notify_left)
     render_messages(data['chat_id'], [{
-        'type': 'text', 'text': page['message'] + channel_plan.pay_note(data['chat_id'], data['language_code']),
+        'type': 'text',
+        'text': page['message'] + channel_plan.pay_note(data['chat_id'], data['language_code'], database=db_path),
         'reply_markup': page['markup'],
         'disable_web_page_preview': True}])
 
