@@ -7,7 +7,6 @@
 # or www-data ALL =(root) NOPASSWD: *same path*
 # sudo chmod u+x /home/yourcast/yourcast/scripts/cryptoBot.py
 
-from telethon import TelegramClient  # , events
 from telethon.tl.custom import Button
 
 import json
@@ -21,7 +20,6 @@ import sys
 
 bot_path = str(sys.argv[1])
 
-# python scripts/subscription_income.py '{"out_summ":"367.14","OutSum":"367.14","inv_id":"3","InvId":"3","crc":"D0DE7F8580F03B6CD32AE70275527C6F","SignatureValue":"D0DE7F8580F03B6CD32AE70275527C6F","PaymentMethod":"Qiwi","IncSum":"402.57","IncCurrLabel":"Qiwi40QiwiRM","IsTest":"1","EMail":"","Fee":"0.0","Shp_summa":"5.0","Shp_uid":"6070615"}'
 sys.path.insert(1, bot_path)
 os.chdir(bot_path)
 
@@ -34,14 +32,21 @@ from app.i18n.messages import get_message
 from lib.api.payment.cryptoBotApi import CryptoBotApi
 from app.service.payment.paymentSafeModule import get_tariff_info_message, decode_tariff, award_referrer_for_payment
 from app.service import analytics_events
-from scripts.payment.webhook_input import crypto_invoice, crypto_paid_cents
-from scripts.payment.credit import credit_once, notify
+from scripts.payment.webhook_input import crypto_invoice, crypto_net, crypto_paid_cents
+from scripts.payment.credit import credit_once, notify, telegram_bot
 from app.service.payment import purchase
 
 # TODO: refactor the file, make some tests
 
-paramsString = base64.b64decode(sys.argv[2]).decode('utf-8')
-headersString = base64.b64decode(sys.argv[3]).decode('utf-8')
+# the body and the headers, base64: on stdin from the admin process (webhooks.py; argv has a
+# size limit and is visible to every local user in the process list), or as argv[2:4]
+if len(sys.argv) > 3:
+	paramsString = base64.b64decode(sys.argv[2]).decode('utf-8')
+	headersString = base64.b64decode(sys.argv[3]).decode('utf-8')
+else:
+	_lines = sys.stdin.read().split('\n') + ['', '']
+	paramsString = base64.b64decode(_lines[0]).decode('utf-8')
+	headersString = base64.b64decode(_lines[1]).decode('utf-8')
 
 payment_log_path = f"{config.BASE_DIR}/log/payment.log"
 
@@ -124,10 +129,7 @@ def income_processing():
 		signature = headers.get('Crypto-Pay-Api-Signature', '') or ''
 		customPayload = json.loads(params["payload"]["payload"])
 
-		if "net" in customPayload and customPayload["net"] == "testnet":
-			test_mode = True
-		else:
-			test_mode = False
+		test_mode = crypto_net(params) == "testnet"
 
 		if test_mode and config.server:
 			# testnet coins are free: a testnet invoice never credits the live database
@@ -141,13 +143,6 @@ def income_processing():
 		queryVerified = cryptoBotApi.isDataSignatureCorrect(paramsString, signature)
 		if not queryVerified:
 			return
-
-		app_id = config.app_api_id
-		api_hash = config.app_api_hash
-		bot_token = config.token
-
-		bot = TelegramClient(
-			'www-data', app_id, api_hash).start(bot_token=bot_token)
 
 		invoice_id = params["payload"]["invoice_id"]
 		invoice_hash = params["payload"]["hash"]
@@ -186,7 +181,20 @@ def income_processing():
 			current_subscription = credited['current_subscription']
 
 		if not invoice_already_paid:
+			# what the payment sets off goes before any Telegram call: a login that fails loses a notice,
+			# never the inviter's award
+			analytics_events.track(user['telegramId'], 'payment', {'method': 'cryptoBot', 'amount_cents': terms.credit, 'charged_cents': terms.charge, 'plan': plan_id, 'months': terms.months, 'offer': terms.offer or None}, sync=True)
 			try:
+				refer_id, message = award_referrer_for_payment(user['telegramId'])
+			except Exception as e:
+				refer_id, message = None, None
+				if config.server:
+					with open(payment_log_path, 'a+') as pfl:
+						pfl.write("%s %s: referral award failed tgid=%s\n" % (type(e).__name__, e, chat_tg_id))
+				else:
+					print(e, flush=True)
+			try:
+				bot = telegram_bot()
 				with bot:
 					notify(bot, send_to_user(
 						user['telegramId'], result_mode, current_tariff,
@@ -198,8 +206,6 @@ def income_processing():
 								"cryptoBot paid invoice=%s tgid=%s amount=%s\n"
 								% (invoice_id, chat_tg_id, amountCents))
 
-				analytics_events.track(user['telegramId'], 'payment', {'method': 'cryptoBot', 'amount_cents': terms.credit, 'charged_cents': terms.charge, 'plan': plan_id, 'months': terms.months, 'offer': terms.offer or None}, sync=True)
-				refer_id, message = award_referrer_for_payment(user['telegramId'])
 				if message is not None:
 					with bot:
 						notify(bot, notify_refer(refer_id, message), "inviter")

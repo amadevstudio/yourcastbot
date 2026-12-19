@@ -576,8 +576,11 @@ class _Done:
 
 def test_payment_webhooks():
     """The payment webhooks are Python at the paths the PHP listeners had (PHP 7.4 is open
-    to PHP2Shell): the same script gets the same arguments, the answer is the listener's."""
+    to PHP2Shell): the same script gets the same input, the answer is the listener's. A request
+    costs a process only when it can be a payment: signed, of a sane size, a slot free."""
     import base64
+    import hashlib
+    import hmac as _hmac
     import json as _json
     from app.admin_web import webhooks
     calls, out = [], [b"OK\n"]
@@ -586,24 +589,54 @@ def test_payment_webhooks():
         calls.append((args, kwargs))
         return _Done(out[0])
 
-    saved = webhooks.subprocess.run
-    webhooks.subprocess.run = runner
+    def lines(call):
+        return [base64.b64decode(part) for part in call[1]['input'].decode('ascii').split('\n') if part]
+
+    key = "1234:test-cryptobot-key"
+    body = _json.dumps({"update_type": "invoice_paid",
+                        "payload": {"invoice_id": 7, "payload": _json.dumps({"tgid": 1, "amount": 500})}}).encode()
+    signature = _hmac.new(hashlib.sha256(key.encode()).digest(), body, hashlib.sha256).hexdigest()
+
+    saved = webhooks.subprocess.run, config.crypto_bot_api_key
+    webhooks.subprocess.run, config.crypto_bot_api_key = runner, key
     try:
         client = TestClient(app)
-        response = client.post(webhooks.CRYPTOBOT_PATH, content=b'{"update_type":"invoice_paid"}',
-                               headers={"Crypto-Pay-Api-Signature": "abc"})
+        response = client.post(webhooks.CRYPTOBOT_PATH, content=body,
+                               headers={"Crypto-Pay-Api-Signature": signature})
         _assert_eq((response.status_code, response.text), (200, "OK"),
                    "CryptoBot: no Origin, no admin session, the script's OK is OK")
         args = calls[-1][0]
-        _assert_eq(args[1].endswith("scripts/payment/cryptoBot.py") and args[2] == config.BASE_DIR, True,
-                   "the CryptoBot script from the bot's folder")
-        _assert_eq((base64.b64decode(args[3]), _json.loads(base64.b64decode(args[4]))),
-                   (b'{"update_type":"invoice_paid"}', {"Crypto-Pay-Api-Signature": "abc"}),
-                   "the raw body and the signature header, base64, as listener.php passed them")
+        _assert_eq(args[1].endswith("scripts/payment/cryptoBot.py") and args[2:] == [config.BASE_DIR], True,
+                   "the CryptoBot script from the bot's folder, nothing else in argv")
+        _assert_eq((lines(calls[-1])[0], _json.loads(lines(calls[-1])[1])),
+                   (body, {"Crypto-Pay-Api-Signature": signature}),
+                   "the raw body and the signature header, base64, on stdin")
         out[0] = b"bad\n"
-        _assert_eq(client.post(webhooks.CRYPTOBOT_PATH, content=b"x").status_code, 400,
+        _assert_eq(client.post(webhooks.CRYPTOBOT_PATH, content=body,
+                               headers={"Crypto-Pay-Api-Signature": signature}).status_code, 400,
                    "anything but OK from the script is 400")
-        _assert_eq(_json.loads(base64.b64decode(calls[-1][0][4])), {}, "no signature: an empty object")
+
+        before = len(calls)
+        _assert_eq(client.post(webhooks.CRYPTOBOT_PATH, content=b"x").status_code, 400,
+                   "no signature: 400")
+        _assert_eq(client.post(webhooks.CRYPTOBOT_PATH, content=body,
+                               headers={"Crypto-Pay-Api-Signature": "0" * 64}).status_code, 400,
+                   "a wrong signature: 400")
+        _assert_eq(client.post(webhooks.CRYPTOBOT_PATH, content=b"{" + b" " * webhooks.MAX_BODY + b"}",
+                               headers={"Crypto-Pay-Api-Signature": signature}).status_code, 413,
+                   "a body past the limit: 413, not read further")
+        _assert_eq(len(calls), before, "and none of them starts the script")
+
+        taken = [webhooks._slots.acquire(blocking=False) for _ in range(webhooks.SCRIPT_SLOTS)]
+        try:
+            _assert_eq(all(taken), True, "the slots")
+            _assert_eq(client.post(webhooks.CRYPTOBOT_PATH, content=body,
+                                   headers={"Crypto-Pay-Api-Signature": signature}).status_code, 503,
+                       "every slot running: 503, CryptoBot retries")
+        finally:
+            for _ in taken:
+                webhooks._slots.release()
+        _assert_eq(len(calls), before, "no process past the slots")
 
         out[0] = b"OK42\n"
         response = client.get(webhooks.ROBOKASSA_PATH + "?OutSum=5.0&InvId=42&SignatureValue=S",
@@ -611,9 +644,9 @@ def test_payment_webhooks():
         _assert_eq((response.status_code, response.text), (200, "OK42\n"),
                    "Robokassa from its address: the script's answer as it is")
         args = calls[-1][0]
-        _assert_eq((args[1].endswith("scripts/payment/subscription_income.py"), args[3]),
-                   (True, config.BASE_DIR), "the Robokassa script, params first, then the bot's folder")
-        _assert_eq(_json.loads(base64.b64decode(args[2])), {"OutSum": "5.0", "InvId": "42", "SignatureValue": "S"},
+        _assert_eq((args[1].endswith("scripts/payment/subscription_income.py"), args[2:]),
+                   (True, ['-', config.BASE_DIR]), "the Robokassa script, params on stdin, then the bot's folder")
+        _assert_eq(_json.loads(lines(calls[-1])[0]), {"OutSum": "5.0", "InvId": "42", "SignatureValue": "S"},
                    "the query parameters as a JSON object")
         before = len(calls)
         response = client.get(webhooks.ROBOKASSA_PATH + "?InvId=1", headers={"X-Real-IP": "203.0.113.9"})
@@ -621,7 +654,7 @@ def test_payment_webhooks():
                    "Robokassa from another address: 403, the script never runs")
         _assert_eq(client.get(webhooks.CRYPTOBOT_PATH).status_code, 405, "CryptoBot posts only")
     finally:
-        webhooks.subprocess.run = saved
+        webhooks.subprocess.run, config.crypto_bot_api_key = saved
 
 
 def test_nginx_php_snippet():
