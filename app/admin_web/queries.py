@@ -29,6 +29,7 @@ def find_admin(mail: str, password: str, database: Optional[str] = None):
             (mail,),
         ).fetchone()
         if row is None:
+            auth.burn_password_time(password)
             return None
         ok, upgraded = auth.verify_password(password, row["password"] or "")
         if not ok:
@@ -40,6 +41,15 @@ def find_admin(mail: str, password: str, database: Optional[str] = None):
             )
             conn.commit()
         return {"id": row["id"], "mail": row["mail"]}
+    finally:
+        conn.close()
+
+
+def admin_exists(admin_id: int, database: Optional[str] = None) -> bool:
+    """A session's admin is still in `admins`: a removed admin's cookie opens nothing."""
+    conn = connect(database)
+    try:
+        return conn.execute("SELECT 1 FROM admins WHERE id = ?", (int(admin_id),)).fetchone() is not None
     finally:
         conn.close()
 

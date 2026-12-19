@@ -107,18 +107,25 @@ app.add_middleware(_Csrf)
 app.add_middleware(_NoCacheHTML)
 
 
+# nginx (deploy/nginx-yourcast-*.conf) sets X-Real-IP to the client's address; only a request
+# from it is believed. X-Forwarded-For is not: its first address is whatever the client sent.
+TRUSTED_PROXIES = {"127.0.0.1", "::1"}
+MAX_ACCOUNT_ATTEMPTS = 30  # failures per mail in the window, from any address (higher than one address's:
+# a guess spread over many addresses stops, the owner is not locked out by 8 wrong tries of a stranger)
+
+
 def _client_ip(request: Request) -> str:
-    forwarded = request.headers.get("x-real-ip") or request.headers.get(
-        "x-forwarded-for", "")
-    if forwarded:
-        return forwarded.split(",")[0].strip()
-    return request.client.host if request.client else "unknown"
+    peer = request.client.host if request.client else "unknown"
+    real = request.headers.get("x-real-ip", "").strip()
+    return real if real and peer in TRUSTED_PROXIES else peer
 
 
-def current_admin(request: Request) -> dict:
+def current_admin(request: Request, response: Response) -> dict:
     payload = auth.read_session(request.cookies.get(auth.COOKIE_NAME))
-    if not payload:
+    if not payload or not queries.admin_exists(payload["id"]):
         raise HTTPException(status_code=401, detail="auth required")
+    if auth.needs_refresh(payload):
+        response.set_cookie(auth.COOKIE_NAME, auth.sign_session(payload["id"], payload["mail"]), **COOKIE_KW)
     return payload
 
 
@@ -213,11 +220,13 @@ def diag_missed(
 @api.post("/login")
 def login(body: LoginBody, request: Request, response: Response):
     ip = _client_ip(request)
-    if not auth.login_allowed(ip):
+    account = "mail:" + body.mail.strip().lower()
+    if not auth.login_allowed(ip) or not auth.login_allowed(account, limit=MAX_ACCOUNT_ATTEMPTS):
         raise HTTPException(status_code=429, detail="Слишком много попыток")
     admin = queries.find_admin(body.mail.strip(), body.password)
     if not admin:
         auth.register_login_failure(ip)
+        auth.register_login_failure(account)
         raise HTTPException(status_code=401, detail="Неверная почта или пароль")
     auth.clear_login_failures(ip)
     response.set_cookie(
@@ -227,7 +236,8 @@ def login(body: LoginBody, request: Request, response: Response):
 
 
 @api.post("/logout")
-def logout(response: Response, _admin: dict = Depends(current_admin)):
+def logout(response: Response, admin: dict = Depends(current_admin)):
+    auth.revoke_sessions(admin["id"])  # every cookie of this admin ends, not only this browser's
     response.delete_cookie(auth.COOKIE_NAME, path="/")
     return {"ok": True}
 

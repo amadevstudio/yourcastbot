@@ -1130,6 +1130,19 @@ without server access. Rules:
 - Locks: `python app/admin_web/test_diag.py` (CD gate),
   `python app/admin_web/test_admin_web.py`.
 
+## Admin sessions
+
+The admin cookie (`app/admin_web/auth.py`) is signed with constants.py
+`adminSessionSecret`, else a random key made once and kept in
+`bot_runtime_kv` (`admin_session_secret`), never the bot's token (whoever had
+the token could forge an admin). A session carries its admin's version
+(`admin_session_v_<id>`): logout raises it, so every cookie of that admin ends,
+copies too; a removed admin's cookie opens nothing. A session lives a day from
+its last use. Logins are limited per address (8 in 15 minutes) and per account
+(30, from any address); a mail no admin has takes as long as a wrong password.
+`X-Real-IP` is believed only from nginx (loopback), `X-Forwarded-For` never.
+Lock: `python app/admin_web/test_admin_web.py` (bot requirements).
+
 ## Amplitude
 
 Taps reach Amplitude from the bot role (`analytics_serving`, one event per

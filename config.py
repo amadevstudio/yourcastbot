@@ -24,6 +24,8 @@ trust_rss_podcasts = bool(getattr(constants, 'trustRssPodcasts', True))
 # Read-only token for GET /api/diag/* (admin API). Unset or shorter than 32
 # chars: the endpoints answer 404. Never commit it: constants.py only.
 diag_token = getattr(constants, 'diagToken', None) or None
+# the admin cookie's key (app/admin_web/auth.py); unset: a random key kept in bot_runtime_kv, never the bot's token
+admin_session_secret = getattr(constants, 'adminSessionSecret', None) or ''
 # A dead man's switch URL (e.g. a healthchecks.io check): pinged every minute while the
 # Bot API answers (app/core/telegram_link.py). Unset: no ping. constants.py only.
 heartbeat_url = getattr(constants, 'heartbeatUrl', None) or ''
