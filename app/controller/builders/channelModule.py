@@ -17,12 +17,32 @@ from app.i18n.messages import get_message, get_message_rtd, emojiCodes
 from app.repository.storage import storage
 from app.service.payment import paymentModule
 from app.service.payment.storefront import relay_nudge_markup
+from app.service import tg_channel
 from config import db_path, maxTgChannelsPerAccount
 from db.sqliteAdapter import SQLighter
 from app.routes.ptypes import ControllerParams
 from lib.tools.logger import logger
 
 PER_PAGE = 5
+
+# why a channel cannot be connected (app/service/tg_channel.check), as the input page says it
+REFUSALS = {
+    tg_channel.NOT_CHANNEL: 'tgChannelNotChannel',
+    tg_channel.NOT_ADMIN: 'tgChannelNotAdmin',
+    tg_channel.BOT_CANT_POST: 'tgChannelBotCantPost',
+    tg_channel.HELD_BY_OTHER: 'tgChannelHeldByOther',
+}
+
+
+def channel_control_running(chat_id) -> bool:
+    """The chat's plan posts to channels and runs. The pages hid the buttons; the actions ask too."""
+    tariff, balance, time_left, notify_left = paymentModule.get_tariff_params_by_tg(chat_id)
+    db = SQLighter(db_path)
+    try:
+        levels = [x['level'] for x in db.getTariffs(channel_control=True)]
+    finally:
+        db.close()
+    return tariff['id'] > 0 and time_left > 0 and tariff['level'] in levels
 
 
 # открыть страницу каналов юзера
@@ -394,6 +414,9 @@ def change_channel_sub_active(data: ControllerParams):
 
 # страница ввода id канала
 def channel_input_page(data: ControllerParams):
+    if not channel_control_running(data['chat_id']):
+        return open_connecting_channel(data)
+
     db = SQLighter(db_path)
     current_channel_count = db.get_user_tg_channels_count(data['chat_id'])
     db.close()
@@ -428,6 +451,8 @@ def get_input_channel_id_message(language_code, status=None, channel=None):
             message_text += "\n" + get_message("error", language_code)
         elif status == "maximumAdded":
             message_text += "\n" + get_message("maxTgChannelsForNow", language_code)
+        elif status in REFUSALS:
+            message_text += "\n" + get_message(REFUSALS[status], language_code)
 
         elif status == "added":
             message_text += "\n" + get_message("tgChannelAdded", language_code)
@@ -452,46 +477,43 @@ def channel_save_id(data: ControllerParams):
             and hasattr(data['message'].fwd_from, "channel_id") \
             and data['message'].fwd_from.channel_id != 0:
 
-        channel_id = data['message'].fwd_from.channel_id
+        channel_id = tg_channel.channel_id_from_forward(data['message'].fwd_from.channel_id)
     else:
         channel_id = data['message'].text
 
     db = SQLighter(db_path)
     current_channel_count = db.get_user_tg_channels_count(data['chat_id'])
-    already_added = db.isTgChannelAlreadyAdded(data['chat_id'], channel_id)
     db.close()
 
-    # уже добавлен
-    if already_added:
-        channel_input_message = get_input_channel_id_message(data['language_code'], status='alreadyAdded')
-
-    elif current_channel_count >= maxTgChannelsPerAccount:
+    if current_channel_count >= maxTgChannelsPerAccount:
         channel_input_message = get_input_channel_id_message(data['language_code'], status='maximumAdded')
 
     else:
-
+        db = SQLighter(db_path)
         try:
-            channel = bot.get_chat(channel_id)
-        except Exception as e:
-            channel = None
-
-        # канал не найден
-        if channel is None:
-            channel_input_message = get_input_channel_id_message(data['language_code'], 'notFound')
-
-        else:
-
-            db = SQLighter(db_path)
-            db.addOrUpdateTgChannel(data['chat_id'], channel_id)
-            added = db.isTgChannelAlreadyAdded(data['chat_id'], channel_id)
+            status, channel = tg_channel.check(
+                bot, data['chat_id'], channel_id,
+                lambda keys: db.tgChannelHeldByOther(data['chat_id'], keys))
+            already_added = channel is not None and any(
+                db.isTgChannelAlreadyAdded(data['chat_id'], key) for key in tg_channel.keys(channel))
+            if status == tg_channel.OK and not already_added:
+                # the numeric id: an @username changes hands, the id does not
+                db.addOrUpdateTgChannel(data['chat_id'], channel.id)
+                added = db.isTgChannelAlreadyAdded(data['chat_id'], channel.id)
+            else:
+                added = False
+        finally:
             db.close()
 
-            if added:
-                channel_input_message = get_input_channel_id_message(data['language_code'], 'added', channel)
-
-            # не получилось добавить
-            else:
-                channel_input_message = get_input_channel_id_message(data['language_code'], 'error')
+        if already_added:
+            channel_input_message = get_input_channel_id_message(data['language_code'], status='alreadyAdded')
+        elif status != tg_channel.OK:
+            channel_input_message = get_input_channel_id_message(data['language_code'], status)
+        elif added:
+            channel_input_message = get_input_channel_id_message(data['language_code'], 'added', channel)
+        # не получилось добавить
+        else:
+            channel_input_message = get_input_channel_id_message(data['language_code'], 'error')
 
     render_messages(data['chat_id'], [{
         'type': 'text', 'text': channel_input_message['message'], 'reply_markup': channel_input_message['markup']}])
