@@ -25,7 +25,8 @@ def _assert_eq(got, expected, label):
 
 def main():
     from app.service.plan.transition import (
-        apply_plan_switch, downgrade_refund_cents, notify_count_on_switch, upgrade_cost_cents)
+        apply_plan_switch, downgrade_refund_cents, notify_count_on_switch, period_since,
+        upgrade_cost_cents)
 
     PERIOD = 30 * 24  # 720 hours
     BRONZE = {'id': 1, 'level': 1, 'price': 100, 'notify_count': 60}
@@ -66,9 +67,18 @@ def main():
     _assert_eq(downgrade_refund_cents(500, 100, 720, PERIOD, paid=False, ai_spent_cents=0, desire_ai_cap_cents=66),
                0, "unpaid trial gets 0 refund")
 
-    # 3. Upgrade cost: ceil, min 1c while time_left > 0
+    # 3. Upgrade cost: ceil, min 1c while time_left > 0; non-upgrade returns 0
+    _assert_eq(upgrade_cost_cents(500, 100, 360, PERIOD), 0, "non-upgrade returns 0 cost")
     _assert_eq(upgrade_cost_cents(100, 500, 1, PERIOD), 1, "1 hour left upgrade still costs at least 1 cent")
     _assert_eq(upgrade_cost_cents(100, 500, 360, PERIOD), 200, "half month Bronze -> Relay costs 200c")
+
+    # Period start window scopes to active period when 0 < time_left <= PERIOD
+    _assert_eq(period_since(1_000_000.0, 600, PERIOD), 1_000_000.0 - 120 * 3600,
+               "600h left of 720h scopes usage to last 120h")
+    _assert_eq(period_since(1_000_000.0, 0, PERIOD), 1_000_000.0 - PERIOD * 3600,
+               "inactive falls back to full period")
+    _assert_eq(period_since(1_000_000.0, 900, PERIOD), 1_000_000.0 - PERIOD * 3600,
+               "extended >period falls back to full period")
 
     # 4. Full switch result: Relay -> Bronze with spent AI and deliveries
     res = apply_plan_switch(
@@ -107,6 +117,15 @@ def main():
     )
     _assert(activate.allowed and activate.balance == 50 and activate.time_left == PERIOD and activate.notify_count == 400,
             "inactive switch with sufficient balance activates fresh period")
+
+    # Inactive switch without enough balance keeps notify_count at 0
+    still_off = apply_plan_switch(
+        RELAY, BRONZE,
+        {'tariff_id': 3, 'balance': 50, 'time_left': 0, 'notify_count': 0},
+        PERIOD, paid=True,
+    )
+    _assert(still_off.allowed and still_off.time_left == 0 and still_off.notify_count == 0,
+            "inactive switch short of price leaves notify_count 0")
 
     # Real sqlite3.Row rows (no .get() method) work identically
     import sqlite3

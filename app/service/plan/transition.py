@@ -22,8 +22,18 @@ class SwitchPlanResult(NamedTuple):
     upgrade_cents: int = 0
 
 
+def period_since(now: float, time_left: int, period: int) -> float:
+    """Start epoch of the active period (when `0 < time_left <= period`), else one `period` ago."""
+    left = int(time_left or 0)
+    span = int(period)
+    elapsed = (span - left) if 0 < left <= span else span
+    return float(now) - elapsed * 3600
+
+
 def upgrade_cost_cents(current_price: int, desire_price: int, time_left: int, period: int) -> int:
     """Prorated upgrade cost rounded up to a cent (at least 1c while days remain)."""
+    if int(desire_price) <= int(current_price):
+        return 0
     diff = math.ceil((int(time_left) / int(period)) * (int(desire_price) - int(current_price)))
     if int(time_left) > 0:
         return max(1, diff)
@@ -131,6 +141,8 @@ def apply_plan_switch(
             balance -= des_price
             time_left = int(period)
             notify_count = des_nc
+        else:
+            notify_count = 0
 
     if des_id == 0:
         time_left = 0

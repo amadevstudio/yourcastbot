@@ -328,8 +328,8 @@ def _desire_ai_cap_cents(desire_tariff) -> int:
     return int(price * share)
 
 
-def _switch_usage_context(chat_id, current_tariff, desire_tariff) -> dict:
-    since = time.time() - tariff_period * 3600
+def _switch_usage_context(chat_id, current_tariff, desire_tariff, time_left=0) -> dict:
+    since = transition.period_since(time.time(), time_left, tariff_period)
     ai_spent_cents = int(round(usage.ai_spent_since(chat_id, since, database=db_path) * 100))
     circle_used = (
         usage.circle_deliveries_since(chat_id, since, database=db_path)
@@ -359,7 +359,7 @@ def downgrade_text(chat_id, current_tariff, desire_tariff, time_left, language_c
         lines = [get_message('planDowngradeAsk', language_code).format(current=current, plan=plan),
                  get_message('planDowngradeDays', language_code).format(days=days_left_text(time_left), plan=plan)]
     if refund is None:
-        ctx = _switch_usage_context(chat_id, current_tariff, desire_tariff)
+        ctx = _switch_usage_context(chat_id, current_tariff, desire_tariff, time_left=time_left)
         refund = transition.downgrade_refund_cents(
             current_tariff['price'], desire_tariff['price'], time_left, tariff_period,
             paid=paid_for_days(chat_id), ai_spent_cents=ctx['ai_spent_cents'],
@@ -477,7 +477,7 @@ def choose_bot_subscription_tariff(data: ControllerParams, confirmed=False, _ret
         bundle_back, bundle_settle = (bundle_discount_back(
             data['chat_id'], current_tariff['price'], current_subscription['balance'])
             if running else (0, []))
-        ctx = _switch_usage_context(data['chat_id'], current_tariff, desire_tariff)
+        ctx = _switch_usage_context(data['chat_id'], current_tariff, desire_tariff, time_left=hours_left)
         paid = paid_for_days(data['chat_id'])
         if running and int(desire_tariff['price']) < int(current_tariff['price']) and not (
                 confirmed and int(data['united_data'].get('c', -1)) == int(current_tariff['id'])):
