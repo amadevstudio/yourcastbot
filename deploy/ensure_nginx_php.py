@@ -17,16 +17,24 @@ PHP_BLOCK = re.compile(
     r"\s*fastcgi_pass unix:/run/php/php[0-9.]+-fpm\.sock;\n\s*\}")
 
 
-def ensure(path: str) -> bool:
-    text = open(path, encoding="utf-8").read()
-    updated, count = PHP_BLOCK.subn("\n\\1" + MARKER, text)
+def updated(text: str):
+    """The site's text with the include in place of the php-fpm locations, or None when it has it."""
+    result, count = PHP_BLOCK.subn("\n\\1" + MARKER, text)
     if count == 0:
         if MARKER in text:
-            print("nginx php include already present")
-            return False
-        raise SystemExit("did not find the php location or the include in %s" % path)
-    open(path, "w", encoding="utf-8").write(updated)
-    print("replaced %d php location(s) with the snippet include in %s" % (count, path))
+            return None
+        raise SystemExit("did not find the php location or the include in the site config")
+    return result
+
+
+def ensure(path: str) -> bool:
+    from install_nginx import write_atomic
+    text = updated(open(path, encoding="utf-8").read())
+    if text is None:
+        print("nginx php include already present")
+        return False
+    write_atomic(path, text)
+    print("replaced the php location(s) with the snippet include in", path)
     return True
 
 

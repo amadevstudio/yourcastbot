@@ -14,7 +14,9 @@ apt install -y curl sqlite3 ffmpeg nginx supervisor certbot python3-certbot-ngin
 apt-get install -y make build-essential libssl-dev zlib1g-dev \
 libbz2-dev libreadline-dev libsqlite3-dev wget curl llvm libncurses5-dev \
 libncursesw5-dev xz-utils tk-dev libffi-dev liblzma-dev python3-openssl
-curl -s https://pyenv.run | PYENV_ROOT=/usr/local/.pyenv bash
+# an installer is read before it runs as root: download, look, then run
+curl -fsSLo /root/pyenv-installer.sh https://pyenv.run && less /root/pyenv-installer.sh
+PYENV_ROOT=/usr/local/.pyenv bash /root/pyenv-installer.sh
 echo 'export PYENV_ROOT="/usr/local/.pyenv"' >> ~/.bashrc
 echo 'command -v pyenv >/dev/null || export PATH="$PYENV_ROOT/bin:$PATH"' >> ~/.bashrc
 echo 'eval "$(pyenv init -)"' >> ~/.bashrc
@@ -44,7 +46,8 @@ hash=$(venv/bin/python -c "import getpass; from app.admin_web import auth; print
 sqlite3 db/yourcast.db "INSERT INTO admins (mail, password) VALUES ('you@example.com', '$hash')"
 
 # Admin UI (CD rebuilds it on every deploy)
-curl -fsSL https://deb.nodesource.com/setup_20.x | bash -
+curl -fsSLo /root/nodesource-setup.sh https://deb.nodesource.com/setup_20.x && less /root/nodesource-setup.sh
+bash /root/nodesource-setup.sh
 apt-get install -y nodejs
 (cd admin/web && npm ci && npm run build)
 
