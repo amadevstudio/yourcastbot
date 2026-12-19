@@ -15,7 +15,7 @@ if _ROOT not in sys.path:
     sys.path.insert(0, _ROOT)
 
 from app.core.process_supervisor import (  # noqa: E402
-    ProcessSupervisor, consume_updater_crash_flag, mark_updater_crashed)
+    ChildState, ProcessSupervisor, consume_updater_crash_flag, mark_updater_crashed, restart_worth_announcing)
 from lib.python.file_lock import InterprocessLock  # noqa: E402
 
 _CHILD = r"""
@@ -181,7 +181,45 @@ def test_children_share_supervisor_process_group():
         supervisor.terminate_all(timeout=5)
 
 
+def test_backoff_blocks_no_other_role():
+    """A role's backoff (up to a minute) is waited by that role alone: another one that exits meanwhile is
+    seen and restarted on time, and each exit is reported once."""
+    exits, spawned = [], []
+
+    class Dead:
+        pid = 1
+
+        def poll(self):
+            return 3
+
+    supervisor = ProcessSupervisor(roles=("slow", "quick"), command_for_role=lambda role: [],
+                                   min_backoff=0.01, max_backoff=60,
+                                   on_child_exit=lambda role, code: exits.append(role))
+
+    def spawn(role, restarts=0, backoff=None):
+        spawned.append(role)
+        state = ChildState(role=role, proc=Dead(), restarts=restarts, backoff=backoff or 0.01)
+        supervisor.children[role] = state
+        return state
+    supervisor.spawn = spawn
+    supervisor.children = {"slow": ChildState("slow", Dead(), backoff=30.0),
+                           "quick": ChildState("quick", Dead(), backoff=0.0)}
+    began = time.time()
+    supervisor.reap_and_restart()
+    assert time.time() - began < 1, "a backoff is not slept inline"
+    assert sorted(exits) == ["quick", "slow"] and spawned == ["quick"], (exits, spawned)
+    supervisor.reap_and_restart()
+    assert exits.count("slow") == 1 and spawned.count("slow") == 0, "said once, still waiting"
+    supervisor.children["slow"].restart_at = time.time() - 1
+    supervisor.reap_and_restart()
+    assert "slow" in spawned and supervisor.children["slow"].backoff == 60, supervisor.children["slow"]
+    assert [n for n in range(1, 20) if restart_worth_announcing(n)] == [1, 2, 4, 8, 16] \
+        and not restart_worth_announcing(0), "the creator hears restarts 1, 2, 4, 8..."
+    print("ok  one role's backoff holds back no other role; alerts thin out")
+
+
 def main():
+    test_backoff_blocks_no_other_role()
     test_updater_crash_flag()
     test_interprocess_lock_nested_and_multiprocess()
     test_restarts_only_the_crashed_role()

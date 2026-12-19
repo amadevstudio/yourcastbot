@@ -23,7 +23,7 @@ Python — вся логика. Лендинг — статика; вебхук�
 
 Секреты бота — `constants.py` и `constant_texts.py` (в git не кладутся). Шаблоны со всеми полями — `.claude/templates/constants.example.py` и `constant_texts.example.py` (по ним же собирается CI), пояснения к полям — `how-to.txt`. `config.php` лендинга (два пути) читал только PHP; он больше ни для чего не нужен.
 
-SQLite — `db/yourcast.db`. Логи приложения — `log/out_ДД_ММ_ГГГГ.log`, `log/updater_…`, `log/sender_…` (хранятся 3 дня). Вывод самого процесса для supervisor — `/home/yourcast/out.log`, `/home/yourcast/err.log`. Платёжный лог: `log/payment.log`.
+SQLite — `db/yourcast.db`. Логи приложения — `log/out_ДД_ММ_ГГГГ.log`, `log/updater_…`, `log/sender_…` (хранятся 3 дня). Вывод самого процесса для supervisor — `/home/yourcast/out.log`, `/home/yourcast/err.log`. Платёжный лог: `log/payment_ДД_ММ_ГГГГ.log`. Вывод supervisor ограничен: 20 МБ и две копии на файл.
 
 ## Как связаны вебхуки оплаты и Python
 

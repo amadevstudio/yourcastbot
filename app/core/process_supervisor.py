@@ -50,6 +50,13 @@ class ChildState:
     restarts: int = 0
     started_at: float = field(default_factory=time.time)
     backoff: float = 1.0
+    restart_at: Optional[float] = None  # exited: when it is started again (its backoff, nobody else's)
+
+
+def restart_worth_announcing(restarts: int) -> bool:
+    """A role restarted for the 1st, 2nd, 4th, 8th... time tells the creator: a role crashing in a loop
+    says so a few times, not every minute."""
+    return restarts > 0 and restarts & (restarts - 1) == 0
 
 
 class ProcessSupervisor:
@@ -116,22 +123,19 @@ class ProcessSupervisor:
                 if time.time() - state.started_at >= self.stable_after:
                     state.backoff = self.min_backoff
                 continue
-            if self.on_child_exit is not None:
-                self.on_child_exit(role, int(code))
-            logger.err(
-                "Supervisor: role exited", role, "code", code,
-                "restarts", state.restarts)
-            if role == "updater":
-                mark_updater_crashed()
-            if self._stop:
+            if state.restart_at is None:  # seen exited for the first time: said once, its restart planned
+                if self.on_child_exit is not None:
+                    self.on_child_exit(role, int(code))
+                logger.err(
+                    "Supervisor: role exited", role, "code", code,
+                    "restarts", state.restarts)
+                if role == "updater":
+                    mark_updater_crashed()
+                state.restart_at = time.time() + state.backoff
+            # the backoff is waited by this role alone: the others are polled and restarted meanwhile
+            if self._stop or time.time() < state.restart_at:
                 continue
-            delay = state.backoff
-            deadline = time.time() + delay
-            while time.time() < deadline and not self._stop:
-                time.sleep(min(0.2, max(0.0, deadline - time.time())))
-            if self._stop:
-                continue
-            next_backoff = min(self.max_backoff, max(self.min_backoff, delay * 2))
+            next_backoff = min(self.max_backoff, max(self.min_backoff, state.backoff * 2))
             self.spawn(role, restarts=state.restarts + 1, backoff=next_backoff)
 
     def terminate_all(self, timeout: float = 15.0) -> None:

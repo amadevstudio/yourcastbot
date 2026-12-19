@@ -1,4 +1,4 @@
-#!/usr/bin/python3.7
+#!/usr/bin/env python3
 
 # Robokassa
 
@@ -33,7 +33,7 @@ from app.i18n.messages import get_message
 from app.service.payment.paymentSafeModule import get_tariff_info_message, decode_tariff, award_referrer_for_payment
 from scripts.payment.webhook_input import robokassa_result
 from lib.tools.money import cents
-from scripts.payment.credit import credit_once, notify, telegram_bot
+from scripts.payment.credit import credit_once, notify, payment_log_path as _dated_log, telegram_bot
 
 # the query parameters, base64: '-' reads them from stdin (the admin process: argv has a size limit
 # and is visible to every local user in the process list)
@@ -45,7 +45,7 @@ output = ""
 async def send_to_creator(message):
 	await bot.send_message(config.creatorId, message)
 
-payment_log_path = f"{config.BASE_DIR}/log/payment.log"
+payment_log_path = _dated_log()  # a script runs for one request: today's file
 
 params = robokassa_result(getps)
 if params is None:
