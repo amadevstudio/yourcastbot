@@ -40,5 +40,6 @@ records/
 telethon_sessions/
 tmp/
 feed_cache/
+.service/
 admin/web/dist
 **/*.bak

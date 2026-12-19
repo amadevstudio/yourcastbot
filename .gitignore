@@ -35,3 +35,4 @@ admin/web/dist
 .DS_Store
 .tool-versions
 feed_cache/
+.service/
