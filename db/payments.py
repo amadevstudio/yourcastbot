@@ -57,6 +57,26 @@ def not_pack_sql(connection, alias='p') -> str:
     return " AND %s.service_type IS NOT '%s'" % (alias, PACK_SERVICE_TYPE)  # NULL-safe
 
 
+def cheapest_plan_cents(connection) -> int:
+    """The lowest price of a plan on sale, in cents; 1 for a database without prices (tests)."""
+    try:
+        row = connection.execute("SELECT MIN(price) FROM tariffs WHERE price > 0").fetchone()
+    except sqlite3.OperationalError:
+        return 1
+    return int(row[0]) if row and row[0] else 1
+
+
+def plan_payment_sql(connection, alias='p') -> str:
+    """" AND <alias> paid for a plan": no pack of episodes, and charged at least the cheapest plan's
+    price (CryptoBot took $0.01 and that cent opened the welcome Relay's paid rights: its AI budget,
+    better models, half the trial's days back on a downgrade, the inviter's award; audit 2026-12-18).
+    The readers that ask whether a plan was paid for use it with `status = 'paid'`."""
+    if not has_column(connection, 'amount'):
+        return not_pack_sql(connection, alias)  # the minimal tables of tests
+    charge = "COALESCE(%s.charged, %s.amount)" % (alias, alias) if has_charged(connection) else "%s.amount" % alias
+    return not_pack_sql(connection, alias) + " AND %s >= %d" % (charge, cheapest_plan_cents(connection))
+
+
 BROUGHT_DAYS = 365
 
 

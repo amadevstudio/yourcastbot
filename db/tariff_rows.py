@@ -117,9 +117,14 @@ def running_plan_price(chat_id, database=None) -> int:
         connection.close()
 
 
+# Patreon credits wrote no payment_history row before db/patreon.credit_month (2026-10-24); since then a
+# month's credit is a row like any payment (a pledge of nothing is 'credited', not 'paid')
+PATREON_ROWS_SINCE = '2026-10-24'
+
+
 def paid_for_days(chat_id, database=None) -> bool:
-    """Money of this chat ever reached its balance: a payment, or a Patreon
-    replenishment (those write no payment_history). Days without it (the
+    """A payment for a plan of this chat ever went through (ever_paid: at least the cheapest plan's
+    price), or a Patreon replenishment from before Patreon wrote payment rows. Days without it (the
     welcome trial, referral days) were never paid for."""
     if ever_paid(chat_id, database):
         return True
@@ -129,8 +134,8 @@ def paid_for_days(chat_id, database=None) -> bool:
     try:
         return connection.execute(
             "SELECT 1 FROM payment_service_user_data p JOIN users u ON u.id = p.user_id "
-            "WHERE u.telegramId = ? AND p.last_replenishment IS NOT NULL LIMIT 1",
-            (int(chat_id),)).fetchone() is not None
+            "WHERE u.telegramId = ? AND p.last_replenishment IS NOT NULL AND p.last_replenishment < ? LIMIT 1",
+            (int(chat_id), PATREON_ROWS_SINCE)).fetchone() is not None
     except sqlite3.OperationalError:  # no Patreon table in this database
         return False
     finally:
@@ -138,8 +143,9 @@ def paid_for_days(chat_id, database=None) -> bool:
 
 
 def ever_paid(chat_id, database=None) -> bool:
-    """A payment of this Telegram chat went through, ever (payment_history keys users.id). A pack of
-    episodes (db/click_packs.py) is a payment for clicks, not for a plan: it opens no paid plan's rights."""
+    """A payment for a plan of this Telegram chat went through, ever (payment_history keys users.id):
+    at least the cheapest plan's price (payments.plan_payment_sql). A pack of episodes (db/click_packs.py)
+    is a payment for clicks, not for a plan: it opens no paid plan's rights."""
     if database is None:
         from config import db_path as database
     connection = connect_sqlite(database)
@@ -152,7 +158,7 @@ def ever_paid(chat_id, database=None) -> bool:
 def _ever_paid(connection, chat_id):
     return connection.execute(
         "SELECT 1 FROM payment_history p JOIN users u ON u.id = p.user_id "
-        "WHERE u.telegramId = ? AND p.status = 'paid'" + payments.not_pack_sql(connection) + " LIMIT 1",
+        "WHERE u.telegramId = ? AND p.status = 'paid'" + payments.plan_payment_sql(connection) + " LIMIT 1",
         (int(chat_id),)).fetchone() is not None
 
 

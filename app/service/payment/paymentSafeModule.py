@@ -200,6 +200,10 @@ def award_referrer_for_payment(invitee_tg_id):
     invitee (claim_referrer) before the award, so a webhook retry or a second
     payment awards nothing. A crash in between loses one bonus, never doubles it.
     """
+    from db.tariff_rows import ever_paid
+    if not ever_paid(invitee_tg_id, db_path):
+        # a top-up below any plan's price is no payment for a plan: the inviter waits for one
+        return None, None
     db = SQLighter(db_path)
     try:
         refer_tg_id = db.claim_referrer(invitee_tg_id)
