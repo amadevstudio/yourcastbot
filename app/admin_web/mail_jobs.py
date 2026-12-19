@@ -2,13 +2,17 @@
 """Broadcast jobs in sqlite. Claimed by the jobs-role mailer, not send workers."""
 from __future__ import annotations
 
+import html
 import json
+import os
+import re
 import sqlite3
 import threading
 import uuid
 from datetime import datetime, timezone
 from typing import Any, Optional
 
+import config
 from app.admin_web.dbutil import connect, row_to_dict
 from db.user_status import mark_user_deleted
 from lib.telegram.general.delivery_errors import DeliveryReason
@@ -112,6 +116,31 @@ def _migrate_columns(conn) -> None:
         conn.execute("ALTER TABLE admin_mail_jobs ADD COLUMN pending_delivery TEXT")
     if "reason_code" not in {row[1] for row in conn.execute("PRAGMA table_info(admin_mail_events)")}:
         conn.execute("ALTER TABLE admin_mail_events ADD COLUMN reason_code TEXT")
+
+
+TEXT_LIMIT = 4096  # a message's text, as Telegram counts it: UTF-16 units after the markup
+CAPTION_LIMIT = 1024  # the caption of the first photo or audio
+_HTML_TAG = re.compile(r"<[^>]*>")
+_MARKDOWN_LINK = re.compile(r"\[([^\]]*)\]\([^)]*\)")
+
+
+def shown_length(message: str, parse_mode: str = "") -> int:
+    """The length Telegram checks: the text the chat shows, not the markup around it."""
+    text = message or ""
+    if parse_mode in ("html", "HTML"):
+        text = html.unescape(_HTML_TAG.sub("", text))
+    elif parse_mode in ("mrkd", "markdown", "Markdown"):
+        text = re.sub(r"[*_`]", "", _MARKDOWN_LINK.sub(r"\1", text))
+    return len(text.encode("utf-16-le")) // 2
+
+
+def too_long(message: str, parse_mode: str = "", with_files: bool = False) -> Optional[str]:
+    """Why Telegram would refuse the message to every recipient, or None."""
+    limit = CAPTION_LIMIT if with_files else TEXT_LIMIT
+    length = shown_length(message, parse_mode)
+    if length > limit:
+        return "message too long: %s of %s characters%s" % (length, limit, " (a caption)" if with_files else "")
+    return None
 
 
 def enqueue(
@@ -484,6 +513,39 @@ def finish(
         conn.commit()
     finally:
         conn.close()
+    if status in (STATUS_DONE, STATUS_FAILED):  # paused and cancelled jobs may resume: their files stay
+        try:
+            remove_files(get_job(job_id, database=database))
+        except Exception as e:
+            logger.warn("admin mail files:", e)
+
+
+def public(job: Optional[dict[str, Any]]) -> Optional[dict[str, Any]]:
+    """A job as the admin's API shows it: its files by name, never their place on the server."""
+    if job is None:
+        return None
+    shown = dict(job)
+    shown.pop("attachments_json", None)
+    shown["attachments"] = [{"filename": item.get("filename")} if isinstance(item, dict) else {"filename": None}
+                            for item in job.get("attachments") or []]
+    return shown
+
+
+def remove_files(job: Optional[dict[str, Any]]) -> None:
+    """A job that ended (done, failed) gives its uploaded files' folder back: they were kept for good
+    under tmp/admin_mail. Only a folder under that root is removed; all of a job's files share one."""
+    import shutil
+    if not job:
+        return
+    root = os.path.realpath(os.path.join(config.work_dir, "tmp", "admin_mail"))
+    for item in job.get("attachments") or []:
+        path = item.get("path") if isinstance(item, dict) else None
+        if not path:
+            continue
+        folder = os.path.dirname(os.path.dirname(os.path.realpath(path)))  # <job folder>/<index>/<name>
+        if os.path.dirname(folder) == root and os.path.isdir(folder):
+            shutil.rmtree(folder, ignore_errors=True)
+            return
 
 
 def _present(row, events: Optional[list] = None) -> Optional[dict[str, Any]]:

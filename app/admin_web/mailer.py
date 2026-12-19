@@ -13,11 +13,14 @@ from db.sqliteAdapter import SQLighter
 from lib.telegram.general.delivery_errors import (
     DeliveryReason, PRIVATE_USER_UNAVAILABLE, api_retry_after, confirmed_delivery_reason,
 )
-from lib.tools.logger import logger
+from lib.tools.logger import logger, redact
 
 SEND_BATCH_SIZE = 50
 SEND_BATCH_SLEEP_SECONDS = 1
 FLOOD_RETRIES = 5
+# Telegram refusing the message itself (bad markup, too long) refuses it to everyone: a job that
+# sent nothing stops after this many such refusals in a row instead of failing every recipient.
+REFUSED_STOP = 3
 
 SendError = Exception | str | None
 SendFn = Callable[[int, str, str, list, str], tuple[bool, SendError]]
@@ -32,6 +35,11 @@ def is_channel_identifier(tgid) -> bool:
         return str(int(tgid)).startswith("-100")
     except Exception:
         return False
+
+
+def message_refused(error, reason) -> bool:
+    """A 400 that names no recipient's state: the message (its markup, length, file) was refused."""
+    return reason == DeliveryReason.UNKNOWN and getattr(error, "error_code", None) == 400
 
 
 def mailer_loop(database=None, send_fn: Optional[SendFn] = None, stop_after: int = 0):
@@ -97,6 +105,7 @@ def process_job(job: dict, database=None, send_fn: Optional[SendFn] = None):
     sent = int(job.get("sent") or 0)
     failed = int(job.get("failed") or 0)
     skipped = int(job.get("skipped") or 0)
+    refused = 0
 
     if cursor <= 0:
         send(config.creatorId, "Start sending messages to %s" % len(recipients),
@@ -143,6 +152,7 @@ def process_job(job: dict, database=None, send_fn: Optional[SendFn] = None):
                     ok, error = send(recipient, message, parse_mode, attachments, attachment_type)
             if ok:
                 sent += 1
+                refused = 0
                 _save_outcome(job_id, tgid, "sent", i + 1, database, pending_delivery=pending)
             else:
                 failed += 1
@@ -154,8 +164,16 @@ def process_job(job: dict, database=None, send_fn: Optional[SendFn] = None):
                     detail = "%s: delivery unconfirmed, not retried" % type(error).__name__
                 else:
                     detail = "%s: %s" % (type(error).__name__, error) if isinstance(error, Exception) else error
+                detail = redact(str(detail))
                 _save_outcome(job_id, tgid, "failed", i + 1, database, pending_delivery=pending,
                               error=detail, reason_code=reason, unavailable_user_id=unreachable_user)
+                refused = refused + 1 if message_refused(error, reason) else 0
+                if refused >= REFUSED_STOP and sent == 0:
+                    stopped = "stopped: Telegram refused the message %s times: %s" % (refused, detail)
+                    mail_jobs.finish(job_id, mail_jobs.STATUS_FAILED, stopped, database=database)
+                    send(config.creatorId, "Mailing %s %s" % (job_id, stopped), "", [], "")
+                    logger.warn("admin mail job", job_id, stopped)
+                    return
         i += 1
 
     mail_jobs.finish(job_id, mail_jobs.STATUS_DONE, database=database)

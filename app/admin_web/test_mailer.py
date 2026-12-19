@@ -414,6 +414,64 @@ print(mail_jobs.recent_errors(42, database=sys.argv[1])[0]["reason_code"], flush
                              .fetchall(), [(101, "original")])
             self.assertIsNone(con.execute("SELECT 1 FROM users WHERE telegramId=110").fetchone())
 
+    def test_message_refused_to_all_stops_the_job(self):
+        refused = BotApiError(400, "Bad Request: can't parse entities: unsupported start tag")
+        calls, done = self.run_broadcast("101,102,103,104,105", {i: refused for i in range(101, 106)})
+        self.assertEqual(calls, [101, 102, 103])
+        self.assertEqual((done["status"], done["sent"], done["failed"], done["cursor_index"]), ("failed", 0, 3, 3))
+        self.assertIn("stopped", done["last_error"])
+
+    def test_recipient_400s_and_a_sent_message_do_not_stop(self):
+        refused = BotApiError(400, "Bad Request: chat not found")
+        calls, done = self.run_broadcast("101,102,103,104", {101: refused, 102: refused, 103: refused})
+        self.assertEqual((calls, done["status"]), ([101, 102, 103, 104], "done"))
+        odd = BotApiError(400, "Bad Request: something about this chat")
+        calls, done = self.run_broadcast("105,106,107,108,109", {106: odd, 107: odd, 108: odd})
+        self.assertEqual((calls, done["status"], done["sent"]), ([105, 106, 107, 108, 109], "done", 2))
+
+    def test_error_details_never_keep_the_token(self):
+        token = "123456789:AAH" + "x" * 32
+        leak = RuntimeError("HTTPSConnectionPool: /bot%s/sendMessage failed" % token)
+        _calls, done = self.run_broadcast("101", {101: leak})
+        with closing(sqlite3.connect(self.database)) as con:
+            stored = con.execute("SELECT error FROM admin_mail_events WHERE tgid='101'").fetchone()[0]
+        self.assertNotIn(token, stored)
+        self.assertNotIn(token, json.dumps(done, default=str))
+
+    def test_length_as_telegram_counts_it(self):
+        self.assertIsNone(mail_jobs.too_long("a" * 4096))
+        self.assertIn("4097 of 4096", mail_jobs.too_long("a" * 4097))
+        self.assertIsNone(mail_jobs.too_long("<b>%s</b>&amp;" % ("a" * 4095), "html"))
+        self.assertIsNotNone(mail_jobs.too_long("<b>%s</b>" % ("a" * 4097), "html"))
+        self.assertIsNone(mail_jobs.too_long("[%s](https://example.com/%s)" % ("a" * 4000, "p" * 200), "mrkd"))
+        self.assertIsNotNone(mail_jobs.too_long("a" * 1025, with_files=True))
+        self.assertIsNotNone(mail_jobs.too_long("\U0001F600" * 2049))  # two UTF-16 units each
+
+    def test_api_shows_no_paths_and_an_ended_job_gives_its_files_back(self):
+        work = tempfile.TemporaryDirectory()
+        self.addCleanup(work.cleanup)
+        folder = os.path.join(work.name, "tmp", "admin_mail", "job1")
+        files = []
+        for index in range(2):
+            os.makedirs(os.path.join(folder, str(index)))
+            path = os.path.join(folder, str(index), "a.jpg")
+            open(path, "wb").close()
+            files.append({"path": path, "filename": "a.jpg"})
+        outside = os.path.join(work.name, "keep.jpg")
+        open(outside, "wb").close()
+        with patch.object(mail_jobs.config, "work_dir", work.name):
+            job = mail_jobs.enqueue(message="x", attachment_type="image", attachments=files,
+                                    database=self.database)
+            shown = mail_jobs.public(job)
+            self.assertNotIn(work.name, json.dumps(shown, default=str))
+            self.assertEqual(shown["attachments"], [{"filename": "a.jpg"}, {"filename": "a.jpg"}])
+            mail_jobs.finish(job["id"], mail_jobs.STATUS_PAUSED, database=self.database)
+            self.assertTrue(os.path.isdir(folder))  # a paused job may resume
+            mail_jobs.finish(job["id"], mail_jobs.STATUS_DONE, database=self.database)
+            self.assertFalse(os.path.exists(folder))
+            mail_jobs.remove_files({"attachments": [{"path": outside}]})
+            self.assertTrue(os.path.exists(outside))
+
 
 if __name__ == "__main__":
     unittest.main()

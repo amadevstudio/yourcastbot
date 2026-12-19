@@ -304,6 +304,10 @@ def test_mail_upload_http():
             _assert_eq(mail_jobs.list_jobs(), [], "failed upload left no job")
             _assert_eq(list(uploads.glob("*")), [], "failed upload left no files")
 
+        result = client.post("/api/mail", data={"message": "x" * 1025, "attachment_type": "image"},
+                             files=[("attachments", ("a.jpg", b"x", "image/jpeg"))])
+        _assert_eq((result.status_code, "1025 of 1024" in result.text), (400, True), "a caption Telegram refuses")
+        nothing_published()
         result = submit([("%d.jpg" % i, b"x") for i in range(9)])
         _assert_eq(result.status_code, 400, "too many attachments")
         nothing_published()
@@ -404,6 +408,16 @@ def test_channel_plan_http(path):
         again = client.post("/api/plan/channels", json={"enabled": True, "channels": ["@one"]})
         _assert_eq((again.status_code, channels.settings(path)["enabled"]), (400, False),
                    "on again with a channel the bot lost: refused, still off")
+        token = "123456789:AAH" + "x" * 32
+        channels.resolve = lambda text, request=None: (_ for _ in ()).throw(
+            ValueError("%s: ConnectionError /bot%s/getChat" % (text, token)))
+        leak = client.post("/api/plan/channels", json={"enabled": True, "channels": ["@one"]})
+        _assert_eq((leak.status_code, token in leak.text), (400, False), "an error names no token")
+        many = client.post("/api/plan/channels", json={"enabled": True, "channels": ["@c%d" % i for i in range(21)]})
+        _assert_eq(many.status_code, 422, "at most 20 channels")
+        for bad in ({"price": 0}, {"price": 10 ** 9}, {"notify_count": -2}, {"compression": 2}):
+            body = dict({"id": 1, "level": 1, "price": 100, "notify_count": 60}, **bad)
+            _assert_eq(client.post("/api/tariffs", json=body).status_code, 422, "tariff refused: %r" % bad)
     finally:
         config.db_path, runtime_kv.db_path, plan_grants.db_path, channels.resolve = saved
 
@@ -738,14 +752,47 @@ def test_session_security(path):
                    "from nginx it is the client's address")
 
         for i in range(server.MAX_ACCOUNT_ATTEMPTS):
-            spread = TestClient(app, headers={"X-Real-IP": "192.0.2.%d" % i})
+            spread = TestClient(app, headers={"X-Real-IP": "192.0.2.%d" % i, "Origin": "http://testserver"})
             spread.post("/api/login", json={"mail": "ops@yourcast.test", "password": "guess%d" % i})
-        late = TestClient(app, headers={"X-Real-IP": "192.0.2.250"})
+        late = TestClient(app, headers={"X-Real-IP": "192.0.2.250", "Origin": "http://testserver"})
         _assert_eq(late.post("/api/login", json={"mail": "ops@yourcast.test", "password": "secret"}).status_code,
                    429, "guesses spread over addresses stop at the account's limit")
     finally:
         config.db_path, config.server, config.admin_session_secret, config.token = original
         auth._stored_secret.clear()
+        auth._login_attempts.clear()
+
+
+def test_origin_and_headers(path):
+    """A POST to /api comes from the admin's own page: scheme, host and port alike; through nginx
+    a POST without Origin is refused. /api answers are never cached; the SPA has a CSP."""
+    original = config.db_path
+    config.db_path = path
+    auth._login_attempts.clear()
+    login = {"mail": "ops@yourcast.test", "password": "secret"}
+    try:
+        def post(headers):
+            return TestClient(app, headers=headers).post("/api/login", json=login).status_code
+        _assert_eq(post({"Origin": "http://testserver"}), 200, "the page's own origin")
+        _assert_eq(post({"Origin": "https://testserver"}), 403, "another scheme is another origin")
+        _assert_eq(post({"Origin": "http://testserver:8443"}), 403, "so is another port")
+        _assert_eq(post({"Origin": "http://evil.test"}), 403, "and another host")
+        _assert_eq(post({"Referer": "http://testserver/app/login"}), 200, "a Referer of the page, without Origin")
+        _assert_eq(post({"X-Real-IP": "198.51.100.7"}), 403, "through nginx, no Origin: refused")
+        _assert_eq(post({"X-Real-IP": "198.51.100.7", "X-Forwarded-Proto": "https",
+                         "Origin": "https://testserver"}), 200, "behind nginx's TLS the page is https")
+        _assert_eq(post({}), 200, "a script on the server, not through nginx: as before")
+        client = TestClient(app)
+        _assert_eq(client.get("/api/health").headers.get("cache-control"), "no-store", "/api is never cached")
+        spa = client.get("/app/login")
+        if spa.status_code == 200:
+            _assert_eq("script-src 'self'" in spa.headers.get("content-security-policy", ""), True,
+                       "the SPA runs only its own scripts")
+            _assert_eq(spa.headers.get("cache-control"), "no-store", "its page is not cached")
+        _assert_eq(TestClient(app, raise_server_exceptions=False).get("/app/a%00b").status_code != 500, True,
+                   "a NUL in the path is no server error (503 where the SPA is not built)")
+    finally:
+        config.db_path = original
         auth._login_attempts.clear()
 
 
@@ -764,6 +811,7 @@ def main():
     path = os.path.join(tmpdir, "admin.db")
     _prepare(path)
     test_session_security(path)
+    test_origin_and_headers(path)
     test_queries_and_mailer(path)
     test_http(path)
     test_mail_upload_http()
