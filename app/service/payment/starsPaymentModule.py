@@ -622,9 +622,14 @@ def send_subscription_offer(data: ControllerParams):
     if not plan_id and subscription is not None:
         plan_id = int(subscription['tariff_id'] or 0)
     plan = next((_t for _t in tariffs if int(_t['id']) == plan_id), None) if plan_id else None
-    delivery = data['united_data'].get('s') == delivery_offer.SOURCE
+    source = data['united_data'].get('s')
+    delivery = source == delivery_offer.SOURCE  # the pilot's funnel counts its own button only
+    # Bronze's page of files (what it delivers, subscription, one-time, every plan): the delivery
+    # offer's and the digest's button
+    files_page = source in (delivery_offer.SOURCE, analytics_events.DIGEST_SOURCE)
     if delivery:
         delivery_offer.record(data['chat_id'], 'tap')
+    if files_page:
         if not plan or plan['level'] != 1 or is_subscription_active(subscription):
             from app.service.payment.paymentModule import open_subscription_tariffs_page
             return open_subscription_tariffs_page(data)
@@ -654,15 +659,15 @@ def send_subscription_offer(data: ControllerParams):
         return False
     text = get_message('starsSubOffer', language_code).format(plan=name, stars=stars)
     rows = [[{'text': get_message('starsSubPayButton', language_code).format(stars=stars), 'url': link}]]
-    if delivery:
+    if files_page:
         from app.service.payment.storefront import pay_abroad_row
         text = get_message('deliveryOfferBody', language_code).format(count=plan['notify_count']) + '\n\n' + text
         rows.extend([
             [{'text': f"{get_message('payOnceButton', language_code)} · {stars} ⭐",
-              'callback_data': {'tp': 'bs_stars_pay', 'v': plan['id'], 'from_level': 0, 's': delivery_offer.SOURCE}}],
-            pay_abroad_row(language_code, delivery_offer.SOURCE),
+              'callback_data': {'tp': 'bs_stars_pay', 'v': plan['id'], 'from_level': 0, 's': source}}],
+            pay_abroad_row(language_code, source),
             [{'text': get_message('tariffs', language_code),
-              'callback_data': {'tp': CHANGE_PLAN_CALLBACK, 's': delivery_offer.SOURCE}}],
+              'callback_data': {'tp': CHANGE_PLAN_CALLBACK, 's': source}}],
         ])
     sent = outer_sender(data['chat_id'], [{'type': 'text', 'text': text, 'reply_markup': rows}])
     if delivery and sent:

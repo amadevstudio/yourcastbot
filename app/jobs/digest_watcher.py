@@ -1,10 +1,12 @@
 # -*- coding: utf-8 -*-
 """Drain digest_outbox in the jobs process. Do not run this from updater.
 
-The digest leads with the episodes, says Relay in one line under them and, to
-a chat that never paid and has not spent the win-back offer, offers the first
-month of Relay at its discount (plan_end.trial_offer, the invoice above the
-Stars page). It was variant "b" of an A/B (30.10-20.11.2026): Listen taps
+The digest leads with the episodes, says in one line under them that they can
+come as files from the cheapest plan's price, offers that plan first (Bronze:
+files of new episodes for $1, the page the delivery offer opens; the owner's
+call, 2026-12-18: the digest sold only the $5 Relay) and, to a chat that never
+paid and has not spent the win-back offer, the first month of Relay at its
+discount (plan_end.trial_offer, the invoice above the Stars page). It was variant "b" of an A/B (30.10-20.11.2026): Listen taps
 1.03% for the old digest, 0.93% for this one (p = 0.79), blocks and mutes no
 worse, so it stayed for everyone (the owner's call, 2026-11-25). The pay
 buttons carry `s`. Lock: python app/jobs/test_digest_episodes.py
@@ -20,7 +22,7 @@ from app.jobs.digest_outbox import migrate_from_kv, pending_count
 from app.jobs.nosub_digest import DIGEST_MUTE_ACTION, is_dormant, should_send_nosub_digest
 from app.jobs.relay_remind import relay_nudge_markup
 from app.service import analytics_events
-from app.service.payment import plan_end
+from app.service.payment import plan_end, stars_subscription
 from app.service.payment.storefront import SHOWCASE_TARIFF_LEVEL
 from config import db_path
 from db.sqliteAdapter import SQLighter
@@ -43,9 +45,10 @@ def _gist(entry):
         return None
 
 
-def digest_message(entries, language, gist=_gist, offer=('', None)):
-    """The episodes first (no episodes: the generic reminder), then one line on Relay;
-    offer: (line, invoice row) of plan_end.trial_offer."""
+def digest_message(entries, language, gist=_gist, offer=('', None), cheapest=None):
+    """The episodes first (no episodes: the generic reminder), then one line on files from the
+    cheapest plan's price; offer: (line, invoice row) of plan_end.trial_offer; cheapest: the
+    cheapest plan that delivers files ({'id', 'price'}), its row first."""
     lead = bool(entries)
     text = '' if lead else get_message('youHaveNewEpisodes', language)
     listen = []
@@ -68,10 +71,16 @@ def digest_message(entries, language, gist=_gist, offer=('', None)):
                        'callback_data': json.dumps(callback, separators=(',', ':'))})
     offer_line, offer_row = offer if lead else ('', None)
     if lead:
-        text += '\n\n' + get_message('digestRelayLine', language)
+        price = cheapest['price'] if cheapest else RELAY_PRICE_FALLBACK
+        text += '\n\n' + get_message('digestFilesLine', language).format(price=plan_end.usd(price))
         if offer_line:
             text += '\n' + offer_line
     rows = [listen[i:i + LISTEN_PER_ROW] for i in range(0, len(listen), LISTEN_PER_ROW)]
+    if lead and cheapest:
+        # what the line says, in one tap: the plan's page (subscription, one-time, every plan)
+        rows.append([{'text': get_message('deliveryOfferButton', language).format(price=plan_end.usd(cheapest['price'])),
+                      'callback_data': {'tp': stars_subscription.OFFER_CALLBACK, 'v': int(cheapest['id']),
+                                        's': analytics_events.DIGEST_SOURCE}}])
     if offer_row:
         rows.append(offer_row)  # the discounted month in one tap, the Stars page of every plan next
     rows += relay_nudge_markup(language, extra_row=[{
@@ -81,12 +90,23 @@ def digest_message(entries, language, gist=_gist, offer=('', None)):
     return {'type': 'text', 'text': text, 'reply_markup': rows, 'disable_web_page_preview': True}
 
 
+RELAY_PRICE_FALLBACK = 500
+
+
+def _cheapest(db_users):
+    """The cheapest plan on sale that delivers files ({'id', 'price'}), or None."""
+    plans = [t for t in db_users.getTariffs()
+             if int(t['price'] or 0) > 0 and int(t['notify_count'] or 0) != 0]
+    plan = min(plans, key=lambda t: (int(t['price']), int(t['level'])), default=None)
+    return {'id': int(plan['id']), 'price': int(plan['price'])} if plan else None
+
+
 def _relay_price(db_users) -> int:
     """Relay's price in cents now (the offer's discount is taken from it)."""
     for tariff in db_users.getTariffs():
         if int(tariff['level']) == SHOWCASE_TARIFF_LEVEL:
             return int(tariff['price'])
-    return 500
+    return RELAY_PRICE_FALLBACK
 
 
 def _dormant(user_tg_id, database) -> bool:
@@ -119,11 +139,15 @@ def send_digest_to_user(user_tg_id, database=None):
             # Every queued show was muted/unsubscribed. Do not replace the
             # suppressed episodes with a generic reminder of those same shows.
             return False
-        offer = ('', None)
+        offer, cheapest = ('', None), None
         if entries:
+            try:
+                cheapest = _cheapest(db_users)
+            except Exception as e:  # never fails the digest: the line falls back to Relay's price
+                logger.warn("digest cheapest plan:", type(e).__name__, e)
             offer = plan_end.trial_offer(user_tg_id, SHOWCASE_TARIFF_LEVEL, _relay_price(db_users), user_language,
                                          analytics_events.DIGEST_SOURCE, database=database)
-        sent = outer_sender(user['telegramId'], [digest_message(entries, user_language, offer=offer)],
+        sent = outer_sender(user['telegramId'], [digest_message(entries, user_language, offer=offer, cheapest=cheapest)],
                             on_flood='raise')
         if sent:
             db_users.mark_nosub_digest_sent(user_tg_id)
