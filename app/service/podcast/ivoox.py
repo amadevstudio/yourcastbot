@@ -75,7 +75,8 @@ def stored_feed(show: str, feed_keys: Iterable[str]) -> Optional[str]:
 
 def _default_get(url):
     from lib.net import public_only
-    return public_only.session().get(url, timeout=TIMEOUT, headers=HEADERS)
+    from lib.net.bounded import read_capped
+    return read_capped(public_only.session().get(url, timeout=TIMEOUT, headers=HEADERS, stream=True), MAX_PAGE)
 
 
 def show_of_episode(episode: str, get: Callable = None) -> Optional[str]:

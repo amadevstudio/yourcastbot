@@ -2,7 +2,7 @@ import re
 
 html_break_regular = re.compile(r'<\/?br[\s\/]*>?', re.IGNORECASE)
 line_break_regular = re.compile(r'\n')
-html_regular = re.compile(r'<\/?(?:(?!br))[^>]*\/?>', re.IGNORECASE)  # Not b
+html_regular = re.compile(r'<\/?(?:(?!br))[^<>]*\/?>', re.IGNORECASE)  # Not b; [^<>]: linear on '<<<<'
 # Feeds cut descriptions mid-tag ("...otro).<span data-"). Without a '>'
 # html_regular never sees a tag, and Telegram rejects the whole caption.
 unterminated_tag_regular = re.compile(r'<\/?[a-z][^<>]*\Z', re.IGNORECASE)

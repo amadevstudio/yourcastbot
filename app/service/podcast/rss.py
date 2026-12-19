@@ -4,6 +4,8 @@ import typing
 import cchardet
 from lxml import etree
 
+from lib.markup import safe_xml
+
 from app.service.podcast import feed_cache
 from app.service.podcast.feed_xml import channel_element
 from lib.requests import requesterModule
@@ -21,6 +23,8 @@ feed_requester = requesterModule.Requester(attempts=0, total_attempts=0)
 
 # (connect, read)
 FEED_REQUEST_TIMEOUT = (5, 10)
+# the biggest feed polled is ~66 MB (10k episodes); a gzip that inflates past this is no feed
+FEED_MAX_BYTES = 200 * 1024 * 1024
 # сколько раз повторить полный цикл попыток при временной ошибке
 FEED_RETRY_ROUNDS = 2
 FEED_RETRY_PAUSE_SECONDS = 3
@@ -208,7 +212,7 @@ def __validators_from_response(request, fallback_etag=None, fallback_last_modifi
 def __load_rss_root(feed_url, headers=None, etag=None, last_modified=None):
     # запрос
     try:
-        request = feed_requester.get(feed_url, headers=headers, timeout=FEED_REQUEST_TIMEOUT)
+        request = feed_requester.get(feed_url, headers=headers, timeout=FEED_REQUEST_TIMEOUT, max_bytes=FEED_MAX_BYTES)
     except Exception as e:
         return {
             'content': False,
@@ -254,7 +258,7 @@ def __load_rss_root(feed_url, headers=None, etag=None, last_modified=None):
 def __parse_rss_root(content):
     # парсинг xml
     try:
-        root = channel_element(etree.fromstring(content))
+        root = channel_element(safe_xml.feed(content))
     except Exception:
         try:
             # попытка передекодировать
@@ -265,7 +269,7 @@ def __parse_rss_root(content):
                 encoding = "UTF-8"
             if char_coding_desired != encoding:
                 result_data = result_data.decode(encoding).encode(char_coding_desired)
-            root = channel_element(etree.fromstring(result_data))
+            root = channel_element(safe_xml.feed(result_data))
         except Exception as e:
             return {'root': False, 'error': "mainf/parsing_error (fully): " + str(e)}
 

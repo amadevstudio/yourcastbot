@@ -20,7 +20,7 @@ first ones that fit, the others named. The file is data from a user: no
 DTD or entities, at most MAX_BYTES and MAX_FEEDS.
 """
 import re
-import xml.etree.ElementTree as ET
+from lib.markup import safe_xml
 from typing import Callable, NamedTuple, Optional
 
 from app.service.podcast import catalog
@@ -75,15 +75,16 @@ def parse(data: bytes) -> list[Feed]:
     if b'<!doctype' in head or b'<!entity' in data.lower():
         raise OpmlError('a DTD')
     try:
-        root = ET.fromstring(data)
-    except ET.ParseError as e:
+        # a DTD is refused in any encoding (the bytes check above misses UTF-16), no entity resolved
+        root = safe_xml.strict(data)
+    except (safe_xml.XMLSyntaxError, safe_xml.HasDtd) as e:
         raise OpmlError(str(e))
-    if not root.tag.lower().endswith('opml'):
-        raise OpmlError('not OPML: <%s>' % root.tag[:40])
+    if not isinstance(root.tag, str) or not root.tag.lower().endswith('opml'):
+        raise OpmlError('not OPML: <%s>' % str(root.tag)[:40])
     feeds, seen = [], set()
     for element in root.iter():
-        if not element.tag.lower().endswith('outline'):
-            continue
+        if not isinstance(element.tag, str) or not element.tag.lower().endswith('outline'):
+            continue  # comments and processing instructions have no name
         attributes = {key.lower(): value for key, value in element.attrib.items()}
         url = (attributes.get('xmlurl') or '').strip()
         if not re.match(r'^https?://\S+$', url, flags=re.I):

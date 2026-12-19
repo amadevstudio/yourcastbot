@@ -41,6 +41,7 @@ PAGE_DEADLINE = 20
 MAX_CHARS = 100_000
 MIN_CHARS = 600
 # zip archives (DOCX, EPUB): what may be unpacked
+ZIP_MAX_READS = 400  # entries read from one archive: an EPUB's chapters, a DOCX's two parts
 ZIP_MAX_TOTAL = 60 * 1024 * 1024
 ZIP_MAX_ENTRIES = 3000
 ZIP_MAX_RATIO = 150
@@ -195,20 +196,35 @@ def _zip(data) -> zipfile.ZipFile:
     for entry in entries:
         if entry.file_size > 1024 * 1024 and entry.file_size > ZIP_MAX_RATIO * max(entry.compress_size, 1):
             raise Unreadable(TOO_BIG, 'zip: ratio')
+    # the sizes above are the archive's own claim: what is unpacked is counted as it is read, all of
+    # the entries together (an EPUB of 3000 small entries claiming little unpacked ~57 GB)
+    archive.yc_left = ZIP_MAX_TOTAL
+    archive.yc_reads = ZIP_MAX_READS
     return archive
 
 
 def _read_entry(archive, name, limit=ZIP_MAX_ENTRY) -> bytes:
-    with archive.open(name) as entry:
-        data = entry.read(limit + 1)  # the size in the header is the archive's claim
-    if len(data) > limit:
+    left = getattr(archive, 'yc_left', ZIP_MAX_TOTAL)
+    reads = getattr(archive, 'yc_reads', ZIP_MAX_READS)
+    if reads <= 0:
+        raise Unreadable(TOO_BIG, 'zip: entries read')
+    try:
+        with archive.open(name) as entry:
+            data = entry.read(min(limit, left) + 1)  # the size in the header is the archive's claim
+    except (zipfile.BadZipFile, zipfile.LargeZipFile, OSError, EOFError, NotImplementedError) as e:
+        # zipfile stops at the size an entry claims and then fails its CRC: a lying header is broken
+        raise Unreadable(BROKEN, 'zip entry: %s' % type(e).__name__)
+    archive.yc_reads = reads - 1
+    archive.yc_left = left - len(data)
+    if len(data) > limit or len(data) > left:
         raise Unreadable(TOO_BIG, 'zip entry')
     return data
 
 
 def _xml(data):
+    from lib.markup import safe_xml
+    parser = safe_xml.strict_parser()
     from lxml import etree
-    parser = etree.XMLParser(resolve_entities=False, no_network=True, load_dtd=False, huge_tree=False)
     try:
         return etree.fromstring(data, parser=parser)
     except etree.XMLSyntaxError:
@@ -254,12 +270,18 @@ def epub_text(data) -> tuple[str, str]:
     parts, size = [], 0
     for ref in opf.xpath('//*[local-name()="itemref"]/@idref'):
         href = items.get(ref)
-        if not href or size > MAX_CHARS:
+        if size > MAX_CHARS:
+            break
+        if not href:
             continue
         name = posixpath.normpath(posixpath.join(base, href.split('#')[0]))
         try:
             _, text = html_text(_read_entry(archive, name))
-        except (KeyError, Unreadable):
+        except KeyError:
+            continue
+        except Unreadable as e:
+            if e.reason == TOO_BIG:
+                break  # the archive's budget is spent: what was read is the text
             continue
         parts.append(text)
         size += len(text)

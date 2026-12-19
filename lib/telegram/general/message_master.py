@@ -105,12 +105,24 @@ def image_digger(image_message_structure: ImageStructureInterface) -> str | tupl
     image = image_message_structure['image']
 
     # Local placeholders are shipped with the repo, telegram has to receive their content, not a path.
-    # The name is kept so telegram sees a proper extension in the multipart part
-    if isinstance(image, str) and os.path.isfile(image):
+    # The name is kept so telegram sees a proper extension in the multipart part. Only files under
+    # static/: an image string comes from feeds too, and a feed's cover path was read from disk
+    if isinstance(image, str) and _shipped_asset(image):
         with open(image, 'rb') as image_file:
             return os.path.basename(image), image_file.read()
 
     return image
+
+
+_STATIC_DIR = os.path.realpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', '..', 'static'))
+
+
+def _shipped_asset(path: str) -> bool:
+    """A file of the repo's static/ folder (the placeholder cover), by its real path."""
+    if not path or '\x00' in path:
+        return False
+    real = os.path.realpath(path)
+    return real.startswith(_STATIC_DIR + os.sep) and os.path.isfile(real)
 
 
 def prepare_images(message_structures: Sequence[BaseStructureInterface]):

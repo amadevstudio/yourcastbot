@@ -97,6 +97,25 @@ def main():
         _assert('not a public address' in str(e) and sock.closed,
                 "a public name that resolves to a local address is refused on the socket, which is closed")
     _assert(public_only._checked(connection, Sock('93.184.216.34')) is not None, "a public one goes")
+
+    # before any packet: a name that resolves to local addresses only is refused without connecting
+    import socket
+    real = socket.getaddrinfo
+    connects = []
+    try:
+        socket.getaddrinfo = lambda host, *a, **k: [(socket.AF_INET, socket.SOCK_STREAM, 6, '', ('10.1.2.3', 22))]
+        local = type('C', (), {'host': 'intranet.example', 'port': 22})()
+        try:
+            public_only._resolves_public(local)
+            raise AssertionError("a name of local addresses only must be refused before connecting")
+        except Exception as e:
+            _assert('none of its addresses' in str(e), "a name of local addresses is refused before the handshake")
+        socket.getaddrinfo = lambda host, *a, **k: [(socket.AF_INET, socket.SOCK_STREAM, 6, '', ('93.184.216.34', 80))]
+        public_only._resolves_public(type('C', (), {'host': 'feeds.example.com', 'port': 80})())
+        _assert(True, "a public name goes on to connect (and is checked again on the socket)")
+    finally:
+        socket.getaddrinfo = real
+    _assert(public_only.session().trust_env is False, "no proxy from the environment for a feed's URL")
     print("all public-only checks passed")
 
 

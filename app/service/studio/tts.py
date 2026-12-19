@@ -17,6 +17,7 @@ import tempfile
 from typing import NamedTuple
 
 from app.service.ai import openrouter
+from lib.tools import media
 
 CHUNK_CHARS = 1800
 SAMPLE_RATE = 24000
@@ -90,7 +91,7 @@ def _wav(data) -> tuple[bytes, int, int, int]:
 
 def _ffmpeg_pcm(data, input_args=()) -> bytes:
     """Any audio ffmpeg reads, as 16-bit mono PCM at SAMPLE_RATE."""
-    done = subprocess.run(['ffmpeg', '-hide_banner', '-loglevel', 'error', *input_args, '-i', 'pipe:0',
+    done = subprocess.run([*media.ffmpeg(), '-hide_banner', '-loglevel', 'error', *input_args, '-i', 'pipe:0',
                            '-f', 's16le', '-acodec', 'pcm_s16le', '-ac', '1', '-ar', str(SAMPLE_RATE), 'pipe:1'],
                           input=data, capture_output=True, timeout=FFMPEG_TIMEOUT)
     if done.returncode != 0 or not done.stdout:
@@ -164,7 +165,7 @@ def record(turns, model, voices, work_dir, budget=None, session=None, progress=N
                     reservation.wrote(written)
                 if progress is not None:
                     progress(number, len(parts))
-        done = subprocess.run(['ffmpeg', '-hide_banner', '-loglevel', 'error', '-y', '-f', 's16le', '-ar',
+        done = subprocess.run([*media.ffmpeg(), '-hide_banner', '-loglevel', 'error', '-y', '-f', 's16le', '-ar',
                                str(SAMPLE_RATE), '-ac', '1', '-i', pcm_file.name, '-codec:a', 'libmp3lame',
                                '-b:a', MP3_BITRATE, mp3_path], capture_output=True, timeout=FFMPEG_TIMEOUT)
         if done.returncode != 0 or not os.path.exists(mp3_path):

@@ -14,7 +14,7 @@ import app.service.podcast.card
 import app.service.podcast.podcast
 import app.service.podcast.subscription
 import app.service.record.caption
-from lib.requests.url import normalize_url
+from lib.requests.url import normalize_url, is_web_url
 from app.routes.message_tools import go_back_inline_markup
 from lib.telegram.general.errors import media_fetch_failed
 from lib.telegram.general.message_master import message_master, render_messages, MessageStructuresInterface, \
@@ -274,11 +274,8 @@ def get_podcast_data(chat_id, service_id, podcast_id=None, service_name='itunes'
 
     # Cover urls keep their %-escapes: unquoting turns them into raw spaces and telegram
     # then answers with "failed to get HTTP URL content"
-    if im_url == "" or im_url is None:
-        if itunes_im_url != "":
-            im_url = itunes_im_url
-        else:
-            im_url = noPhoto
+    if not is_web_url(im_url):
+        im_url = itunes_im_url if is_web_url(itunes_im_url) else noPhoto
 
     podcast_genres: list[GenresType] = []
     if pc_info['itunesData'] is not None and 'genres' in pc_info['itunesData']:
