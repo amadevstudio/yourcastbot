@@ -9,7 +9,8 @@ from config import (
     tariff_new_user_period, tariff_secret_start_cmd_period,
     tariff_period)
 from db import plan_grants
-from db.sqliteAdapter import SQLighter
+from lib.tools.logger import logger
+from db.sqliteAdapter import SQLighter, TARIFF_NO_ROW, tariff_state
 
 
 def prepare_price(price, ensurement: float = 0) -> float:
@@ -237,6 +238,39 @@ def _joined_recently(db, telegram_id) -> bool:
     return bool(row and row[0])
 
 
+AWARD_TRIES = 3
+
+
+def _award_row(mode, current, granted, db):
+    """((tariff_id, balance, time_left, notify_count), message key) of a referral award, from the
+    referrer's row as read; `granted`: a grant holds it and ends with the award (its days are none)."""
+    if mode == 'reged':  # приглашённый начал пользоваться
+        if granted:
+            # +days of a free Bronze that runs with no end would end it in days: Relay for them instead
+            # (Check turns the free Bronze on again after)
+            extreme = db.getExtremeTariff('max')
+            return ((extreme['id'], current['balance'], int(tariff_ref_period), extreme['notify_count']),
+                    "award_with_s_new_user")
+        if current is None:
+            extreme = db.getExtremeTariff('min')
+            # по вашей ссылке зарегался реферал, теперь у вас бронза
+            return ((extreme['id'], 0, tariff_ref_no_subscription_period, extreme['notify_count']),
+                    "award_without_s_new_user")
+        # по вышей ссылке зарегался, текущие условия улучшены
+        return ((current['tariff_id'], current['balance'],
+                 int(current['time_left']) + int(tariff_ref_period),
+                 notify_count_after_referral(current['notify_count'], tariff_ref_notifies)),
+                "award_with_s_new_user")
+    # приглашённый купил подписку: максимальный тариф на х дней, или улучшен до него и продлён на х
+    extreme = db.getExtremeTariff('max')
+    if current is None:
+        return ((extreme['id'], 0, tariff_ref_sub_period, extreme['notify_count']),
+                "award_without_s_subscribed")
+    days = 0 if granted else int(current['time_left'])
+    return ((extreme['id'], current['balance'], days + int(tariff_ref_sub_period), extreme['notify_count']),
+            "award_with_s_subscribed")
+
+
 def giveAward(refer_tg_id, refered_tg_id, mode, invited=False):
     if not mode:
         mode = 'reged'
@@ -251,58 +285,27 @@ def giveAward(refer_tg_id, refered_tg_id, mode, invited=False):
     language_code = user['lang'] if user['lang'] is not None else 'en'
 
     # a grant's plan (db/plan_grants.py) is no plan to an award: it ends, the award's days count from none
-    # (its check would take days on top of it back)
-    granted = mode in ('reged', 'replenished') and db.end_plan_grant(user['id'], 'award')
-
-    # приглашённый начал пользоваться
-    if mode == 'reged':
-        current_subscription = db.getUserSubscriptionByTg(refer_tg_id)
-        if granted:
-            # +days of a free Bronze that runs with no end would end it in days: Relay for them instead
-            # (Check turns the free Bronze on again after)
-            extreme = db.getExtremeTariff('max')
-            db.subscribeUserToTariffByTg(
-                refer_tg_id, extreme['id'], current_subscription['balance'],
-                int(tariff_ref_period), extreme['notify_count'])
-            message += get_message("award_with_s_new_user", language_code)
-        elif current_subscription is None:
-            extreme = db.getExtremeTariff('min')
-            db.subscribeUserToTariffByTg(
-                refer_tg_id, extreme['id'], 0,
-                tariff_ref_no_subscription_period, extreme['notify_count'])
-            # по вашей ссылке зарегался реферал, теперь у вас бронза
-            message += get_message("award_without_s_new_user", language_code)
+    # (its check would take days on top of it back). The row is read, the award computed and written
+    # only while the row is still the one read, the grant's end with it: a payment in between (the
+    # referrer's own Stars) was overwritten, and two awards at once gave one.
+    if mode in ('reged', 'replenished'):
+        for _attempt in range(AWARD_TRIES):
+            current_subscription = db.getUserSubscriptionByTg(refer_tg_id)
+            seen = tariff_state(current_subscription)
+            granted = db.has_plan_grant(user['id'])
+            row, key = _award_row(mode, current_subscription, granted, db)
+            if db.subscribeUserToTariffByTg(refer_tg_id, *row, expected=seen,
+                                            end_grant='award' if granted else None,
+                                            restore_grant=False):
+                message += get_message(key, language_code)
+                break
         else:
-            db.subscribeUserToTariffByTg(
-                refer_tg_id, current_subscription['tariff_id'],
-                current_subscription['balance'],
-                int(current_subscription['time_left']) + int(tariff_ref_period),
-                notify_count_after_referral(
-                    current_subscription['notify_count'], tariff_ref_notifies))
-            # по вышей ссылке зарегался, текущие условия улучшены
-            message += get_message("award_with_s_new_user", language_code)
-
-    # приглашённый купил подписку, refer_tg_id здесь — нового пользователя
-    elif mode == 'replenished':
-        current_subscription = db.getUserSubscriptionByTg(refer_tg_id)
-        extreme = db.getExtremeTariff('max')
-        if current_subscription is None:
-            db.subscribeUserToTariffByTg(
-                refer_tg_id, extreme['id'], 0,
-                tariff_ref_sub_period, extreme['notify_count'])
-            # реферал купил подписку, теперь у вас максимальный тариф на х дней
-            message += get_message("award_without_s_subscribed", language_code)
-        else:
-            db.subscribeUserToTariffByTg(
-                refer_tg_id, extreme['id'],
-                current_subscription['balance'],
-                int(current_subscription['time_left']) + int(tariff_ref_sub_period),
-                extreme['notify_count'])
-            # реферал купил подписку, тариф улучшен до максимального и продлён на х
-            message += get_message("award_with_s_subscribed", language_code)
+            logger.err("giveAward: the row kept changing", refer_tg_id, mode)
+            db.close()
+            return None
 
     # новым пользователям — подписка
-    elif mode == 'new':
+    if mode == 'new':
         pc_count = db.select_users_subs_count(refer_tg_id)
         newcomer = pc_count == 0 or _joined_recently(db, refer_tg_id)
 
@@ -323,7 +326,9 @@ def giveAward(refer_tg_id, refered_tg_id, mode, invited=False):
             # the trial waits for the chat's first show of its own (app/service/plan/trial.py): the
             # "no plan" row now (a second /start gives nothing), the plan with that subscription
             from app.service.plan.trial import PENDING_FLAG, days_args
-            db.subscribeUserToTariffByTg(refer_tg_id, 0, 0, 0, 0)
+            if not db.subscribeUserToTariffByTg(refer_tg_id, 0, 0, 0, 0, expected=TARIFF_NO_ROW):
+                db.close()
+                return None  # a row made meanwhile (a second /start): as a row that was there
             db.set_user_flag(refer_tg_id, PENDING_FLAG, int(on_period))
             db.close()
             return message + get_message("award_welcome_pending", language_code).format(**days_args(on_period, language_code))
@@ -333,9 +338,11 @@ def giveAward(refer_tg_id, refered_tg_id, mode, invited=False):
         if current_subscription is None:
             extreme = db.getExtremeTariff('max')
 
-            db.subscribeUserToTariffByTg(
-                refer_tg_id, extreme['id'], 0,
-                on_period, extreme['notify_count'])
+            if not db.subscribeUserToTariffByTg(
+                    refer_tg_id, extreme['id'], 0,
+                    on_period, extreme['notify_count'], expected=TARIFF_NO_ROW):
+                db.close()
+                return None
 
         else:
             db.close()

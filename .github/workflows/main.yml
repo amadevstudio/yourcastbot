@@ -115,6 +115,7 @@ jobs:
           python3 db/test_episode_format.py
           python3 db/test_tariff_rows.py
           python3 db/test_get_user_by_tg.py
+          python3 db/test_tariff_write.py
           python3 app/core/balancers/test_record_balancer.py
           python3 app/admin_web/test_diag.py
           python3 app/service/podcast/test_feed_xml.py

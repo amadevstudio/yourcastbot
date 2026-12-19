@@ -371,6 +371,18 @@ def helper_remove_proto_from_link(link):
         return "http://%s" % reg_result.group(1)
 
 
+TARIFF_NO_ROW = 'no row'
+
+
+def tariff_state(row):
+    """What a tariff row's compare-and-swap compares (subscribeUserToTariffByUid `expected`): the plan,
+    the balance and the days. Not the deliveries left: every delivery counts them down, and a switch
+    that overwrites one gives one more, never takes money."""
+    if row is None:
+        return TARIFF_NO_ROW
+    return int(row['tariff_id'] or 0), int(row['balance'] or 0), int(row['time_left'] or 0)
+
+
 # class SQLighter(metaclass=SingletonWithInit):
 class SQLighter:
 
@@ -1710,7 +1722,7 @@ class SQLighter:
     def applyPaymentReplenishmentOnce(
             self, user, serviceType, invoiceId, paidAt, amountCents,
             tariff_period, invoiceHash=None, status=None, userFlag=None, planId=None,
-            planPrice=None, chargedCents=None
+            planPrice=None, chargedCents=None, offerOnce=False
     ):
         """userFlag: a users.flags key set with the payment, in its transaction
         (a one-time offer is spent exactly when its money is credited).
@@ -1727,7 +1739,12 @@ class SQLighter:
 
         chargedCents: what the payer was charged when it is not amountCents (a
         prepaid bundle or an offer credits more): payment_history.charged, the
-        revenue (db/payments.py)."""
+        revenue (db/payments.py).
+
+        offerOnce: a pay method with no pre-checkout (the webhooks, purchase.at_credit): an offer
+        already spent when this payment is credited makes it a top-up of what was charged. Stars
+        leave it off: the pre-checkout refused a spent offer, and money Telegram took is credited
+        as sold."""
         if chargedCents is not None:
             payments.ensure_charged_column(self.connection)
         payment_effects.ensure_table(self.connection)
@@ -1748,6 +1765,15 @@ class SQLighter:
                     'already_processed': True,
                     'invoice': invoice
                 }
+            if offerOnce and userFlag and self.cursor.execute(
+                    "SELECT json_extract(COALESCE(flags, '{}'), ?) FROM users WHERE id = ?",
+                    ('$.' + userFlag, str(user_id))).fetchone()[0]:
+                # a one-time offer already spent (two invoices of it paid, each checked before the
+                # other was credited): read under this transaction's lock, the second is a top-up of
+                # what was paid, as terms that no longer hold are (purchase.at_credit)
+                if chargedCents is not None:
+                    amountCents = int(chargedCents)
+                userFlag, planId, planPrice = None, None, None
 
             current_subscription_row = self.cursor.execute(
                 'SELECT * FROM user_tariff_cs WHERE uid = ?',
@@ -1913,30 +1939,58 @@ class SQLighter:
             self.connection.rollback()
             raise
 
+    def has_plan_grant(self, user_id):
+        """A grant holds the user's plan (db/plan_grants.py)."""
+        with self.connection:
+            return plan_grants.active(self.cursor.execute, user_id) is not None
+
     def end_plan_grant(self, user_id, reason, restore=False):
         """The user's grant ends (db/plan_grants.py): its plan stops, no days; False without one."""
         with self.connection:
             return plan_grants.end(self.cursor.execute, user_id, reason, restore=restore)
 
     def subscribeUserToTariffByTg(
-            self, telegram_id, tariff_id, balance, time_left, notify_count):
+            self, telegram_id, tariff_id, balance, time_left, notify_count, **write):
         with self.connection:
             user_id = self.cursor.execute(
                 'SELECT id from users WHERE telegramId = ?',
                 (str(telegram_id),)).fetchone()['id']
-        self.subscribeUserToTariffByUid(
-            user_id, tariff_id, balance, time_left, notify_count)
+        return self.subscribeUserToTariffByUid(
+            user_id, tariff_id, balance, time_left, notify_count, **write)
 
     def subscribeUserToTariffByUid(
-            self, user_id, tariffId, balance, time_left, notify_count):
+            self, user_id, tariffId, balance, time_left, notify_count,
+            expected=None, end_grant=None, restore_grant=True, settle=None):
+        """The one writer of a tariff row; True when written.
+
+        The row is written with what the caller computed from a row it read before. `expected`
+        (`tariff_state` of that row) makes it a compare-and-swap: the row is written only while it
+        is still what was read, else nothing and False (a payment, a refund or the tick in between
+        would be overwritten: money credited lost, a refund's debt erased). `end_grant` (a reason)
+        ends the chat's grant and `settle` ([(rowid, cents)], offers.settle_bundles) settles the
+        bundles in the same transaction, so a switch is all of it or none.
+        """
         if not int(tariffId or 0):
             # no plan has no days and no deliveries: the tick never counts a tariff 0 row down, so days
             # left there ("Disable" kept them) read "no plan, 14 days left" for good
             time_left, notify_count = 0, 0
+        if settle:
+            payments.ensure_bundle_back_column(self.connection)  # the ALTER commits: before the transaction
         with self.connection:
+            if not self.connection.in_transaction:
+                self.cursor.execute('BEGIN IMMEDIATE')
             is_exist = self.cursor.execute(
                 'SELECT * FROM user_tariff_cs WHERE uid = ?',
                 (str(user_id),)).fetchall()
+            if expected is not None and tariff_state(is_exist[0] if is_exist else None) != expected:
+                self.connection.rollback()
+                return False
+            if end_grant:
+                plan_grants.end(self.cursor.execute, user_id, end_grant, restore=restore_grant)
+            if settle:
+                self.cursor.executemany(
+                    "UPDATE payment_history SET bundle_back = ? WHERE rowid = ? AND bundle_back IS NULL",
+                    [(int(cents), int(rowid)) for rowid, cents in settle])
             if len(is_exist) == 0:
                 if notify_count is None:
                     if tariffId != 0:
@@ -1966,6 +2020,7 @@ class SQLighter:
                     (str(tariffId), str(balance), str(time_left),
                      str(notify_count), str(user_id),))
             self.connection.commit()
+        return True
 
     def decrease_all_time_left(self):
         # SQL and its rule: db/tariff_clock.py (the tick runs them in one transaction)

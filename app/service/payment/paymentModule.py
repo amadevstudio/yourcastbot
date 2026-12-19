@@ -21,13 +21,13 @@ from app.service.ai import paid_models
 from app.service.payment import referral, stars_subscription
 from app.service.payment.paymentSafeModule import \
     days_left_text, money_text, get_tariff_info_message, get_tariff_params_by_tg, decode_tariff
-from app.service.payment.offers import BUNDLES_CALLBACK, bundle_discount_back, longest_bundle, settle_bundles
+from app.service.payment.offers import BUNDLES_CALLBACK, bundle_discount_back, longest_bundle
 from app.service.payment.storefront import (
     once_pay_rows, tariffs_for_change_plan, subscription_pay_rows)
 from app.service.plan import channels as channel_plan, features
 from config import creatorId
 from config import db_path, tariff_period
-from db.sqliteAdapter import SQLighter
+from db.sqliteAdapter import SQLighter, tariff_state
 from db import plan_grants
 from db.tariff_rows import paid_for_days
 from lib.telegram.general.message_master import render_messages, InlineButtonData
@@ -350,13 +350,24 @@ def confirm_bot_subscription_tariff(data: ControllerParams):
     return choose_bot_subscription_tariff(data, confirmed=True)
 
 
-def choose_bot_subscription_tariff(data: ControllerParams, confirmed=False):
+def _changed_meanwhile(data, confirmed, retried):
+    """The row changed between the read and the write (a payment, a refund, the tick): the switch
+    is made again from the row as it is now, once; a second change in between is an error."""
+    if not retried:
+        return choose_bot_subscription_tariff(data, confirmed, _retried=True)
+    notify(data['callback'], data['message'], get_message('error', data['language_code']), alert=True)
+    return False
+
+
+def choose_bot_subscription_tariff(data: ControllerParams, confirmed=False, _retried=False):
     # Back can revisit this route even after a top-up. Never replay a plan change.
     if data['is_step_back'] or 'v' not in data['united_data']:
         return open_subscription_tariffs_page(data)
 
     db = SQLighter(db_path)
     current_subscription = db.getUserSubscriptionByTg(data['chat_id'])
+    # the switch is written only while the row is still this one (subscribeUserToTariffByUid)
+    seen = tariff_state(current_subscription)
     if current_subscription is None or current_subscription['tariff_id'] == 0:
         current_tariff = {'id': 0, 'price': 0, 'level': 0, 'notify_count': 0}
         if current_subscription is not None:  # days on no plan are no days: no price difference for them
@@ -392,12 +403,15 @@ def choose_bot_subscription_tariff(data: ControllerParams, confirmed=False):
     if grant and int(desire_tariff['id']) == 0:
         # "Disable": the grant's plan ends and no plan is left, as for anyone (the plan it replaced would
         # come back with no days, and the tick would renew it from the balance)
-        plan_grants.end_for_chat(data['chat_id'], 'disabled', restore=False)
         db = SQLighter(db_path)
         try:
-            db.subscribeUserToTariffByTg(data['chat_id'], 0, current_subscription['balance'], 0, 0)
+            written = db.subscribeUserToTariffByTg(
+                data['chat_id'], 0, current_subscription['balance'], 0, 0,
+                expected=seen, end_grant='disabled', restore_grant=False)
         finally:
             db.close()
+        if not written:
+            return _changed_meanwhile(data, confirmed, _retried)
         notify(data['callback'], data['message'], get_message('tariffSuccessChanged', data['language_code']))
         return open_subscription_tariffs_page(data)
 
@@ -519,12 +533,15 @@ def choose_bot_subscription_tariff(data: ControllerParams, confirmed=False):
                         missing=money_text(max(int(desire_tariff['price']) - int(new_balance), 0), 0.5)),
                     'reply_markup': [_stars_top_up_row(data['language_code'])] + after_action_keyboard}])
                 return
-            plan_grants.end_for_chat(data['chat_id'], 'purchase')
 
-        settle_bundles(bundle_settle)
+        # the grant's end and the bundles' settlement go with the switch, in its transaction
         db = SQLighter(db_path)
-        db.subscribeUserToTariffByTg(
-            data['chat_id'], desire_tariff['id'], new_balance, new_time_left, new_notify_count)
+        written = db.subscribeUserToTariffByTg(
+            data['chat_id'], desire_tariff['id'], new_balance, new_time_left, new_notify_count,
+            expected=seen, end_grant='purchase' if grant else None, settle=bundle_settle)
+        if not written:
+            db.close()
+            return _changed_meanwhile(data, confirmed, _retried)
 
         current_subscription = db.getUserSubscriptionByTg(data['chat_id'])
         current_tariff = db.getTariffById(current_subscription['tariff_id'])

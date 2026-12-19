@@ -26,7 +26,8 @@ def credit_once(tg_id, service: str, invoice_id, cents: int, invoice_hash=None, 
         result = db.applyPaymentReplenishmentOnce(
             user, service, invoice_id, datetime.datetime.now(), int(terms.credit if terms else cents),
             config.tariff_period, invoiceHash=invoice_hash, status="paid",
-            **(purchase.credit_args(terms) if terms else {}))
+            # terms checked before the credit (at_credit): an offer spent meanwhile is a top-up
+            offerOnce=True, **(purchase.credit_args(terms) if terms else {}))
         return user, result
     finally:
         db.close()
