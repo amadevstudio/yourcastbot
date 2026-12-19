@@ -291,5 +291,30 @@ def test_due_at_start():
                "the process was down at the hour: tick it now")
 
 
+def test_hard_deleted_user_not_prolonged():
+    """An orphan user_tariff_cs row (hard-deleted from users) is not charged or prolonged."""
+    path = _fresh()
+    try:
+        db = SQLighter(path)
+        try:
+            db.connection.execute(
+                "INSERT INTO user_tariff_cs (uid, tariff_id, balance, notify_count, time_left) "
+                "VALUES (9999, 3, 1000, -1, 1)")
+            db.connection.commit()
+        finally:
+            db.close()
+        run_tariff_tick(database=path, hour="2026-12-19T15")
+        db = SQLighter(path)
+        try:
+            row = db.connection.execute(
+                "SELECT balance, time_left FROM user_tariff_cs WHERE uid = 9999").fetchone()
+        finally:
+            db.close()
+        _assert_eq((row[0], row[1]), (1000, 0), "hard-deleted user's balance is not charged")
+    finally:
+        os.remove(path)
+
+
 if __name__ == "__main__":
     main()
+    test_hard_deleted_user_not_prolonged()

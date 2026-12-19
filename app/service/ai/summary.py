@@ -115,13 +115,16 @@ def bounded(transcript) -> str:
     return transcript[:MAX_TRANSCRIPT_CHARS] + ' [the transcript is cut here]'
 
 
+_LANGUAGE_CODE = re.compile(r'^[a-z]{2,3}(?:-[a-z0-9]{2,4})?$')
+
+
 def summary_language(preference, language_code) -> str:
     """The cache key and the language asked for: ORIGINAL (the episode's own), or with
     the MINE preference the Telegram client's code ('fa', 'pt-br')."""
     if preference != MINE:
         return ORIGINAL
-    code = str(language_code or 'en').strip().lower()[:10]
-    return code or 'en'
+    code = str(language_code or 'en').strip().lower()
+    return code if _LANGUAGE_CODE.fullmatch(code) else 'en'
 
 
 def _language_instruction(language, voice=False) -> str:

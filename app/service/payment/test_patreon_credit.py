@@ -299,6 +299,41 @@ def test_force_is_throttled(patreon):
     _assert(True, "a failing check does not raise out of the watcher")
 
 
+def test_patreon_referral_award(patreon):
+    """A paid Patreon credit awards the inviter once, just like Stars/CryptoBot/Robokassa."""
+    from db.sqliteAdapter import SQLighter
+    path, db = _db_with_users(2001, 2002)
+    try:
+        db.connection.execute("UPDATE users SET ref_id = 2001 WHERE telegramId = 2002")
+        uid2 = db.connection.execute("SELECT id FROM users WHERE telegramId = 2002").fetchone()[0]
+        db.connection.execute(
+            "INSERT INTO payment_service_user_data (user_id, service_type, email, active) "
+            "VALUES (?, 'patreon', 'ref@example.com', 1)", (uid2,))
+        db.connection.commit()
+    finally:
+        db.close()
+
+    patrons = {'ref@example.com': {'id': 'm-ref', 'cents': 500, 'last_charge_status': 'Paid'}}
+    awarded = []
+    from app.service.payment import paymentSafeModule
+    try:
+        with patch.object(patreon, 'db_path', path), patch.object(paymentSafeModule, 'db_path', path), \
+                patch.object(patreon, 'special_paid_emails', []), \
+                patch.object(patreon, 'load_patrons', return_value=patrons), \
+                patch.object(patreon, 'outer_sender', lambda tg, msgs: awarded.append((tg, msgs))), \
+                patch.object(patreon.analytics_events, 'track'):
+            patreon.check_patreon_accounts()
+        db = SQLighter(path)
+        try:
+            ref_left = db.connection.execute("SELECT ref_id FROM users WHERE telegramId = 2002").fetchone()[0]
+        finally:
+            db.close()
+        _assert(ref_left is None and any(tg == 2001 for tg, _ in awarded),
+                "Patreon credit claims ref_id and awards the inviter")
+    finally:
+        os.remove(path)
+
+
 def main():
     test_email_taken_once()
     test_credit_month()
@@ -310,6 +345,7 @@ def main():
         test_rows_from_before_the_key(patreon)
         test_unpaid_charge_and_no_plan(patreon)
         test_force_is_throttled(patreon)
+        test_patreon_referral_award(patreon)
     print("all patreon credit checks passed")
 
 

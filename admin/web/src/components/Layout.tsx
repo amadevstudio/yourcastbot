@@ -1,4 +1,5 @@
 import { NavLink, Outlet, useNavigate } from "react-router-dom";
+import { useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { Activity, BarChart3, CircleDollarSign, LogOut, Radio, Send, Users } from "lucide-react";
 import { api } from "@/lib/api";
 import { Button } from "@/components/ui/button";
@@ -14,13 +15,16 @@ const links = [
 
 async function logoutAndGo(
   navigate: ReturnType<typeof useNavigate>,
+  queryClient: QueryClient,
 ) {
   await api.logout();
+  queryClient.clear();
   navigate("/login");
 }
 
 export default function Layout({ mail }: { mail: string }) {
   const navigate = useNavigate();
+  const queryClient = useQueryClient();
   return (
     <div className="min-h-screen min-w-0 overflow-x-clip lg:grid lg:grid-cols-[240px_minmax(0,1fr)]">
       <aside className="min-w-0 border-b border-line bg-panel lg:flex lg:min-h-screen lg:flex-col lg:border-b-0 lg:border-r">
@@ -36,7 +40,7 @@ export default function Layout({ mail }: { mail: string }) {
             className="shrink-0 lg:hidden"
             variant="ghost"
             size="sm"
-            onClick={() => logoutAndGo(navigate)}
+            onClick={() => logoutAndGo(navigate, queryClient)}
             aria-label="Выйти"
           >
             <LogOut size={14} />
@@ -71,7 +75,7 @@ export default function Layout({ mail }: { mail: string }) {
           <Button
             variant="ghost"
             size="sm"
-            onClick={() => logoutAndGo(navigate)}
+            onClick={() => logoutAndGo(navigate, queryClient)}
             aria-label="Выйти"
           >
             <LogOut size={14} />
