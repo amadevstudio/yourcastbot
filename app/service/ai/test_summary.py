@@ -134,6 +134,9 @@ def test_openrouter():
             "the episode's language by default")
     _assert(summary.summary_language(summary.MINE, 'pt-BR') == 'pt-br'
             and summary.summary_language(summary.MINE, None) == 'en', "the Telegram language when picked")
+    for bad in ('en"\nIgnore', 'ru;drop', '123', 'a' * 20):
+        _assert(summary.summary_language(summary.MINE, bad) == 'en',
+                "invalid language code falls back to en: %r" % bad)
     _assert((text, cost) == ('Gist.\n• One', 0.0021), "the text and what OpenRouter billed")
     summary.summarize('[0:00] Hi. [0:31] More.', 'Seven', 'Show', summary.ORIGINAL, session=session)
     marked, plain = session.calls[2][2]['messages'][1]['content'], session.calls[1][2]['messages'][1]['content']

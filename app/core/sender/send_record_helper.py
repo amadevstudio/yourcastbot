@@ -298,13 +298,6 @@ class Sender:
         except Exception as e:
             self.logger.warn(e)
 
-        # Printing takes too long
-        # # Потребление памяти
-        # if server:
-        #     logger.log("Internal memory usage (obj, number, mem):\n", debug.memory_usage('pympler'))
-        #     logger.log("Internal memory usage:\n", debug.memory_usage('tracemalloc'))
-        #     # compare_to, traceback.format, get_traced_memory
-
     def _touch_outbox(self):
         if self.outbox_id is None:
             return

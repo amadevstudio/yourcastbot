@@ -758,6 +758,24 @@ def test_connect_channel():
     _assert(rows(2032) == [] and not step.errors, "no plan that posts to channels: nothing stored")
 
 
+def test_action_validator(user):
+    """action_processor runs the route/action validator before dispatching the action."""
+    from app.routes.routes import RouteMap
+    recs = RouteMap.ROUTES['recs']
+    saved = recs.get('validator')
+    checked = []
+    recs['validator'] = lambda params: (checked.append(params['chat_id']) and False) or False
+    try:
+        step = user.tap_data(json.dumps({'tp': 'desc', 'r': 'simref0000000001'}))
+        _assert(checked == [USER] and not step.new and not step.edited and not step.toasts,
+                "action_processor refuses an action when its route validator rejects")
+    finally:
+        if saved is None:
+            recs.pop('validator', None)
+        else:
+            recs['validator'] = saved
+
+
 def main():
     sim.boot(network=False, ai='fake')
     try:
@@ -782,6 +800,7 @@ def main():
         test_bundles()
         test_free_bronze_for_channels()
         test_connect_channel()
+        test_action_validator(user)
     finally:
         sim.shutdown()
     print("all botsim checks passed")

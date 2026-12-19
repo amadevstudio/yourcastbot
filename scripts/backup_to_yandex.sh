@@ -1,4 +1,5 @@
 #!/bin/bash
+set -euo pipefail
 #
 # Yandex.Disk backup script v1.0 by Sergey Lukonin (neblog.info) https://neblog.info/skript-bekapa-na-yandeks-disk
 #
@@ -89,9 +90,9 @@ function logger()
 
 function parseJson()
 {
-    local output
+    local output=""
     regex="(\"$1\":[\"]?)([^\",\}]+)([\"]?)"
-    [[ $2 =~ $regex ]] && output=${BASH_REMATCH[2]}
+    if [[ $2 =~ $regex ]]; then output=${BASH_REMATCH[2]}; fi
     printf '%s\n' "$output"
 }
 
@@ -230,8 +231,8 @@ done
 
 logger "Создаем архив баз $BACKUP_DIR/$DATE-files-$PROJECT.tar.gz"
 find "$BACKUP_DIR" -type f -name "*.gz" -delete
-tar -czf $BACKUP_DIR/$DATE-files-$PROJECT.tar.gz -C "$STAGE_DIR" $DIRS
-tar_status=$?
+tar_status=0
+tar -czf "$BACKUP_DIR/$DATE-files-$PROJECT.tar.gz" -C "$STAGE_DIR" "$DIRS" || tar_status=$?
 rm -rf "$STAGE_DIR"
 if [ $tar_status -ne 0 ]; then
     logger "$PROJECT - tar error: exit $tar_status"
@@ -246,8 +247,8 @@ fi
 FILENAME=$DATE-files-$PROJECT.tar.gz
 logger "Выгружаем на Яндекс.Диск архив с файлами $BACKUP_DIR/$DATE-files-$PROJECT.tar.gz"
 backupName=$DATE-files-$PROJECT.tar.gz
-uploadFile $BACKUP_DIR/$DATE-files-$PROJECT.tar.gz
-upload_status=$?
+upload_status=0
+uploadFile "$BACKUP_DIR/$DATE-files-$PROJECT.tar.gz" || upload_status=$?
 
 if [ $upload_status -eq 0 ]; then
     logger "Удаляем локальный архив после успешной заливки"

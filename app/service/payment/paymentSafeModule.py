@@ -153,12 +153,14 @@ def apply_balance_replenishment(db: SQLighter, user, amount_cents: int) -> Payme
     }
 
 
-def get_tariff_params_by_tg(telegram_id: int, purchase=False) -> Tuple[TariffParams, int, int, int]:
+def get_tariff_params_by_tg(
+        telegram_id: int, purchase=False, database=None) -> Tuple[TariffParams, int, int, int]:
     """(tariff, balance, hours left, deliveries left). `purchase`: as the pages that sell a plan see it,
     where a grant's plan (db/plan_grants.py) is no plan (what is bought replaces it): its balance only."""
-    db = SQLighter(db_path)
+    target = db_path if database is None else database
+    db = SQLighter(target)
     subscription = db.getUserSubscriptionByTg(telegram_id)
-    if subscription is not None and purchase and plan_grants.active_kind(telegram_id):
+    if subscription is not None and purchase and plan_grants.active_kind(telegram_id, database=target):
         subscription = {"tariff_id": 0, 'balance': subscription['balance'], 'time_left': 0, 'notify_count': 0}
     if subscription is None:
         subscription = {
@@ -194,7 +196,7 @@ def notify_count_after_referral(notify_count, bonus) -> int:
     return int(notify_count) + int(bonus)
 
 
-def award_referrer_for_payment(invitee_tg_id):
+def award_referrer_for_payment(invitee_tg_id, database=None):
     """(referrer chat id, message) for an invitee's payment, or (None, None).
 
     Once per invitee, whatever the pay method: the referrer is taken off the
@@ -202,17 +204,18 @@ def award_referrer_for_payment(invitee_tg_id):
     payment awards nothing. A crash in between loses one bonus, never doubles it.
     """
     from db.tariff_rows import ever_paid
-    if not ever_paid(invitee_tg_id, db_path):
+    target = db_path if database is None else database
+    if not ever_paid(invitee_tg_id, target):
         # a top-up below any plan's price is no payment for a plan: the inviter waits for one
         return None, None
-    db = SQLighter(db_path)
+    db = SQLighter(target)
     try:
         refer_tg_id = db.claim_referrer(invitee_tg_id)
     finally:
         db.close()
     if refer_tg_id is None:
         return None, None
-    return refer_tg_id, giveAward(refer_tg_id, invitee_tg_id, 'replenished')
+    return refer_tg_id, giveAward(refer_tg_id, invitee_tg_id, 'replenished', database=target)
 
 
 # Дать подарок за приглашение или начало использование
@@ -271,11 +274,12 @@ def _award_row(mode, current, granted, db):
             "award_with_s_subscribed")
 
 
-def giveAward(refer_tg_id, refered_tg_id, mode, invited=False):
+def giveAward(refer_tg_id, refered_tg_id, mode, invited=False, database=None):
     if not mode:
         mode = 'reged'
 
-    db = SQLighter(db_path)
+    target = db_path if database is None else database
+    db = SQLighter(target)
     user = db.get_user_by_tg(refer_tg_id)
 
     if user is None:
@@ -356,7 +360,7 @@ def giveAward(refer_tg_id, refered_tg_id, mode, invited=False):
         # message += get_message("award_welcome", language_code)
 
     db.close()
-    tariff, balance, time_left, notify_left = get_tariff_params_by_tg(refer_tg_id)
+    tariff, balance, time_left, notify_left = get_tariff_params_by_tg(refer_tg_id, database=target)
     tariff_str = decode_tariff(tariff['level'], language_code)
     message += "\n\n" + get_tariff_info_message(
         tariff_str, balance, tariff['price'], time_left, notify_left, language_code)

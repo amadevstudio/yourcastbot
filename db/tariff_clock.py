@@ -65,10 +65,10 @@ PROLONG_SQL = """
         SELECT price FROM tariffs
         WHERE tariffs.id = user_tariff_cs.tariff_id
     ) AND time_left <= 1
-        AND NOT EXISTS (
+        AND EXISTS (
             SELECT 1 FROM users u
             WHERE u.id = user_tariff_cs.uid
-                AND u.deleted_at IS NOT NULL)
+                AND u.deleted_at IS NULL)
         -- as RENEWABLE_SQL: never a grant's plan
         AND %s
 """ % (plan_grants.NOT_HELD_SQL % 'user_tariff_cs.uid')

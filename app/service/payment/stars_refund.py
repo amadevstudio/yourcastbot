@@ -22,6 +22,7 @@ from lib.tools.logger import logger
 CHECK_EVERY_SECONDS = 24 * 3600
 FIRST_CHECK_DELAY_SECONDS = 600
 LAST_CHECK_KEY = 'stars_refund_checked_at'
+OFFSET_KEY = 'stars_refund_offset'
 PAGE = 100  # getStarTransactions' limit
 MAX_PAGES = 200
 
@@ -96,8 +97,8 @@ def refunded_charge_ids(transactions) -> set:
     return {str(t['id']) for t in transactions if t.get('receiver') and t.get('id')}
 
 
-def fetch_transactions(request=None) -> list:
-    """Every Star transaction of the bot, oldest first (Bot API getStarTransactions)."""
+def fetch_transactions(request=None, start=0) -> list:
+    """Every Star transaction of the bot from `start`, oldest first (Bot API getStarTransactions)."""
     if request is None:
         from telebot import apihelper
         from agent.bot_telebot import bot
@@ -106,9 +107,11 @@ def fetch_transactions(request=None) -> list:
             return apihelper._make_request(bot.token, 'getStarTransactions', method='post',
                                            params={'offset': offset, 'limit': PAGE})
     transactions = []
-    for page in range(MAX_PAGES):
-        batch = (request(page * PAGE) or {}).get('transactions') or []
+    offset = max(0, int(start or 0))
+    for _ in range(MAX_PAGES):
+        batch = (request(offset) or {}).get('transactions') or []
         transactions.extend(batch)
+        offset += len(batch)
         if len(batch) < PAGE:
             break
     return transactions
@@ -119,9 +122,14 @@ def check_transactions(request=None, database=None, send=None, notify_creator=No
     paid = stars_refund.paid_charge_ids(database)
     if not paid:
         return 0
-    found = refunded_charge_ids(fetch_transactions(request)) & paid
-    return sum(1 for charge_id in sorted(found)
-               if process_refund(charge_id, 'transactions', database, send, notify_creator))
+    start = int(runtime_kv.get_kv(OFFSET_KEY, 0, database=database) or 0)
+    batch = fetch_transactions(request, start=start)
+    found = refunded_charge_ids(batch) & paid
+    refunded = sum(1 for charge_id in sorted(found)
+                   if process_refund(charge_id, 'transactions', database, send, notify_creator))
+    if batch:
+        runtime_kv.set_kv(OFFSET_KEY, str(start + len(batch)), database=database)
+    return refunded
 
 
 def refund_watcher():

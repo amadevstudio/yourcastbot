@@ -223,9 +223,60 @@ def test_transactions():
             found = stars_refund.check_transactions(request, path, send=lambda c, m: [1], notify_creator=lambda t: None)
             again = stars_refund.check_transactions(request, path, send=lambda c, m: [1], notify_creator=lambda t: None)
         _assert(offsets[:2] == [0, 100], "every page of the transactions is read")
+        _assert(offsets[2:] == [104], "the next check resumes from the saved offset")
         _assert(found == 1 and again == 0, "an outgoing transaction with a payment's id is its refund, once")
         _assert(_status(path, 'c-refunded') == 'refunded' and _status(path, 'c-kept') == 'paid',
                 "an incoming one or a withdrawal is no refund")
+    finally:
+        os.remove(path)
+
+
+def test_subscription_flags_cleared():
+    """A refund of a subscription charge (first or renewal) clears its stars_sub_* flags; other flags stay."""
+    import json
+    from app.service.payment import stars_subscription as sub
+    path = _db()
+    try:
+        uid = _user(path, 9501)
+        db = SQLighter(path)
+        try:
+            db.applyPaymentReplenishmentOnce(
+                db.get_user_by_tg(9501), STARS, 'sub-1', datetime.datetime.now(), 500, PERIOD,
+                invoiceHash='nonceA:r1:', status='paid', planId=RELAY, planPrice=500)
+            db.connection.execute(
+                "UPDATE users SET flags = json_object('other', 1, 'stars_sub_until', 9999999999, "
+                "'stars_sub_charge', 'sub-1', 'stars_sub_nonce', 'nonceA', 'stars_sub_plan', ?, "
+                "'stars_sub_cents', 500) WHERE id = ?", (RELAY, uid))
+            db.connection.commit()
+        finally:
+            db.close()
+
+        refund = db_refund.apply_refund('sub-1', path, PERIOD)
+        _assert(refund is not None and not sub.active(9501, path, now=1),
+                "refunding the subscription's first charge clears its active flags")
+        db = SQLighter(path)
+        try:
+            flags = json.loads(db.connection.execute("SELECT flags FROM users WHERE id = ?", (uid,)).fetchone()[0])
+        finally:
+            db.close()
+        _assert(flags == {'other': 1}, "non-subscription flags stay")
+
+        # Renewal charge (different charge id, same nonce in invoice_hash) also clears the flags
+        uid2 = _user(path, 9502)
+        db = SQLighter(path)
+        try:
+            db.applyPaymentReplenishmentOnce(
+                db.get_user_by_tg(9502), STARS, 'sub-2-ren', datetime.datetime.now(), 500, PERIOD,
+                invoiceHash='nonceB:r2:', status='paid', planId=RELAY, planPrice=500)
+            db.connection.execute(
+                "UPDATE users SET flags = json_object('stars_sub_until', 9999999999, "
+                "'stars_sub_charge', 'sub-2-first', 'stars_sub_nonce', 'nonceB', 'stars_sub_plan', ?, "
+                "'stars_sub_cents', 500) WHERE id = ?", (RELAY, uid2))
+            db.connection.commit()
+        finally:
+            db.close()
+        db_refund.apply_refund('sub-2-ren', path, PERIOD)
+        _assert(not sub.active(9502, path, now=1), "refunding a renewal clears the subscription flags too")
     finally:
         os.remove(path)
 
@@ -235,4 +286,5 @@ if __name__ == '__main__':
     test_notice_and_once()
     test_transactions()
     test_pack()
+    test_subscription_flags_cleared()
     print("all stars refund checks passed")

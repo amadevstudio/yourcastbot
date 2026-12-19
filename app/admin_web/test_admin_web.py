@@ -133,6 +133,16 @@ def test_auth_roundtrip():
     _assert_eq(again, None, "no rehash")
     bad, _ = auth.verify_password("nope", upgraded)
     _assert_eq(bad, False, "pbkdf2 reject")
+    burned = []
+    saved_burn = auth.burn_password_time
+    auth.burn_password_time = lambda pw: burned.append(pw)
+    try:
+        bad_legacy, _ = auth.verify_password("nope", hashlib.sha256(b"secret").hexdigest())
+        bad_broken, _ = auth.verify_password("nope", auth.PBKDF2_PREFIX + "malformed")
+        _assert_eq((bad_legacy, bad_broken, len(burned)), (False, False, 2),
+                   "legacy and malformed password checks burn PBKDF2 time on failure")
+    finally:
+        auth.burn_password_time = saved_burn
 
 
 def test_login_rate_limit():

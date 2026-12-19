@@ -17,6 +17,7 @@ from app.i18n.messages import get_message
 from app.repository.storage import storage
 from app.service.payment.paymentModule import (
     decode_tariff, get_tariff_info_message, get_tariff_params_by_tg)
+from app.service.payment.paymentSafeModule import award_referrer_for_payment
 from config import (
     db_path, creatorId, creator_email, special_paid_emails,
     patreon_creator_access_token, patreon_subs_perpage,
@@ -233,6 +234,12 @@ def check_patreon_accounts(initiator=None):
                 continue
             analytics_events.track(user['telegramId'], 'payment', {
                 'method': 'patreon', 'amount_cents': paid_cents})
+            try:
+                refer_tg_id, award_message = award_referrer_for_payment(user['telegramId'], database=db_path)
+                if award_message is not None:
+                    outer_sender(refer_tg_id, [{'type': 'text', 'text': award_message}])
+            except Exception as e:
+                logger.warn("patreon referral award:", type(e).__name__, e)
 
             message = get_message("balanceFromPatreonAdded", user['lang'])
 

@@ -300,6 +300,18 @@ def initialize_routes(t_answer_sender_outer: TelebotBalancer, answer_sender_queu
     # -----
     # MAIN PROCESSOR
 
+    def _access_allowed(route_name: AvailableRoutes, method_params,
+                        action_name: AvailableActions = None) -> bool:
+        route_validator = dict_tools.deep_get(RouteMap.ROUTES, route_name, 'validator')
+        if route_validator is not None and not route_validator(method_params):
+            return False
+        if action_name is not None:
+            action_validator_fn = dict_tools.deep_get(
+                RouteMap.ROUTES, route_name, 'actions', action_name, 'validator')
+            if action_validator_fn is not None and not action_validator_fn(method_params):
+                return False
+        return True
+
     async def processor(route_name: AvailableRoutes,
                         event: telethon.events.NewMessage.Event | telethon.events.CallbackQuery.Event):
 
@@ -316,11 +328,8 @@ def initialize_routes(t_answer_sender_outer: TelebotBalancer, answer_sender_queu
         method_params = construct_params(call, message, route_name)
 
         # Validate access
-        validator = dict_tools.deep_get(RouteMap.ROUTES, route_name, 'validator')
-        if validator is not None:
-            valid = validator(method_params)
-            if not valid:
-                return
+        if not _access_allowed(route_name, method_params):
+            return
 
         if call is None and message is not None:
             # Telethon may not have event.chat. Use the same signed id as the route, including in groups.
@@ -343,6 +352,8 @@ def initialize_routes(t_answer_sender_outer: TelebotBalancer, answer_sender_queu
             route_name: AvailableRoutes, action_name: AvailableActions, call: telethon.events.CallbackQuery.Event):
         call, message = await get_call_and_message(call)
         method_params = construct_params(call, message, route_name, action_name)
+        if not _access_allowed(route_name, method_params, action_name):
+            return
         method: Callable = dict_tools.deep_get(RouteMap.ROUTES, route_name, 'actions', action_name, 'method')
         handle_event_in_thread({'action': method, 'data': method_params})
 

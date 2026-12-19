@@ -128,6 +128,7 @@ def verify_password(
             rounds_s, salt, hexdk = rest.split("$", 2)
             rounds = int(rounds_s)
         except ValueError:
+            burn_password_time(password)
             return False, None
         dk = hashlib.pbkdf2_hmac(
             "sha256", password.encode("utf-8"), salt.encode("ascii"), rounds)
@@ -138,6 +139,7 @@ def verify_password(
         return True, None
     legacy = hash_password(password)
     if len(stored) != len(legacy) or not hmac.compare_digest(legacy.encode(), stored.encode("utf-8", "replace")):
+        burn_password_time(password)
         return False, None
     return True, make_password(password)
 
