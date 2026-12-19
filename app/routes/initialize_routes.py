@@ -300,8 +300,8 @@ def initialize_routes(t_answer_sender_outer: TelebotBalancer, answer_sender_queu
     # -----
     # MAIN PROCESSOR
 
-    def _access_allowed(route_name: AvailableRoutes, method_params: ControllerParams,
-                        action_name: AvailableActions | None = None) -> bool:
+    def _access_allowed(route_name: AvailableRoutes, method_params,
+                        action_name: AvailableActions = None) -> bool:
         route_validator = dict_tools.deep_get(RouteMap.ROUTES, route_name, 'validator')
         if route_validator is not None and not route_validator(method_params):
             return False
