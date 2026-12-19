@@ -134,22 +134,40 @@ def clear_in_flight():
         _in_flight.clear()
 
 
+_ensure_lock = threading.Lock()
+_ready = set()
+
+
 def ensure_table(connection, database=None):
-    connection.execute(CREATE_TABLE_SQL)
-    connection.execute(CREATE_INDEX_SQL)
-    # Pre-split circle jobs lived as rec + synthetic c{channelId}.
-    connection.execute(
-        "UPDATE send_outbox SET action = 'circle' "
-        "WHERE action = 'rec' AND user_id GLOB 'c*'"
-    )
-    try:
-        connection.commit()
-    except sqlite3.OperationalError:
-        # autocommit connections have nothing to commit
-        pass
+    """The table, its index and the old circle rows' fix: once per process and database.
+
+    It ran on every connection, reads too: the UPDATE takes the write lock even when it
+    matches nothing, so every outbox read queued behind writers and blocked them.
+    """
+    key = None if database is None else _database(database)
+    if key is not None and key in _ready:
+        return
+    with _ensure_lock:
+        if key is not None and key in _ready:
+            return
+        connection.execute(CREATE_TABLE_SQL)
+        connection.execute(CREATE_INDEX_SQL)
+        # Pre-split circle jobs lived as rec + synthetic c{channelId}.
+        connection.execute(
+            "UPDATE send_outbox SET action = 'circle' "
+            "WHERE action = 'rec' AND user_id GLOB 'c*'"
+        )
+        try:
+            connection.commit()
+        except sqlite3.OperationalError:
+            # autocommit connections have nothing to commit
+            pass
+        if key is not None:
+            _ready.add(key)
 
 
 def _connect(database):
+    database = _database(database)
     conn = connect_sqlite(database)
     conn.row_factory = sqlite3.Row
     conn.isolation_level = None

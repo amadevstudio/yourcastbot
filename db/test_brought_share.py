@@ -84,7 +84,32 @@ def main():
     _assert(abs(full.limit - base) < 1e-9, "the budget of a full price: the price's share, as before")
     _assert(abs(bundle.limit - base * 0.75) < 1e-9 and bundle.limit < 5.0 * 0.75 * config.payout_share['telegramStars'],
             "the budget of a discounted bundle stays under what it brings")
+    test_busy_database_is_no_full_share(path)
     print("all brought share checks passed")
+
+
+def test_busy_database_is_no_full_share(path):
+    """1.0 is the most a budget gives: only a database without the tables reads as it."""
+    import sqlite3
+    from db import connection as connection_module, payments
+
+    class Busy:
+        def execute(self, *args):
+            raise sqlite3.OperationalError("database is locked")
+
+        def close(self):
+            pass
+
+    real = connection_module.connect_sqlite
+    connection_module.connect_sqlite = lambda database, *a, **kw: Busy()
+    try:
+        payments.brought_share(101, path, NOW)
+        raised = False
+    except sqlite3.OperationalError:
+        raised = True
+    finally:
+        connection_module.connect_sqlite = real
+    _assert(raised, "a busy database is an error, not the full budget")
 
 
 if __name__ == "__main__":

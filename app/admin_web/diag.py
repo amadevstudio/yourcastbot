@@ -45,6 +45,7 @@ import re
 import sqlite3
 
 import config
+from db.connection import DEFAULT_TIMEOUT_SECONDS
 from lib.tools.logger import redact
 
 LOSSY_SINCE = datetime.datetime(2026, 9, 3)  # 7830e35: the nosub flag moves the cursor
@@ -83,7 +84,8 @@ def enabled(configured) -> bool:
 
 def connect_ro(path=None):
     conn = sqlite3.connect(
-        "file:%s?mode=ro" % (config.db_path if path is None else path), uri=True)
+        "file:%s?mode=ro" % (config.db_path if path is None else path), uri=True,
+        timeout=DEFAULT_TIMEOUT_SECONDS)
     conn.row_factory = sqlite3.Row
     return conn
 

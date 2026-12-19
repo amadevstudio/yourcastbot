@@ -136,12 +136,23 @@ def clear_image_unreachable(url: str):
     _delete(f'imgUnreachable:{url}')
 
 
-def claim_once(key: str, seconds: float) -> bool:
-    """True for the first caller in `seconds` (a background job runs once per window)."""
-    if _get(f'once:{key}') is not None:
-        return False
-    _save(f'once:{key}', 1, time.time() + seconds)
-    return True
+def claim_once(key: str, seconds: float, now=None, database=None) -> bool:
+    """True for the first caller in `seconds` (a background job runs once per window).
+
+    One statement: a row is made, or an expired one taken over; a live one is left and the
+    caller gets False. A read and then a write let two processes both claim the window.
+    """
+    now = time.time() if now is None else now
+    conn = _connect(database)
+    try:
+        cursor = conn.execute(
+            "INSERT INTO telegram_cache (key, value, expires_at) VALUES (?, '1', ?) "
+            "ON CONFLICT(key) DO UPDATE SET value = excluded.value, expires_at = excluded.expires_at "
+            "WHERE telegram_cache.expires_at < ?",
+            (f'once:{key}', now + seconds, now))
+        return cursor.rowcount == 1
+    finally:
+        conn.close()
 
 
 def get_cached(unique: str):

@@ -6,6 +6,7 @@ Run from the repo root: python db/test_send_outbox.py
 """
 import json
 import os
+import sqlite3
 import sys
 import tempfile
 import threading
@@ -1006,6 +1007,7 @@ def test_legacy_c_star_rec_migrates_to_circle(db_path):
             "'pending', 0, NULL, '2020-01-01T00:00:00Z')")
     finally:
         conn.close()
+    outbox._ready.clear()  # the fix runs once per process: the next one finds the row
     row = outbox.get_row(1, database=db_path)
     _assert_eq(row['action'], 'circle', "legacy c* rec becomes circle")
     claimed = outbox.claim(database=db_path, action='rec')
@@ -1074,6 +1076,25 @@ def test_enqueue_user_rec_drops_circle_recipient(db_path):
     _assert_true(user_id != other, "two listeners get two user jobs")
 
 
+def test_read_takes_no_write_lock(db_path):
+    """An outbox read waits for no writer: the table's DDL and fix ran on every connection, and
+    the fix's UPDATE took the write lock even when it matched nothing."""
+    outbox._connect(db_path).close()  # the process's first connection makes the table
+    writer = sqlite3.connect(db_path, timeout=0)
+    writer.execute("BEGIN IMMEDIATE")  # another process mid-write
+    real = outbox.connect_sqlite
+    outbox.connect_sqlite = lambda database: real(database, timeout_seconds=0.2)
+    try:
+        started = time.monotonic()
+        found = outbox.find_open_user_rec(5, "ep-1", database=db_path)
+        _assert_eq(found, None, "the read answers while another process writes")
+        _assert_eq(time.monotonic() - started < 0.15, True, "without waiting for its lock")
+    finally:
+        outbox.connect_sqlite = real
+        writer.rollback()
+        writer.close()
+
+
 def main():
     tmpdir = tempfile.mkdtemp(prefix="yourcast_send_outbox_")
     cases = (
@@ -1116,6 +1137,7 @@ def main():
         test_enqueue_user_rec_reuses_pending_not_done,
         test_enqueue_user_rec_after_failed,
         test_enqueue_user_rec_drops_circle_recipient,
+        test_read_takes_no_write_lock,
     )
     for index, case in enumerate(cases):
         path = os.path.join(tmpdir, "case_%d.db" % index)
