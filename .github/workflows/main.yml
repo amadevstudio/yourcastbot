@@ -13,8 +13,19 @@ on:
   pull_request:
     branches: [ main ]
 
-  # Allows you to run this workflow manually from the Actions tab
+  # Allows you to run this workflow manually from the Actions tab (it deploys only from main)
   workflow_dispatch:
+
+# The jobs read the code and nothing else: the deploy reaches the server by its own key, not this token.
+permissions:
+  contents: read
+
+# One run at a time per branch: two pushes to main deploy one after the other, never into each other
+# (git reset, pip, npm ci and the restart of one inside the other's). A pull request's newer push
+# cancels its older run.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.head_ref || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 # A workflow run is made up of one or more jobs that can run sequentially or in parallel
 jobs:
@@ -24,8 +35,8 @@ jobs:
   storefront-guards:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v5
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
         with:
           python-version: "3.12"
       - name: Stub gitignored constants
@@ -145,6 +156,8 @@ jobs:
           python3 app/service/payment/test_patreon_credit.py
           python3 app/admin_web/test_admin_web.py
           python3 app/admin_web/test_mailer.py
+          python3 deploy/test_install_nginx.py
+          python3 deploy/test_workflow.py
           python3 app/service/studio/test_studio_pipeline.py
           python3 app/jobs/test_updater_not_modified.py
           python3 tools/botsim/test_botsim.py
@@ -160,8 +173,8 @@ jobs:
       run:
         working-directory: admin/web
     steps:
-      - uses: actions/checkout@v5
-      - uses: actions/setup-node@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
         with:
           node-version: "22"
           cache: npm
@@ -172,7 +185,7 @@ jobs:
 
   deploy-build-restart:
     needs: [storefront-guards, admin-web]
-    if: github.event_name != 'pull_request'
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
     # The type of runner that the job will run on
     runs-on: ubuntu-latest
 
@@ -180,22 +193,28 @@ jobs:
     steps:
       # checkout@v5 runs on Node 24. v4 still targets Node 20, which GitHub
       # now warns about and will drop from hosted runners.
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
 
       - name: Push to production server and restart
-        # Pin the tag: @master dropped script_stop and would keep surprising us.
+        # Pinned by commit (a tag can be moved): @master dropped script_stop and would keep surprising us.
         # Stop-on-error is set -euo pipefail in the remote script instead.
-        uses: appleboy/ssh-action@v1.2.5
+        env:
+          PROJECT_PATH: ${{ secrets.PROJECT_PATH }}  # an env var, never text substituted into the script
+        uses: appleboy/ssh-action@0ff4204d59e8e51228ff73bce53f80d53301dee2 # v1.2.5
         with:
           host: ${{ secrets.SERVER_IP }}
           username: ${{ secrets.SERVER_USERNAME }}
           # Key, not password: password login for root is to be switched off.
           key: ${{ secrets.SERVER_SSH_KEY }}
+          # The server's host key (ssh-keygen -l -f /etc/ssh/ssh_host_<type>_key.pub | cut -d ' ' -f2):
+          # without it any host answering at that address gets the key and runs the deploy. Unset: unchecked.
+          fingerprint: ${{ secrets.SERVER_SSH_FINGERPRINT }}
+          envs: PROJECT_PATH
           command_timeout: 20m
           script: |
             set -euo pipefail
             export DEBIAN_FRONTEND=noninteractive
-            cd "${{ secrets.PROJECT_PATH }}"
+            cd "$PROJECT_PATH"
             git fetch origin
             git reset --hard origin/main
 
@@ -204,21 +223,15 @@ jobs:
             source venv/bin/activate
             python -m pip install -r requirements.txt
 
-            if ! command -v node >/dev/null 2>&1; then
-              curl -fsSL https://deb.nodesource.com/setup_20.x | bash -
-              apt-get install -y nodejs
-            fi
-            cd "${{ secrets.PROJECT_PATH }}/admin/web"
+            # no installer piped into a root shell: a server without Node is set up by hand (install.sh)
+            command -v node >/dev/null 2>&1 || { echo "Node.js is missing: see install.sh" >&2; exit 1; }
+            cd "$PROJECT_PATH/admin/web"
             npm ci
             npm run build
-            cd "${{ secrets.PROJECT_PATH }}"
+            cd "$PROJECT_PATH"
 
-            mkdir -p /etc/nginx/snippets
-            cp deploy/nginx-yourcast-admin.conf /etc/nginx/snippets/yourcast-admin.conf
-            python3 deploy/ensure_nginx_admin.py
-            cp deploy/nginx-yourcast-php.conf /etc/nginx/snippets/yourcast-php.conf
-            python3 deploy/ensure_nginx_php.py
-            nginx -t
+            # every file whole, and all of them back as they were when nginx -t refuses the result
+            python3 deploy/install_nginx.py
             systemctl reload nginx
 
             cat supervisor.conf > /etc/supervisor/conf.d/yourcast.conf

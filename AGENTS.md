@@ -1796,6 +1796,23 @@ Telegram is modeled goes to tgsim (a new tag), not into `tools/botsim`;
 the actions `deliver` and `ai`.
 README: `tools/botsim/README.md`. Lock: `python tools/botsim/test_botsim.py`.
 
+## Deploy (CD)
+
+`.github/workflows/main.yml` deploys main only (a push, or a manual run from
+main), one run at a time per branch (`concurrency`: two pushes deploy one
+after the other, never git reset, pip, npm ci and a restart inside each
+other's). Its token can only read (`permissions: contents: read`); every
+action is pinned by its commit with the tag in a comment (a tag can be
+moved): a new version is a new SHA. The server's path comes to the remote
+script as an env var (`envs`), never as text pasted into it; its host key is
+checked against `SERVER_SSH_FINGERPRINT` (a repository secret; unset, it is
+not). No installer is piped into a shell. nginx is installed by
+`deploy/install_nginx.py`: every file written whole (a link stays a link),
+`nginx -t`, and all of them back as they were when it refuses (the server
+runs Python 3.8: keep `from __future__ import annotations` there).
+Locks: `python deploy/test_workflow.py`, `python deploy/test_install_nginx.py`
+(CD gates).
+
 ## Tests
 
 Run the smallest existing suite that covers the change (for send jobs:
