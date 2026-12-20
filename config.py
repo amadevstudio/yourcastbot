@@ -170,7 +170,7 @@ server_usd_month = 10
 # the share of a payment that reaches us, by payment_history.service_type (others: all of it), for the
 # admin economics page. Stars are sold at Telegram's withdraw rate, but the rewards come through Fragment
 # in TON: an estimate of what conversion and fees take (2-5% by unofficial accounts, no official figure)
-payout_share = {'telegramStars': 0.95, 'telegramStarsPack': 0.95}
+payout_share = {'telegramStars': 0.95, 'telegramStarsPack': 0.95, 'telegramStarsAi': 0.95}
 # Telegram's Stars affiliate program (set in the bot's profile, 2026-11-11): the affiliate's share of the
 # Stars of a chat that came by its link, for that many months; the AI budget counts what is left
 affiliate_commission = 0.3
@@ -186,6 +186,11 @@ delivery_offer_enabled = bool(getattr(constants, 'deliveryOfferEnabled', False))
 # expire, and its price in cents (Stars at the withdraw rate: 65 cents is ~50 Stars). 0 episodes: not sold
 click_pack_episodes = 30
 click_pack_cents = 65
+# one episode's AI (summary and transcript) sold for Stars to a chat without a plan, first under the plans
+# its Summary or Transcript tap offers (app/service/ai/once.py, db/ai_once.py; sales path 7(a), 2026-12-20).
+# Offered only when the episode's audio is reckoned to cost no more than the price brings (payout_share,
+# ai_budget_share), as a plan's budget. 0: not sold.
+ai_once_cents = 25
 # episodes by click a plan nobody paid for (the welcome trial, referral days) gets in any 24 hours:
 # one trial took ~1000 episodes of one show in 4 days and held a rec worker of 4 (2026-10)
 trial_rec_per_day = 100

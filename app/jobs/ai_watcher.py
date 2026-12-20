@@ -32,7 +32,7 @@ import requests
 from app.controller.builders.summaryModule import send_transcript_file, summary_message
 from app.i18n.messages import get_message
 from app.service import analytics_events
-from app.service.ai import paid_models, quota, summary, transcript
+from app.service.ai import once, paid_models, quota, summary, transcript
 from db import ai, usage
 from lib.requests import requesterModule
 from lib.telegram.general.message_master import message_deleter, message_editor, outer_sender
@@ -46,12 +46,13 @@ requester = requesterModule.Requester(attempts=0, total_attempts=0)
 def admission(request, speakers):
     """transcript.from_audio's `admit`: the audio as measured, not the feed's itunes:duration, is what the
     request may cost. More than it reserved must fit the chat's quota and budget now (else AudioRefused,
-    no model asked) and is reserved; the paid model only while that length fits its hours."""
+    no model asked) and is reserved; the paid model only while that length fits its hours. An episode
+    the chat bought (app/service/ai/once.py) is paid for whatever its length: no quota asked or reserved."""
     reserved = int(request.get('seconds') or 0)
 
     def admit(measured):
         extra = int(measured) - reserved
-        if extra > 0:
+        if extra > 0 and not once.covers(request['chat_id'], request.get('ref')):
             if not quota.check(request['chat_id'], extra).allowed:
                 raise transcript.AudioRefused('the audio is %d s longer than reckoned: over the quota' % extra)
             if request.get('id'):

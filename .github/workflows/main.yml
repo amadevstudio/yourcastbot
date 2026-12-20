@@ -111,6 +111,7 @@ jobs:
           python3 app/jobs/test_why_survey.py
           python3 app/service/record/test_free_limit.py
           python3 db/test_click_packs.py
+          python3 db/test_ai_once.py
           python3 app/service/plan/test_entitlements.py
           python3 app/service/plan/test_transition.py
           python3 app/service/plan/test_rates.py
@@ -137,6 +138,7 @@ jobs:
           python3 db/test_voice.py
           python3 tools/botsim/test_voice.py
           python3 tools/botsim/test_click_pack.py
+          python3 tools/botsim/test_ai_once.py
           python3 db/test_studio.py
           python3 app/service/studio/test_source.py
           python3 app/service/studio/test_github.py

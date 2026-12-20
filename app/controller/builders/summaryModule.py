@@ -37,7 +37,7 @@ from app.i18n.messages import get_message
 from app.repository.storage import storage
 from app.routes.screen_state import state_lost
 from app.service import analytics_events
-from app.service.ai import paid_models, quota as ai_quota, summary, transcript
+from app.service.ai import once, paid_models, quota as ai_quota, summary, transcript
 # the over-quota offer is shared with automatic summaries (app/service/ai/auto.py)
 from app.service.ai.offer import offer_message
 from config import db_path
@@ -108,20 +108,73 @@ def request_summary(data):
         usage.record_ai(data['chat_id'], ref, 0.0)
         return
 
-    quota = ai_quota.check(data['chat_id'], _needed(data['chat_id'], episode))
+    quota = _quota(data['chat_id'], episode)
     if not quota.allowed:
         notify(data['callback'], data['message'], '')
-        render_messages(data['chat_id'], [offer_message(language_code, quota)])
+        render_messages(data['chat_id'], [offer_message(
+            language_code, quota, once_rows=_once_rows(data['chat_id'], quota, episode, audio, once.SUMMARY, language_code))])
         return
     notify(data['callback'], data['message'], '')
+    _queue_summary(data['chat_id'], episode, lang, quota.needed, audio, language_code)
+
+
+def _queue_summary(chat_id, episode, lang, seconds, audio, language_code):
     # a status line under the audio, edited by the worker as it goes and into the summary (ai_watcher)
-    status = status_line(data['chat_id'], get_message('summaryStatusQueued', language_code), audio)
-    _, new = ai.enqueue(data['chat_id'], ref, lang, quota.needed, reply_to=audio, status_message=status)
+    status = status_line(chat_id, get_message('summaryStatusQueued', language_code), audio)
+    _, new = ai.enqueue(chat_id, episode['ref'], lang, seconds, reply_to=audio, status_message=status)
     if not new and status:  # a second tap: the first one's line is already there
         try:
-            message_deleter(data['chat_id'], status)
+            message_deleter(chat_id, status)
         except Exception:
             pass
+
+
+def _quota(chat_id, episode):
+    """The plan's quota for a new summary or transcript of the episode; an episode the chat bought
+    (app/service/ai/once.py) takes none of it."""
+    if episode.get('owner_chat') is None and once.covers(chat_id, episode['ref']):
+        return once.paid_quota()
+    return ai_quota.check(chat_id, _needed(chat_id, episode))
+
+
+def _once_rows(chat_id, quota, episode, audio, kind, language_code) -> list:
+    """This episode's AI for Stars, offered only where the plans are (no AI in the chat's plan);
+    each offer is the event `ai_once_offer {asked}`, what its reading counts."""
+    if quota.limit or quota.budget:
+        return []
+    try:
+        rows = once.offer_rows(episode, audio, kind, language_code)
+    except Exception as e:  # never in the way of the plans
+        logger.warn('ai once offer:', type(e).__name__, e)
+        return []
+    if rows:
+        analytics_events.track(chat_id, 'ai_once_offer', {'asked': kind})
+    return rows
+
+
+def start_bought(chat_id, ref, kind, audio, language_code) -> bool:
+    """After the payment for one episode's AI: what was asked, as a tap with a plan would give it (the
+    summary or the file at once when made, else queued with a status line). False: the episode is gone."""
+    episode = ai.accessible_episode(ref, chat_id)
+    if episode is None:
+        return False
+    if kind == once.TRANSCRIPT:
+        found = ai.transcript(ref)
+        if found is not None:
+            if send_transcript_file(chat_id, episode, found['text'], found['source'], language_code, audio):
+                usage.record_transcript(chat_id, ref, 0.0)
+            return True
+        status = status_line(chat_id, get_message('transcriptStatusQueued', language_code), audio)
+        ai.enqueue(chat_id, ref, '', 0, reply_to=audio, status_message=status, kind=ai.TRANSCRIPT)
+        return True
+    lang = _summary_language(chat_id, language_code)
+    cached = ai.summary(ref, lang)
+    if cached is not None:
+        outer_sender(chat_id, [summary_message(episode, cached['text'], ref, audio, language_code)])
+        usage.record_ai(chat_id, ref, 0.0)
+        return True
+    _queue_summary(chat_id, episode, lang, 0, audio, language_code)
+    return True
 
 
 def _needed(chat_id, episode) -> int:
@@ -240,7 +293,8 @@ def request_transcript(data):
     wants = (episode.get('owner_chat') is None and found is not None
              and found['source'] == transcript.WHISPER and paid_models.speakers(data['chat_id']))
     upgrade = wants and paid_models.speakers_fit(data['chat_id'], ai_quota.seconds_needed(episode))
-    quota = ai_quota.check(data['chat_id'], _needed(data['chat_id'], episode)) if found is None or upgrade else None
+    quota = (_quota(data['chat_id'], episode) if found is None
+             else ai_quota.check(data['chat_id'], _needed(data['chat_id'], episode)) if upgrade else None)
     if found is not None and not (upgrade and quota.allowed):  # over its hours a payer gets Whisper's
         if send_transcript_file(data['chat_id'], episode, found['text'], found['source'], language_code, audio,
                                 over_quota=wants):
@@ -249,7 +303,9 @@ def request_transcript(data):
         return
 
     if not quota.allowed:
-        render_messages(data['chat_id'], [offer_message(language_code, quota, transcript=True)])
+        render_messages(data['chat_id'], [offer_message(
+            language_code, quota, transcript=True,
+            once_rows=_once_rows(data['chat_id'], quota, episode, audio, once.TRANSCRIPT, language_code))])
         return
     # the worker edits it as it goes (downloading, transcribing part n of m) and deletes it with the file
     status = status_line(data['chat_id'], get_message('transcriptStatusQueued', language_code), audio)

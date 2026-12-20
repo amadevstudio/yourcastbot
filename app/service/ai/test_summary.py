@@ -1204,7 +1204,7 @@ def test_transcript_button(db, module):
     saved = (telebot_agent.bot, module.notify, module.render_messages, module.status_line, module.message_deleter,
              module._feed_transcript, module.ai_quota.check, summary.enabled, ai.db_path, usage.db_path,
              module.offer_message)
-    module.offer_message = lambda language_code, q, transcript=False: {  # its text: test_worker
+    module.offer_message = lambda language_code, q, transcript=False, **kwargs: {  # its text: test_worker
         'type': 'text', 'text': 'offer transcript=%s limit=%s' % (transcript, q.limit)}
     telebot_agent.bot = SimpleNamespace(send_document=send_document)
     module.notify = lambda call, message, text, alert=False: toasts.append((text, alert))
