@@ -83,7 +83,8 @@ def check_writer():
     saved = config.server
     config.server = True
     try:
-        with tempfile.TemporaryDirectory() as tmp:
+        # the writer threads may still flush a line while the folder goes: a race of the test, not the logger
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
             log = Logger(base_dir=tmp, file="w")
             with contextlib.redirect_stderr(io.StringIO()):
                 log.log("no folder yet")
