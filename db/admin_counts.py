@@ -20,7 +20,7 @@ from db.connection import connect_sqlite
 
 LANGUAGES_SHOWN = 6
 PACK = 'telegramStarsPack'
-METHODS = {'telegramStars': '⭐', PACK: '⭐', 'cryptoBot': 'CryptoBot', 'robokassa': 'Robokassa',
+METHODS = {'telegramStars': '⭐', PACK: '⭐', 'telegramStarsAi': '⭐', 'cryptoBot': 'CryptoBot', 'robokassa': 'Robokassa',
            'patreon': 'Patreon'}
 
 

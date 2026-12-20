@@ -127,6 +127,42 @@ ROWS = {
         'Übrig: {left}, diese Folge dauert {needed}.',
         'תמלילים וסיכומים נספרים לפי אורך הפרקים: {limit} אודיו ב-30 יום. '
         'נשארו {left}, והפרק הזה נמשך {needed}.'),
+    # one episode's AI for Stars without a plan (app/service/ai/once.py), first under the plans
+    'aiOnceLine': (
+        'Или только этот выпуск, без подписки: пересказ и расшифровка за {stars} ⭐.',
+        'Or just this episode, no subscription: its summary and transcript for {stars} ⭐.',
+        'Ou só este episódio, sem assinatura: resumo e transcrição por {stars} ⭐.',
+        'O solo este episodio, sin suscripción: su resumen y transcripción por {stars} ⭐.',
+        'Oder nur diese Folge, ohne Abo: Zusammenfassung und Transkript für {stars} ⭐.',
+        'או רק הפרק הזה, בלי מנוי: סיכום ותמלול ב-{stars} ⭐.'),
+    'aiOnceButton': (
+        '📝 Этот выпуск: пересказ и расшифровка – {stars} ⭐',
+        '📝 This episode: summary + transcript – {stars} ⭐',
+        '📝 Este episódio: resumo + transcrição – {stars} ⭐',
+        '📝 Este episodio: resumen + transcripción – {stars} ⭐',
+        '📝 Diese Folge: Zusammenfassung + Transkript – {stars} ⭐',
+        '📝 הפרק הזה: סיכום ותמלול – {stars} ⭐'),
+    'aiOnceInvoiceTitle': (
+        'Пересказ и расшифровка',
+        'Summary and transcript',
+        'Resumo e transcrição',
+        'Resumen y transcripción',
+        'Zusammenfassung + Transkript',
+        'סיכום ותמלול'),
+    'aiOnceInvoiceDescription': (
+        'ИИ-пересказ и расшифровка выпуска "{title}". Один платёж, без подписки.',
+        'The AI summary and transcript of "{title}". One payment, no subscription.',
+        'Resumo com IA e transcrição de "{title}". Um pagamento, sem assinatura.',
+        'Resumen con IA y transcripción de "{title}". Un solo pago, sin suscripción.',
+        'KI-Zusammenfassung und Transkript von "{title}". Einmal zahlen, ohne Abo.',
+        'סיכום בינה מלאכותית ותמלול של "{title}". תשלום אחד, בלי מנוי.'),
+    'aiOnceRefunded': (
+        'Платёж за пересказ и расшифровку выпуска вернулся.',
+        'The payment for an episode’s summary and transcript was refunded.',
+        'O pagamento do resumo e da transcrição de um episódio foi reembolsado.',
+        'Se reembolsó el pago del resumen y la transcripción de un episodio.',
+        'Die Zahlung für Zusammenfassung und Transkript einer Folge wurde erstattet.',
+        'התשלום על סיכום ותמלול של פרק הוחזר.'),
     'transcriptForPlans': (
         'Расшифровки входят в тарифы вместе с пересказами и считаются по длине выпусков: Relay – {relay} ч '
         'аудио в месяц, Серебро – {silver} ч, Бронза – {bronze} ч. Бесплатны расшифровка, которую уже кто-то '

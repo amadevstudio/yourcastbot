@@ -6,7 +6,7 @@ from app.controller.builders import welcomeModule, menuModule, subsModule, searc
 from app.jobs import podcastsUpdater
 from app.routes.routes_list import AvailableCommands, AvailableRoutes, AvailableActions
 from app.routes.ptypes import ControllerParams
-from app.service.ai import auto as ai_auto, paid_models, show_ask as ai_show_ask, summary as ai_summary
+from app.service.ai import auto as ai_auto, once as ai_once, paid_models, show_ask as ai_show_ask, summary as ai_summary
 from app.service.record.text_format import DESCRIPTION_ACTION, EPISODE_FORMAT_ACTIONS, EPISODE_FORMAT_HINT_ACTION
 from app.service.payment import (
     paymentModule,
@@ -115,6 +115,11 @@ class RouteMap:
                 # Transcript under an episode file and under a summary: the text file, a reply to the audio
                 ai_summary.TRANSCRIPT_ACTION: {
                     'method': summaryModule.request_transcript,
+                    'state_independent': True,
+                },
+                # this episode's summary and transcript for Stars, without a plan (app/service/ai/once.py)
+                ai_once.ONCE_ACTION: {
+                    'method': starsPaymentModule.send_ai_once_invoice,
                     'state_independent': True,
                 },
                 # Show notes under a brief or title-only episode: the feed's text, a reply to the audio

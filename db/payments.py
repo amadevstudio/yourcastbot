@@ -46,15 +46,20 @@ def ensure_bundle_back_column(connection) -> None:
 
 
 PACK_SERVICE_TYPE = 'telegramStarsPack'  # db/click_packs.SERVICE_TYPE
+AI_ONCE_SERVICE_TYPE = 'telegramStarsAi'  # db/ai_once.SERVICE_TYPE
+# payments that buy something other than a plan: they open no plan's rights
+NOT_PLAN_SERVICE_TYPES = (PACK_SERVICE_TYPE, AI_ONCE_SERVICE_TYPE)
 
 
 def not_pack_sql(connection, alias='p') -> str:
-    """" AND <alias> is no pack of episodes" (db/click_packs.py: a payment for clicks, not for a plan),
-    for the readers that ask whether a plan was paid for; '' for a payment_history without service_type
-    (the minimal tables of tests: production's has it in its key)."""
+    """" AND <alias> is no pack of episodes and no episode's AI" (db/click_packs.py, db/ai_once.py:
+    payments for clicks or one episode, not for a plan), for the readers that ask whether a plan was
+    paid for; '' for a payment_history without service_type (the minimal tables of tests: production's
+    has it in its key)."""
     if not has_column(connection, 'service_type'):
         return ""
-    return " AND %s.service_type IS NOT '%s'" % (alias, PACK_SERVICE_TYPE)  # NULL-safe
+    return " AND COALESCE(%s.service_type, '') NOT IN (%s)" % (  # NULL-safe
+        alias, ', '.join("'%s'" % service for service in NOT_PLAN_SERVICE_TYPES))
 
 
 def cheapest_plan_cents(connection) -> int:

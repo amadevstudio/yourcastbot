@@ -1546,6 +1546,36 @@ Locks: `python db/test_click_packs.py` (CD gate), `python tools/botsim/test_clic
 (bot requirements), `python app/service/payment/test_stars_invoice.py`,
 `python app/service/payment/test_stars_refund.py`, `python app/controller/builders/test_latest_episode.py`.
 
+## One episode's AI
+
+Monthly plans at the moment of need sold nothing (Episode packs: 0 of 30 at the limit; the $1 Bronze
+under requested episodes: 0 of 20, 2026-12-20), while ~45 chats a month without a plan tap Summary or
+Transcript and heard only the plans. So that tap (no AI in the chat's plan: none or a grant; a podcast's
+episode, never a voice message) offers first that episode's summary and transcript for
+`config.ai_once_cents` (25, ~20 Stars), every plan's invoice still under it (the owner's call, 2026-12-20;
+`app/service/ai/once.py`, `db/ai_once.py`, action `aio` in the route `recs`).
+
+- Only when what the audio is reckoned to cost (`quota.transcribe_cost` of its length, an hour when the
+  feed has none) fits what the price brings (`payout_share`, `ai_budget_share`), as a plan's budget.
+- A payment, not a plan, as a pack: its `payment_history` row (service type `telegramStarsAi`, `paid`,
+  amount = charged) is revenue, a payer and a refundable charge; the episode it bought is a row of
+  `ai_once` keyed by the charge id, written in the same transaction, once. `payments.not_pack_sql` leaves it
+  out: no plan's AI hours, better models, half-days refund, referral award or payment effect.
+- It buys the right to that episode's AI for that chat while the payment is paid, not one request: what
+  was asked is queued once credited (a status line replying to the audio), Summary and Transcript of it
+  then take no quota (`summaryModule._quota`), a failed request is tapped again for nothing, and the worker
+  asks no quota for the measured length (`ai_watcher.admission`). A refund turns the row `refunded` and
+  the right goes, nothing else.
+- The pre-checkout takes it only at today's price, for an episode the chat may see and has not bought (the
+  button of a bought one gives it without an invoice). The payload carries the ref (`e`), what was asked
+  (`w`) and the audio message (`a`), within 128 bytes.
+- Read it by: `ai_once_offer {asked}` (each offer shown), `recs` taps with action `aio`, `payment {method:
+  telegramStarsAi}`. Rule, set before the launch: among the first 40 chats shown the offer, 3+ buy: keep it
+  and sell other single results this way (a Studio podcast); 0-1: the moment of need does not sell either,
+  the lever is acquisition; 2: read on to 80.
+Locks: `python db/test_ai_once.py`, `python tools/botsim/test_ai_once.py` (bot requirements),
+`python app/service/payment/test_stars_refund.py`, `python app/service/ai/test_summary.py`.
+
 ## AI summaries
 
 Off until `constants.py` has `openrouterApiKey`, `openrouterModel` and

@@ -20,7 +20,8 @@ so the service message and the daily check of the bot's transactions can both
 see the same refund. The inviter's referral days stay. A grant's days (db/plan_grants.py) were
 never bought: a refund takes none of them. A pack of episodes (db/click_packs.py) credited no
 balance: its refund turns the row `refunded` and nothing else, and the pack's episodes not used go
-with it (click_packs counts only packs still paid; the used ones were delivered).
+with it (click_packs counts only packs still paid; the used ones were delivered). One episode's AI
+(db/ai_once.py) is the same: the row turns `refunded`, and with it the right to that episode's AI.
 Lock: python app/service/payment/test_stars_refund.py
 """
 from config import db_path, tariff_period
@@ -29,7 +30,9 @@ from db.connection import connect_sqlite
 
 STARS_SERVICE_TYPE = 'telegramStars'  # starsPaymentModule.STARS_SERVICE_TYPE (no telebot here)
 PACK_SERVICE_TYPE = 'telegramStarsPack'  # db/click_packs.SERVICE_TYPE
-SERVICE_TYPES = (STARS_SERVICE_TYPE, PACK_SERVICE_TYPE)
+AI_ONCE_SERVICE_TYPE = 'telegramStarsAi'  # db/ai_once.SERVICE_TYPE
+SERVICE_TYPES = (STARS_SERVICE_TYPE, PACK_SERVICE_TYPE, AI_ONCE_SERVICE_TYPE)
+_IN = ', '.join('?' for _ in SERVICE_TYPES)
 REFUNDED = 'refunded'
 SUBSCRIPTION_FLAGS = (  # stars_subscription.FLAGS (no app.service import here)
     'stars_sub_until', 'stars_sub_charge', 'stars_sub_nonce', 'stars_sub_plan', 'stars_sub_cents')
@@ -58,14 +61,15 @@ def apply_refund(charge_id, database=None, period=tariff_period):
     is no such paid Stars payment (unknown, or taken back before); else a dict:
     user_id, amount (cents off the balance), hours (taken off the plan),
     time_left, balance (after), tariff_id; and pack (the episodes of a pack, 0 for
-    any other payment: a pack's refund takes nothing off the balance or the plan)."""
+    any other payment: a pack's refund takes nothing off the balance or the plan), ai_once
+    (True for one episode's AI: nothing off the balance or the plan either)."""
     connection = connect_sqlite(db_path if database is None else database)
     try:
         connection.execute("BEGIN IMMEDIATE")
         back = "COALESCE(bundle_back, 0)" if payments.has_column(connection, 'bundle_back') else "0"
         payment = connection.execute(
             "SELECT user_id, amount - " + back + ", service_type, invoice_hash FROM payment_history "
-            "WHERE service_type IN (?, ?) AND invoice_id = ? AND status = 'paid'",
+            "WHERE service_type IN (" + _IN + ") AND invoice_id = ? AND status = 'paid'",
             SERVICE_TYPES + (str(charge_id),)).fetchone()
         if payment is None:
             connection.commit()
@@ -81,6 +85,10 @@ def apply_refund(charge_id, database=None, period=tariff_period):
             connection.commit()
             return {'user_id': user_id, 'amount': 0, 'hours': 0, 'time_left': 0, 'balance': 0,
                     'tariff_id': 0, 'pack': int(pack[0]) if pack else 0, 'charged': amount}
+        if service_type == AI_ONCE_SERVICE_TYPE:
+            connection.commit()
+            return {'user_id': user_id, 'amount': 0, 'hours': 0, 'time_left': 0, 'balance': 0,
+                    'tariff_id': 0, 'pack': 0, 'ai_once': True, 'charged': amount}
 
         row = connection.execute(
             "SELECT utc.tariff_id, utc.balance, utc.time_left, t.price FROM user_tariff_cs utc "
@@ -116,7 +124,7 @@ def paid_charge_ids(database=None) -> set:
     connection = connect_sqlite(db_path if database is None else database)
     try:
         return {str(row[0]) for row in connection.execute(
-            "SELECT invoice_id FROM payment_history WHERE service_type IN (?, ?) AND status = 'paid'",
+            "SELECT invoice_id FROM payment_history WHERE service_type IN (" + _IN + ") AND status = 'paid'",
             SERVICE_TYPES)}
     finally:
         connection.close()

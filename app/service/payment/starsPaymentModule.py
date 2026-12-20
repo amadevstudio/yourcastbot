@@ -35,6 +35,7 @@ from config import db_path, prepay_bundles
 from db import plan_grants
 from db.sqliteAdapter import SQLighter
 from lib.telegram.general.message_master import InlineButtonData, outer_sender, render_messages
+from lib.markup import telegram_html
 from lib.tools.logger import Logger
 
 STARS_CURRENCY = "XTR"
@@ -67,6 +68,9 @@ class StarsPayload(TypedDict):
     u: int  # 1: a Stars subscription, Telegram charges this payload every 30 days
     x: str  # source of a plan-specific purchase, absent on ordinary top-ups
     k: int  # a pack of this many episodes by click (db/click_packs.py), no balance; 0: not a pack
+    e: str  # one episode's AI (db/ai_once.py): the episode's ref, no balance; "": not one
+    w: str  # what that episode's tap asked for: once.SUMMARY or once.TRANSCRIPT
+    a: int  # the episode's audio message, which the summary or the file replies to (0: unknown)
 
 
 def _json_value_to_py(value):
@@ -148,7 +152,8 @@ def stars_to_charge(balance_amount: int, rate_x1000: int, discount: int = 0) -> 
 
 def create_payload(chat_id: int, balance_amount: int, stars_amount: int, rate_x1000: int,
                    months: int = 1, discount: int = 0, offer: str = "", plan_id: int = 0,
-                   subscription: bool = False, pack: int = 0, source: str = "") -> str:
+                   subscription: bool = False, pack: int = 0, source: str = "",
+                   episode: str = "", asked: str = "", audio: int = 0) -> str:
     payload = {
         "t": int(chat_id),
         "b": int(balance_amount),
@@ -169,6 +174,11 @@ def create_payload(chat_id: int, balance_amount: int, stars_amount: int, rate_x1
         payload["x"] = source
     if pack:
         payload["k"] = int(pack)
+    if episode:  # within Telegram's 128 bytes: a 16-character ref, a letter, a message id
+        payload["e"] = str(episode)
+        payload["w"] = str(asked)
+        if audio:
+            payload["a"] = int(audio)
     return json.dumps(payload, separators=(",", ":"))
 
 
@@ -194,6 +204,9 @@ def parse_payload(payload: bytes | str) -> StarsPayload | None:
             "u": int(data.get("u", 0)),
             "k": int(data.get("k", 0)),
             "x": str(data.get("x", "")),
+            "e": str(data.get("e", "")),
+            "w": str(data.get("w", "")),
+            "a": int(data.get("a", 0) or 0),
         }
     except Exception:
         return None
@@ -227,6 +240,8 @@ def validate_precheckout_payload(
         if data["k"] != config.click_pack_episodes or data["b"] != config.click_pack_cents:
             return False, PRECHECKOUT_REFUSALS['terms']
         return True, None
+    if data["e"]:
+        return _ai_once_precheckout(data, user_id)
     reason = purchase.refusal(user_id, purchase.from_payload(data, data["b"]))
     if reason is not None:
         return False, PRECHECKOUT_REFUSALS[reason]
@@ -261,6 +276,23 @@ def validate_payment_payload(
     if data["k"] and (not 0 < data["k"] <= MAX_PACK_EPISODES
                       or data["m"] != 1 or data["d"] or data["o"] or data["v"] or data["u"]):
         return False, "Invalid pack"
+    if data["e"] and (len(data["e"]) != 16 or data["w"] not in ('s', 't') or data["k"]
+                      or data["m"] != 1 or data["d"] or data["o"] or data["v"] or data["u"]):
+        return False, "Invalid episode"
+    return True, None
+
+
+def _ai_once_precheckout(data, user_id) -> tuple[bool, str | None]:
+    """One episode's AI (app/service/ai/once.py) is sold as it is now, for an episode this chat may
+    see and has not bought: a second charge would buy nothing."""
+    from app.service.ai import once
+    from db import ai
+    if data["b"] != int(getattr(config, 'ai_once_cents', 0) or 0):
+        return False, PRECHECKOUT_REFUSALS['terms']
+    if not once.fits(ai.accessible_episode(data["e"], user_id)):
+        return False, "Episode is not available"
+    if once.bought(user_id, data["e"]):
+        return False, "Already paid"
     return True, None
 
 
@@ -491,6 +523,76 @@ def send_pack_invoice(data: ControllerParams):
         logger.err(e)
         notify(data['callback'], data['message'], get_message('telegram_stars_invoice_error', language_code), alert=True)
         return False
+
+
+def send_ai_once_invoice(data: ControllerParams):
+    """One episode's AI (app/service/ai/once.py) from its button under the plans: its invoice at the
+    price config has now (the pre-checkout asks it again)."""
+    from app.service.ai import once
+    from db import ai
+    language_code = data['language_code']
+    try:  # the button's own data, as the Summary button's (summaryModule)
+        united = json.loads(data['callback'].data)
+    except (AttributeError, TypeError, ValueError):
+        united = data.get('united_data') or {}
+    ref, asked = str(united.get('r') or ''), str(united.get('k') or once.SUMMARY)
+    episode = ai.accessible_episode(ref, data['chat_id']) if ref else None
+    if not once.fits(episode) or asked not in (once.SUMMARY, once.TRANSCRIPT):
+        notify(data['callback'], data['message'], get_message('screenOutdated', language_code))
+        return False
+    if once.bought(data['chat_id'], ref):  # paid before: the tap gets it, no second charge
+        notify(data['callback'], data['message'], '')
+        from app.controller.builders.summaryModule import start_bought
+        start_bought(data['chat_id'], ref, asked, int(united.get('m') or 0) or None, language_code)
+        return False
+    cents = int(config.ai_once_cents)
+    try:
+        rate_x1000 = get_invoice_stars_withdraw_rate_x1000()
+    except StarsRateUnavailable as e:
+        logger.err(e)
+        notify(data['callback'], data['message'], get_message('telegram_stars_invoice_error', language_code), alert=True)
+        return False
+    stars = stars_for_balance(cents, rate_x1000)
+    title = get_message('aiOnceInvoiceTitle', language_code)[:32]
+    description = get_message('aiOnceInvoiceDescription', language_code).format(
+        title=telegram_html.plain_text(episode['title']))
+    try:
+        bot.send_invoice(
+            data['chat_id'], title, description[:255],
+            create_payload(data['chat_id'], cents, stars, rate_x1000, episode=ref, asked=asked,
+                           audio=int(united.get('m') or 0)),
+            "", STARS_CURRENCY, [types.LabeledPrice(label=title, amount=stars)])
+    except Exception as e:
+        logger.err(e)
+        notify(data['callback'], data['message'], get_message('telegram_stars_invoice_error', language_code), alert=True)
+        return False
+
+
+def _process_ai_once_payment(chat_id, payload_data, charge_id, provider_charge_id) -> bool:
+    """One episode's AI: its row once (db/ai_once.py), no balance, no plan, no referral award or payment
+    effect; then what was asked, at once."""
+    from db import ai_once
+    if not ai_once.credit(chat_id, charge_id, payload_data['e'], payload_data['b'],
+                          invoice_hash=f"{payload_data['p']}:{payload_data['r']}:{provider_charge_id or ''}"):
+        return False  # credited before (or no such user: nothing to credit)
+    analytics_events.track(chat_id, 'payment', {
+        'method': ai_once.SERVICE_TYPE, 'amount_cents': payload_data['b'],
+        'charged_cents': payload_data['b'], 'asked': payload_data['w']})
+    db = SQLighter(config.db_path)
+    try:
+        user = db.get_user_by_tg(chat_id)
+    finally:
+        db.close()
+    language_code = (user['lang'] if user is not None else None) or 'en'
+    try:
+        from app.controller.builders.summaryModule import start_bought
+        start_bought(chat_id, payload_data['e'], payload_data['w'], payload_data['a'] or None, language_code)
+    except Exception as e:  # paid and kept: a tap on Summary or Transcript gets it
+        logger.err("ai once after payment:", type(e).__name__, e)
+    if config.server:
+        from app.controller.builders.adminModule import send_message_to_creator
+        send_message_to_creator("New income by Telegram Stars: one episode's AI", level='info')
+    return True
 
 
 def _process_pack_payment(chat_id, payload_data, charge_id, provider_charge_id) -> bool:
@@ -727,6 +829,8 @@ def process_successful_payment(
         return False
     if payload_data['k']:
         return _process_pack_payment(chat_id, payload_data, charge_id, provider_charge_id)
+    if payload_data['e']:
+        return _process_ai_once_payment(chat_id, payload_data, charge_id, provider_charge_id)
     subscription = bool(payload_data['u'])
 
     db = SQLighter(config.db_path)
