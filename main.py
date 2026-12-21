@@ -304,6 +304,9 @@ def main(argv=None):
         # the creator sees every start: which commit, and whether the last run stopped cleanly
         from app.core.start_notice import announce_start
         announce_start(ROLES)
+        # the bot's page in Telegram (name, descriptions, commands) in its users' languages
+        from app.core.bot_profile import start_sync
+        start_sync()
         # after an outage the creator hears how long Telegram was gone (the lost #problem lines)
         from app.core.telegram_link import start_watch
         run_supervisor(on_child_exit=start_watch())

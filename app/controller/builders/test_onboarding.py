@@ -261,6 +261,19 @@ def test_taps_reach_the_handler(welcome):
         options = welcome.start_related_options(affiliate)
         _assert(options['action'] is None and options['source'] == 'affiliate' and called[0] == 'affiliate',
                 "a Telegram affiliate's link is the /start screen, its sign-up marked affiliate")
+        for text, action, source in (
+                ('podcast_5', 'podcast', 'podcast_link'), ('podcastItunes_42', 'podcastItunes', 'podcast_link'),
+                ('episode_5_ab12_3', 'episode', 'episode_link'), ('episode_5_ab12_1_s', 'episode', 'share'),
+                ('episodeItunes_42_ab12_1_s', 'episodeItunes', 'share'),
+                ('StoreBot', None, 'storebot'), ('podcast', None, 'podcast'), ('podcast_x', None, 'podcast_x'),
+                ('episode_5', None, 'episode_5'), ('episode_5_ab_x', None, 'episode_5_ab_x'),
+                ('a b', None, 'other'), ('_', None, '_')):
+            called.clear()
+            options = welcome.start_related_options(
+                {'route_name': 'start', 'callback': None, 'message': types.SimpleNamespace(text='/start ' + text)})
+            assert (options['action'], options['source'], called[0]) == (action, source, source), (text, options)
+        print("ok  a podcast's and an episode's links say where they came from; any other parameter is the /start "
+              "screen, not silence")
     finally:
         welcome.referral_processing, welcome.action_processing = saved
 

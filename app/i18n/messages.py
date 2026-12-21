@@ -4980,6 +4980,9 @@ messages.update(_STUDIO_PAGE_TRANSLATIONS)
 from app.i18n.tg_channels import TRANSLATIONS as _TG_CHANNELS_TRANSLATIONS
 messages.update(_TG_CHANNELS_TRANSLATIONS)
 
+from app.i18n.growth import TRANSLATIONS as _GROWTH_TRANSLATIONS
+messages.update(_GROWTH_TRANSLATIONS)
+
 # Persian last: every text of every table above (app/i18n/fa.py)
 from app.i18n.fa import FA_MESSAGES as _FA_MESSAGES, FA_ROUTED as _FA_ROUTED
 for _key, _text in _FA_MESSAGES.items():

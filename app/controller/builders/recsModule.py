@@ -488,7 +488,8 @@ def send_record(data: ControllerParams):
     elif call_data.get('id', None) is not None:
         # If the podcast was added by rss or subscribed, it'll be in database
         db = SQLighter(db_path)
-        channel = dict(db.get_channel(call_data['id']))
+        row = db.get_channel(call_data['id'])
+        channel = dict(row) if row is not None else None  # deleted since: said below, not a TypeError
         db.close()
 
     if channel is None:
@@ -513,7 +514,8 @@ def send_record_by_hash_using_start(data: ControllerParams, episode_data: dict):
         channel = {'itunes_id': episode_data['sId']}
     else:
         db = SQLighter(db_path)
-        channel = dict(db.get_channel(episode_data['id']))
+        row = db.get_channel(episode_data['id'])
+        channel = dict(row) if row is not None else None  # a link to a podcast that is gone
         db.close()
 
     send_record_direct(channel, data['chat_id'], data['language_code'], prev_hash, from_num)

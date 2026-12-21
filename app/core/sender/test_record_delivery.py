@@ -505,9 +505,9 @@ def _check_episode_text_formats():
     _assert([(a[0], k.get('descr')) for a, k in world.remembered] == [(sender._episode_ref, long_text)]
             and sender._episode_ref, "brief: the episode is remembered with its description, for the button")
     keyboard = sender.episode_buttons('en', chat_id=1)
-    _assert(_actions(keyboard) == [['sum', 'trn'], ['desc']]
+    _assert(_actions(keyboard) == [['sum', 'trn'], ['desc', 'share']]
             and json.loads(keyboard[1][0][1])['r'] == sender._episode_ref,
-            "brief: Summary and Transcript side by side, then Show notes naming the episode")
+            "brief: Summary and Transcript side by side, then Show notes naming the episode and Share beside it")
     _assert([t for _, t in world.notices if hint in t] == [] and world.hints_remembered == [],
             "brief: no rich note")
     _assert(sender.episode_buttons('en', chat_id=-1001) == [],
@@ -515,7 +515,7 @@ def _check_episode_text_formats():
     world = World(size_mb=12, formats={1: (None, False)})
     quiet = world.sender(chats=(1,), descr='   ')
     quiet.send_record()
-    _assert(_actions(quiet.episode_buttons('en', chat_id=1)) == [],
+    _assert(_actions(quiet.episode_buttons('en', chat_id=1)) == [['share']],
             "brief: no Show notes for an episode without text (and no Summary with AI off)")
     world = World(size_mb=12, formats={1: ('rich', True)})
     rich = world.sender(chats=(1,), descr=long_text)
@@ -532,7 +532,7 @@ def _check_episode_text_formats():
     clicked.podcast_info['with_next_ep_button'] = True
     clicked.send_record()
     clicked._summary_ref = 'ref1'
-    _assert(_actions(clicked.episode_buttons('en', chat_id=1)) == [['nrec'], ['sum', 'trn'], ['desc']],
+    _assert(_actions(clicked.episode_buttons('en', chat_id=1)) == [['nrec'], ['sum', 'trn'], ['desc', 'share']],
             "a click: Next episode on a row of its own, above them")
 
     # Chat 1: default (rich), first time. Chat 2: rich, hint shown before. Chat 3: not a
@@ -631,7 +631,8 @@ def _check_episode_text_formats():
 
 def _actions(rows):
     """The action of each button, row by row."""
-    return [[json.loads(data)['tp'] for _, data in row] for row in rows]
+    return [['share' if data.startswith('https://t.me/share/url?') else json.loads(data)['tp'] for _, data in row]
+            for row in rows]
 
 
 def _check_summary_button():
@@ -647,39 +648,41 @@ def _check_summary_button():
     remembered = []
     saved = (srh.InlineKeyboardMarkup, srh.InlineKeyboardButton, srh.ai_summary, srh.ai)
     srh.InlineKeyboardMarkup = Keyboard
-    srh.InlineKeyboardButton = lambda text, callback_data: (text, json.loads(callback_data))
+    srh.InlineKeyboardButton = lambda text, callback_data=None, url=None: (
+        text, json.loads(callback_data) if url is None else 'share')
     srh.ai_summary = _ns(enabled=lambda: True, button_data=saved[2].button_data,
                          transcript_button_data=saved[2].transcript_button_data)
     try:
         sender = World(size_mb=12).sender()
         srh.ai = _ns(remember_episode=lambda *a, **k: remembered.append(a))  # after World(), which sets its own
-        _assert(sender.get_next_ep_button('en', chat_id=1) is None, "AI off until the episode is remembered")
+        _assert(_actions(sender.episode_buttons('en', chat_id=1)) == [['share']], "AI off until the episode is remembered")
         sender._remember_for_summary()
         _assert(len(remembered) == 1 and remembered[0][1] == sender.link, "the episode is remembered by its link")
         _assert(remembered[0][5] == 3600, "with its length from the feed: the summary quota is hours of audio")
         ref = remembered[0][0]
         keyboard = sender.get_next_ep_button('en', chat_id=1)
         _assert([[data for _, data in row] for row in keyboard.rows]
-                == [[{'tp': 'sum', 'r': ref}, {'tp': 'trn', 'r': ref}]],
-                "a user chat gets Summary and Transcript in one row, with the episode's ref")
+                == [[{'tp': 'sum', 'r': ref}, {'tp': 'trn', 'r': ref}], ['share']],
+                "a user chat gets Summary and Transcript in one row, with the episode's ref, and Share as a link")
         _assert(sender.get_next_ep_button('en', chat_id=-1001) is None, "a channel gets no Summary button")
         agent_buttons = sender._agent_message(1, 'caption')['buttons']
-        _assert([[json.loads(data) for _, data in row] for row in agent_buttons]
-                == [[{'tp': 'sum', 'r': ref}, {'tp': 'trn', 'r': ref}]],
+        _assert(_actions(agent_buttons) == [['sum', 'trn'], ['share']]
+                and [json.loads(data)['r'] for _, data in agent_buttons[0]] == [ref, ref],
                 "an agent upload (over 50 MB) gets the same row")
         import agent.bot_telethon as agent_module  # the module itself: World fakes srh.bot_telethon
-        real_button, agent_module.Button = agent_module.Button, _ns(inline=lambda text, data: data)
+        real_button, agent_module.Button = agent_module.Button, _ns(
+            inline=lambda text, data: data, url=lambda text, data: ('url', data))
         try:
             agent_keyboard = agent_module.episode_keyboard({'buttons': agent_buttons})
         finally:
             agent_module.Button = real_button
-        _assert(agent_keyboard == [[data for _, data in agent_buttons[0]]],
-                "the agent keeps the row: two buttons side by side")
+        _assert(agent_keyboard == [[data for _, data in agent_buttons[0]], [('url', agent_buttons[1][0][1])]],
+                "the agent keeps the rows: two buttons side by side, Share as a link")
         srh.ai_summary = _ns(enabled=lambda: False, button_data=saved[2].button_data)
         off_world = World(size_mb=12)
         off = off_world.sender()
         off._remember_for_summary()
-        _assert(off.get_next_ep_button('en', chat_id=1) is None and off._summary_ref is None,
+        _assert(_actions(off.episode_buttons('en', chat_id=1)) == [['share']] and off._summary_ref is None,
                 "AI off: no Summary button")
         _assert(len(off_world.remembered) == 1 and off._episode_ref,
                 "but the episode is still remembered (Show notes needs its text)")

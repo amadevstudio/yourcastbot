@@ -62,6 +62,7 @@ jobs:
           python3 app/service/payment/test_stars_refund.py
           python3 app/jobs/test_tariff_tick.py
           python3 app/service/record/test_caption.py
+          python3 app/service/record/test_share.py
           python3 lib/telegram/test_rich_message.py
           python3 app/service/record/test_delivery.py
           python3 app/service/podcast/test_card.py
@@ -139,6 +140,7 @@ jobs:
           python3 tools/botsim/test_voice.py
           python3 tools/botsim/test_click_pack.py
           python3 tools/botsim/test_ai_once.py
+          python3 tools/botsim/test_share_link.py
           python3 db/test_studio.py
           python3 app/service/studio/test_source.py
           python3 app/service/studio/test_github.py
@@ -147,6 +149,7 @@ jobs:
           python3 app/jobs/test_nosub_rule.py
           python3 app/jobs/test_updater_resume.py
           python3 app/core/test_start_notice.py
+          python3 app/core/test_bot_profile.py
           python3 app/core/test_telegram_link.py
           python3 app/jobs/test_circle_pace.py
           python3 app/i18n/test_translations_complete.py

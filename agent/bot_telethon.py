@@ -163,8 +163,9 @@ def send_uploaded(local_thonbot, data, file, retries=3):
 
 
 def episode_keyboard(argv):
-    """argv['buttons']: rows of (text, callback data) pairs (Sender.episode_buttons)."""
-    return [[Button.inline(text, data) for text, data in row] for row in argv.get('buttons') or ()] or None
+    """argv['buttons']: rows of (text, callback data or an https link) pairs (Sender.episode_buttons)."""
+    return [[Button.url(text, data) if data.startswith('https://') else Button.inline(text, data)
+             for text, data in row] for row in argv.get('buttons') or ()] or None
 
 # def get_or_create_event_loop():
 #     try:
