@@ -646,6 +646,30 @@ Lock: `python app/service/podcast/test_catalog.py` (CD gate; the page and
 subscribe parts run where the bot's requirements are installed),
 `python db/test_feed_recovery.py`.
 
+## Episodes in search
+
+Search knew shows only: "huberman dopamine" opened a list of podcasts, and the episode was one of hundreds
+inside one of them. Of 12 newcomers of 18-21.12.2026 five typed something and opened no podcast; over the last
+30 days a quarter of the newcomers got an episode on their first day (75 of 292). So (2026-12-21):
+
+- Under the shows of the first page stand up to 3 episodes Apple finds for the same words
+  (`app/service/podcast/episode_search.py`, `catalog.search_episodes`), "More episodes" turns the message into 10
+  of them and "Podcasts" back. A tap (`sep`) sends the episode as a click in its show's list does: the rec pool,
+  the free limit. No show by that name: the episodes alone. Asked beside the shows, waited for 2 s at most after
+  them; no answer is the search as it was.
+- The button holds Apple's ids; the guid waits in `telegram_cache` for 3 days, past them `apple_episode.find`.
+- A text no screen reads is a search in a private chat (`routes.takes_text`, `message_validator(anywhere=)`):
+  31 screens (a podcast's page, settings, help, the plans) and a chat with no saved screen or one of the old bot
+  gave no answer at all. Screens with an input of their own keep it. Never in a group.
+- `search_results {shows, episodes}` and `link_sent {site}` (Amplitude) count what a typed search found and which
+  site a link was from; never the words or the link.
+
+Rule, set before the launch: newcomers with an episode on their first day (Amplitude, `new_user` ->
+`episode_delivered` within a day) were 25%; read on 100 newcomers: 40%+, it works, go on with the first
+screen; under 30%, search was not what stopped them.
+Locks: `python app/service/podcast/test_episode_search.py` (CD gate),
+`python tools/botsim/test_search_episodes.py` (bot requirements).
+
 ## Adding by link
 
 The menu's long button (`add_by_rss`, route `addChByRss`) opens the link
@@ -664,6 +688,11 @@ page: a link to a podcast, or an OPML file. A link there or in search
   format, so second). Neither knowing it, or a guid our copy of the feed
   lacks: "not found", the page is open anyway. Asked for 2026-11-07: share
   the link, get the file to listen offline.
+- Spotify, a show or an episode (`app/service/podcast/spotify.py`, 2026-12-21): Spotify gives no feed, but its
+  embed page names the show and the episode; the catalog's show with exactly that name opens, and the episode
+  with exactly that title is sent as for Apple. Shows of one name are told apart by the episode. Not clear which:
+  a search by the name, never a guess; no name either: `spotifyNotFound`. Music and playlists: as any link.
+  Lock: `python app/service/podcast/test_spotify.py` (CD gate).
 - iVoox (`app/service/podcast/ivoox.py`; asked for 2026-11-26 by a
   Spanish-speaking reader: its shows were polled already, its links opened
   an empty page, the show's web page read as a feed). A show's page (`_sq_f<show>`) or a

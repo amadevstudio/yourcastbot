@@ -1105,58 +1105,58 @@ messages = {
     },
     "add_by_rss": {
         "ru": {
-            "ro_msg": emojiCodes.get('link') + " " + "Добавить из Apple Podcasts, RSS, OPML"
+            "ro_msg": emojiCodes.get('link') + " " + "Добавить из Spotify, Apple, RSS, OPML"
         },
         "en": {
-            "ro_msg": emojiCodes.get('link') + " " + "Add from Apple Podcasts, RSS, OPML"
+            "ro_msg": emojiCodes.get('link') + " " + "Add from Spotify, Apple, RSS, OPML"
         },
         "pt-BR": {
-            "ro_msg": emojiCodes.get('link') + " " + "Adicionar do Apple Podcasts, RSS, OPML"
+            "ro_msg": emojiCodes.get('link') + " " + "Adicionar do Spotify, Apple, RSS, OPML"
         },
         "es": {
-            "ro_msg": emojiCodes.get('link') + " " + "Añadir desde Apple Podcasts, RSS, OPML"
+            "ro_msg": emojiCodes.get('link') + " " + "Añadir desde Spotify, Apple, RSS, OPML"
         },
         "de": {
-            "ro_msg": emojiCodes.get('link') + " " + "Aus Apple Podcasts, RSS, OPML hinzufügen"
+            "ro_msg": emojiCodes.get('link') + " " + "Aus Spotify, Apple, RSS, OPML hinzufügen"
         },
         "he": {
-            "ro_msg": emojiCodes.get('link') + " " + "הוספה מ-Apple Podcasts, RSS, OPML"
+            "ro_msg": emojiCodes.get('link') + " " + "הוספה מ-Spotify, Apple, RSS, OPML"
         }
     },
     "addingByRssMessage": {
         "ru": {
             "ro_msg": emojiCodes.get('link') + " " + ("Пришлите ссылку на подкаст:\n"
-                    "• из Apple Podcasts, на подкаст или на выпуск (Поделиться → Скопировать ссылку). Выпуск придёт сюда файлом\n"
+                    "• из Spotify или Apple Podcasts, на подкаст или на выпуск (Поделиться → Скопировать ссылку). Выпуск придёт сюда файлом\n"
                     "• из iVoox, на подкаст или на выпуск. Выпуск тоже придёт файлом\n"
                     "• на RSS-ленту, например https://example.com/feed.xml")
         },
         "en": {
             "ro_msg": emojiCodes.get('link') + " " + ("Send a podcast link:\n"
-                    "• from Apple Podcasts, to a show or an episode (Share → Copy Link). The episode arrives here as a file\n"
+                    "• from Spotify or Apple Podcasts, to a show or an episode (Share → Copy Link). The episode arrives here as a file\n"
                     "• from iVoox, to a show or an episode. The episode arrives as a file too\n"
                     "• to an RSS feed, like https://example.com/feed.xml")
         },
         "pt-BR": {
             "ro_msg": emojiCodes.get('link') + " " + ("Envie o link de um podcast:\n"
-                    "• do Apple Podcasts, de um programa ou de um episódio (Compartilhar → Copiar Link). O episódio chega aqui como arquivo\n"
+                    "• do Spotify ou do Apple Podcasts, de um programa ou de um episódio (Compartilhar → Copiar Link). O episódio chega aqui como arquivo\n"
                     "• do iVoox, de um programa ou de um episódio. O episódio também chega como arquivo\n"
                     "• de um feed RSS, como https://example.com/feed.xml")
         },
         "es": {
             "ro_msg": emojiCodes.get('link') + " " + ("Envía el enlace de un pódcast:\n"
-                    "• de Apple Podcasts, de un programa o de un episodio (Compartir → Copiar enlace). El episodio llega aquí como archivo\n"
+                    "• de Spotify o Apple Podcasts, de un programa o de un episodio (Compartir → Copiar enlace). El episodio llega aquí como archivo\n"
                     "• de iVoox, de un programa o de un episodio. El episodio también llega como archivo\n"
                     "• de un feed RSS, como https://example.com/feed.xml")
         },
         "de": {
             "ro_msg": emojiCodes.get('link') + " " + ("Schick einen Podcast-Link:\n"
-                    "• aus Apple Podcasts, zu einer Sendung oder einer Folge (Teilen → Link kopieren). Die Folge kommt hier als Datei an\n"
+                    "• aus Spotify oder Apple Podcasts, zu einer Sendung oder einer Folge (Teilen → Link kopieren). Die Folge kommt hier als Datei an\n"
                     "• aus iVoox, zu einer Sendung oder einer Folge. Auch die Folge kommt als Datei an\n"
                     "• zu einem RSS-Feed, etwa https://example.com/feed.xml")
         },
         "he": {
             "ro_msg": emojiCodes.get('link') + " " + ("שלחו קישור לפודקאסט:\n"
-                    "• מ-Apple Podcasts, לתוכנית או לפרק (שיתוף → העתקת קישור). הפרק יגיע לכאן כקובץ\n"
+                    "• מ-Spotify או מ-Apple Podcasts, לתוכנית או לפרק (שיתוף → העתקת קישור). הפרק יגיע לכאן כקובץ\n"
                     "• מ-iVoox, לתוכנית או לפרק. גם הפרק יגיע כקובץ\n"
                     "• לפיד RSS, למשל https://example.com/feed.xml")
         }
@@ -1586,45 +1586,6 @@ messages = {
         "de": {"ro_msg": "Die Suchanfrage ist zu lang. Sende nur den Titel des Podcasts."},
         "he": {"ro_msg": "החיפוש ארוך מדי. שלחו רק את שם הפודקאסט."},
         "fa": {"ro_msg": "عبارت جست‌وجو خیلی طولانی است. فقط نام پادکست را بفرست."}
-    },
-    "searchAdv": {
-        "ru": {
-            "ro_msg": (
-                    emojiCodes.get('magnifier') + "\n"
-                    + "Пришлите мне название подкаста, который вы хотите найти."
-                      " Например, 'Лайфхакер'")
-        },
-        "en": {
-            "ro_msg": (
-                    emojiCodes.get('magnifier') + "\n"
-                    + "Send me the name of a podcast you want to find."
-                      " For example, 'Off The Vine with Kaitlyn Bristowe'")
-        },
-        "pt-BR": {
-            "ro_msg": (
-                    emojiCodes.get('magnifier') + "\n"
-                    + "Envie o o nome do podcast que você deseja pesquisar."
-                      " Por exemplo, 'Café Brasil'")
-        },
-        "es": {
-            "ro_msg": (
-                    emojiCodes.get('magnifier') + "\n"
-                    + "Envíe el nombre del podcast que quiere encontrar."
-                      " Por ejemplo, 'El enjambre'")
-        },
-        "de": {
-            "ro_msg": (
-                    emojiCodes.get('magnifier') + "\n"
-                    + "Schicke mir den Namen eines Podcasts, den Du finden möchtest,"
-                      " zum Beispiel „Whocast”.")
-        },
-        "he": {
-            "ro_msg": (
-                    emojiCodes.get('magnifier') + "\n"
-                    + "שלח לי את שם הפודקאסט שברצונך למצוא."
-                      " לדוגמא, 'עושים היסטוריה'")
-        }
-
     },
     "cancel": {
         "ru": {

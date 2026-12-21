@@ -23,12 +23,12 @@ ROWS = {
     'welcomeSkipIntro': ('⏭ Пропустить', '⏭ Skip', '⏭ Pular', '⏭ Saltar', '⏭ Überspringen', '⏭ דילוג'),
     'welcomeNext': ('➡️ Далее', '➡️ Next', '➡️ Avançar', '➡️ Siguiente', '➡️ Weiter', '➡️ הבא'),
     'welcomePickSearch': (
-        '🔍 Напишите название подкаста или пришлите ссылку прямо сюда, и новые выпуски будут приходить в этот чат.',
-        '🔍 Type a podcast’s name or send its link right here, and new episodes will arrive in this chat.',
-        '🔍 Digite o nome de um podcast ou envie o link aqui mesmo, e os episódios novos vão chegar neste chat.',
-        '🔍 Escribe el nombre de un pódcast o envía su enlace aquí mismo, y los episodios nuevos llegarán a este chat.',
-        '🔍 Schreib den Namen eines Podcasts oder schick seinen Link direkt hierher, und neue Folgen kommen in diesen Chat.',
-        '🔍 כתבו את שם הפודקאסט או שלחו קישור אליו כאן, ופרקים חדשים יגיעו לצ׳אט הזה.'),
+        '🔍 Напишите прямо сюда название подкаста, гостя или тему, или пришлите ссылку из Spotify или Apple Podcasts: выпуски придут в этот чат.',
+        '🔍 Type a podcast’s name, a guest or a topic right here, or send a link from Spotify or Apple Podcasts: episodes arrive in this chat.',
+        '🔍 Digite aqui mesmo o nome de um podcast, um convidado ou um tema, ou envie um link do Spotify ou do Apple Podcasts: os episódios chegam neste chat.',
+        '🔍 Escribe aquí mismo el nombre de un pódcast, un invitado o un tema, o envía un enlace de Spotify o Apple Podcasts: los episodios llegan a este chat.',
+        '🔍 Schreib direkt hier den Namen eines Podcasts, einen Gast oder ein Thema, oder schick einen Link aus Spotify oder Apple Podcasts: die Folgen kommen in diesen Chat.',
+        '🔍 כתבו כאן שם של פודקאסט, אורח או נושא, או שלחו קישור מ-Spotify או מ-Apple Podcasts: הפרקים יגיעו לצ׳אט הזה.'),
     'welcomePickHint': (
         '🎧 Или выберите популярный ниже: нажмите, чтобы подписаться, ещё раз – чтобы отписаться.',
         '🎧 Or pick a popular one below: tap to subscribe, tap again to unsubscribe.',

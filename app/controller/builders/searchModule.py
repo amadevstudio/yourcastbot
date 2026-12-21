@@ -28,7 +28,8 @@ from app.repository.storage import storage, telegram_cache
 from app.routes.message_tools import go_back_inline_markup
 from app.routes.ptypes import ControllerParams, InlineControllerParams
 from app.routes.routes_list import AvailableRoutes
-from app.service.podcast import apple_episode, catalog, ivoox, opml
+from app.service import analytics_events
+from app.service.podcast import apple_episode, catalog, episode_search, ivoox, opml, spotify
 from app.service.record.caption import record_caption
 from app.service.record.media import MediaEvidence
 from app.service.record.delivery import fetch_by_url_first, telegram_duration
@@ -75,11 +76,37 @@ def feed_page(url: str, ivoox_show: str = None) -> dict:
     return page
 
 
+def _open_unclear_spotify(data: ControllerParams, named) -> bool:
+    """A Spotify link the catalog has no one show for: a search by its name, else why it did not open."""
+    if named is None:
+        render_messages(data['chat_id'], [{
+            'type': 'text', 'text': get_message('spotifyNotFound', data['language_code']),
+            'reply_markup': go_back_inline_markup(data['language_code'])}], resending=True)
+        return True
+    data['message'].text = named.show[:catalog.MAX_SEARCH_CHARS // 2]
+    data['route_name'] = 'search'
+    data['united_data'] = {}
+    if storage.get_user_curr_state(data['chat_id']) == 'addBRss':
+        storage.del_user_curr_state(data['chat_id'])
+    storage.add_user_state(data['chat_id'], 'search')
+    search(data)
+    return True
+
+
 def open_link(data: ControllerParams, text) -> bool:
-    """A link sent to the bot opens its podcast: a show or an episode in Apple Podcasts or iVoox
+    """A link sent to the bot opens its podcast: a show or an episode in Apple Podcasts, iVoox or Spotify
     (an episode is also sent, as a click on it would send it), or an RSS feed. False: not a link."""
     text = str(text or '').strip()
+    analytics_events.link_sent(data['chat_id'], text)
     itunes_id = apple_podcast_id(text)
+    spotify_link = spotify.parse(text) if itunes_id is None else None
+    spotify_episode = None
+    if spotify_link is not None:
+        named = spotify.describe(spotify_link)
+        found = spotify.find(spotify_link, named) if named is not None else None
+        if found is None:
+            return _open_unclear_spotify(data, named)
+        itunes_id, spotify_episode = found.show_id, found.guid
     ivoox_link = ivoox.parse(text) if itunes_id is None else None
     if ivoox_link is not None and ivoox_link.show is None:  # an episode: its page names the show
         ivoox_link = ivoox_link._replace(show=ivoox.show_of_episode(ivoox_link.episode))
@@ -119,6 +146,13 @@ def open_link(data: ControllerParams, text) -> bool:
     episode_link = apple_episode.parse(text) if itunes_id is not None else None
     if episode_link is not None:
         send_apple_episode_later(episode_link, data['chat_id'], data['language_code'])
+    if spotify_link is not None and spotify_link.kind == 'episode':
+        if spotify_episode is not None:
+            send_apple_episode_later(apple_episode.Link(itunes_id, 0, 'us'), data['chat_id'], data['language_code'],
+                                     guid=spotify_episode)
+        else:  # the show's page is open anyway
+            render_messages(data['chat_id'], [{
+                'type': 'text', 'text': get_message('notFoundOrFuture', data['language_code'])}])
     if ivoox_link is not None and ivoox_link.show is not None and ivoox_link.episode is not None:
         send_ivoox_episode_later(page, ivoox_link.episode, data['chat_id'], data['language_code'])
     return True
@@ -128,6 +162,7 @@ def search(data: ControllerParams):
     current_state_data = determine_search_query_and_page(
         data['callback'], data['message'], data['united_data'], numbers_are_pages=False)
     search_query = current_state_data.get('search', None)
+    only_episodes = current_state_data.pop('e', None)  # the button "more episodes"; never kept in the state
 
     # a link opens its podcast, as on the link page: subscriptions move over one link at a time
     if data['message'] is not None and open_link(data, search_query):
@@ -150,6 +185,16 @@ def search(data: ControllerParams):
         notify(data['callback'], data['message'], text=text, resending=True, save_state=True)
         return False
 
+    if only_episodes and search_query is not None:
+        episodes = episode_search.look(search_query).result(catalog.TIMEOUT[1])
+        if episodes:
+            render_messages(data['chat_id'], construct_episodes_message(episodes, data['language_code']))
+            storage.set_user_state_data(data['chat_id'], data['route_name'], {**current_state_data, 'p': 1})
+            return
+
+    # beside the shows, on their first page
+    looking = episode_search.look(search_query) if str(current_state_data.get('p', 1)) == '1' else None
+
     try:
         message_navigation = get_full_message_navigation(
             current_state_data['p'], search_query,
@@ -162,7 +207,17 @@ def search(data: ControllerParams):
         notify(data['callback'], data['message'], text=get_message('parsingError', data['language_code']))
         return False
 
+    episodes = looking.result() if looking is not None else []
+    shows = message_navigation['page_data'].get('count', 0)
+    if data['message'] is not None and data['callback'] is None:
+        analytics_events.search_results(data['chat_id'], shows, len(episodes))
+
     if 'error' in message_navigation['page_data']:
+        if message_navigation['page_data']['error'] == 'empty' and episodes:
+            render_messages(data['chat_id'], construct_episodes_message(episodes, data['language_code'], shows=False),
+                            resending=data['is_command'])
+            storage.set_user_state_data(data['chat_id'], data['route_name'], {**current_state_data, 'p': 1})
+            return
         if message_navigation['page_data']['error'] == 'empty':
             error_message = get_message('searchResultsNotFound', data['language_code'])
         else:
@@ -170,7 +225,7 @@ def search(data: ControllerParams):
         notify(data['callback'], data['message'], text=error_message, resending=True)
         return False
 
-    search_msg = construct_search_message(message_navigation, data['language_code'])
+    search_msg = construct_search_message(message_navigation, data['language_code'], episodes)
 
     render_messages(data['chat_id'], search_msg, resending=data['is_command'])
 
@@ -222,7 +277,36 @@ def make_search(message_text: str, _, per_page: int = PER_PAGE, offset: int = 0)
     return {'results': podcast_results, 'count': result['resultCount']}
 
 
-def construct_search_message(message_navigation: FullMessageNavigation, language_code: str) \
+def _episode_rows(episodes) -> list[list[InlineButtonData]]:
+    def cut(text, limit):
+        text = telegram_html.plain_text(text)
+        return text if len(text) <= limit else text[:limit - 1].rstrip() + '…'
+    return [[{'text': f"🎧 {cut(episode['title'], 60)} – {cut(episode['show'], 30)}",
+              'callback_data': episode_search.button_data(episode)}] for episode in episodes]
+
+
+def construct_episodes_message(episodes, language_code: str, shows: bool = True) -> list[MessageStructuresInterface]:
+    """The episodes found, a tap sends one; back to the shows of the same query while there are any."""
+    rows = _episode_rows(episodes)
+    if shows:
+        rows.append([{'text': get_message('searchBackToShows', language_code), 'callback_data': {'tp': 'search', 'p': 1}}])
+    return [{
+        'type': 'text',
+        'text': get_message('searchEpisodesFound', language_code) + "\n\n" + get_message(
+            'searchEpisodesHint', language_code),
+        'reply_markup': rows + go_back_inline_markup(language_code)
+    }]
+
+
+def send_found_episode(data: ControllerParams):
+    """A tap on an episode found by search: that episode, as a click in its podcast's list sends it."""
+    tapped = json.loads(data['callback'].data)
+    notify(data['callback'], data['message'], get_message('needTimeToLoad', data['language_code']), False)
+    link = apple_episode.Link(int(tapped['s']), int(tapped['e']), 'us')
+    send_apple_episode_later(link, data['chat_id'], data['language_code'], guid=episode_search.guid(link.episode_id))
+
+
+def construct_search_message(message_navigation: FullMessageNavigation, language_code: str, episodes=()) \
         -> list[MessageStructuresInterface]:
     res_keyboard: list[list[InlineButtonData]] = []
     disk_emoji = emojiCodes.get('disk')
@@ -233,6 +317,11 @@ def construct_search_message(message_navigation: FullMessageNavigation, language
             {'text': f"{res['title']} – {res['trackCount']} {disk_emoji} {res['lastDate']}",
              'callback_data': {'tp': 'podcast', 'sId': res['collectionId']}}
         ])
+
+    res_keyboard += _episode_rows(episodes[:episode_search.UNDER_SHOWS])
+    if len(episodes) > episode_search.UNDER_SHOWS:
+        res_keyboard.append([{
+            'text': get_message('searchMoreEpisodes', language_code), 'callback_data': {'tp': 'search', 'e': 1}}])
 
     if message_navigation['page_data']['page_count'] is not None and message_navigation['page_data']['page_count'] > 1:
         res_keyboard += [[{
@@ -251,7 +340,8 @@ def construct_search_message(message_navigation: FullMessageNavigation, language
     return [{
         'type': 'text',
         'text': get_message("searchResults", language_code) + "\n"
-                + message_navigation['routing_helper_message'],
+                + message_navigation['routing_helper_message']
+                + ("\n\n" + get_message('searchEpisodesHint', language_code) if episodes else ''),
         'reply_markup': res_keyboard
     }]
 

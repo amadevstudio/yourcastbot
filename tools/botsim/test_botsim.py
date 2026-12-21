@@ -3,7 +3,7 @@
 
 A new user's /start (welcome screen, the welcome plan), the menu and its
 settings, the storefront (Stars first, change-plan kept), an OPML file whose
-feeds do not answer, the link page (Apple Podcasts, RSS), and a summary with a
+feeds do not answer, the link page (Spotify, Apple, RSS), and a summary with a
 question: what the user sees,
 through the real handlers, dispatcher and database. Needs the bot's
 requirements (skipped where they are not installed, as in CI).
@@ -77,7 +77,7 @@ def test_start(user):
             "Next replaces the intro with the picker without subscribing")
     intro = user.send('/start').new[-1]
     menu = user.tap('Skip', intro)
-    _assert(menu.edited and any('Apple Podcasts, RSS' in text for text in menu.edited[0].button_texts()),
+    _assert(menu.edited and any('Spotify, Apple, RSS' in text for text in menu.edited[0].button_texts()),
             "the menu replaces the welcome screen")
     settings = user.tap('Settings')
     _assert(settings.edited and len(settings.edited[0].buttons) >= 2, "settings: a list of sections")
@@ -127,11 +127,21 @@ def test_text_is_a_search(user):
         get.assert_not_called()
         get.return_value.content = b'{"results":[]}'
         step = user.send('Книжный клуб 🎧')
-        _assert(get.call_count == 2 and not step.errors and get_message('searchResultsNotFound', 'en') in step.texts,
+        _assert(get.call_count == 3 and not step.errors and get_message('searchResultsNotFound', 'en') in step.texts,
                 "a shorter title can be entered immediately")
-    settings = user.send('/settings')
+    db = _db()
+    channel = db.execute("INSERT INTO channels (name, rss_link) VALUES ('Some podcast', 'https://feed.example/s')"
+                         ).lastrowid
+    db.execute("INSERT INTO user_channel_cs (user_telegram_id, channel_id, notify) VALUES (?, ?, 1)", (USER, channel))
+    db.commit()
+    subscriptions = user.send('/subscriptions')
     step = user.send('Some podcast')
-    _assert('processor(search)' not in step.handlers and settings.new, "other screens keep their own input")
+    _assert('processor(search)' not in step.handlers and 'processor(subs)' in step.handlers and subscriptions.new,
+            "other screens keep their own input: a name typed on the subscriptions filters them")
+    db.execute("DELETE FROM user_channel_cs WHERE channel_id = ?", (channel,))
+    db.execute("DELETE FROM channels WHERE id = ?", (channel,))
+    db.commit()
+    db.close()
 
 
 def test_storefront(user):
@@ -272,9 +282,9 @@ def test_link_page(user):
     """The menu's link page takes any podcast link (it used to take three hosts only)."""
     from app.controller.builders import searchModule
     user.send('/menu')
-    page = user.tap('Apple Podcasts, RSS')
+    page = user.tap('Spotify, Apple, RSS')
     _assert(page.edited and 'Apple Podcasts' in page.edited[0].text and 'OPML' in page.edited[0].text,
-            "the menu's long button opens the page: Apple Podcasts, RSS, the OPML import")
+            "the menu's long button opens the page: Spotify, Apple, RSS, the OPML import")
     _assert(any('Copy' in text for text in page.texts) and not any('castos' in text for text in page.texts),
             "it says how to get a link, no list of hosts")
     wrong = user.send('hello')
@@ -292,7 +302,7 @@ def test_link_page(user):
         user.tap('Back')
         user.send('https://podcasts.apple.com/us/podcast/a-show/id42?i=1000000000007')
         user.send('/menu')
-        user.tap('Apple Podcasts, RSS')
+        user.tap('Spotify, Apple, RSS')
         user.send('https://podcasts.apple.com/us/podcast/a-show/id42')
         user.send('/menu')
         user.send('https://podcasts.apple.com/gb/podcast/id43?i=9&ref=' + 'a' * 300)
@@ -306,7 +316,7 @@ def test_link_page(user):
     searchModule.ivoox.show_of_episode = lambda episode: '1234567' if episode == '987654321' else None
     try:
         user.send('/menu')
-        page = user.tap('Apple Podcasts, RSS')
+        page = user.tap('Spotify, Apple, RSS')
         _assert(any('iVoox' in text for text in page.texts), "the link page names iVoox")
         show = user.send('https://www.ivoox.com/podcast-a-show_sq_f1234567_1.html')
         _assert(show.handlers[-1] == 'processor(addBRss)' and not any('does not match' in t for t in show.texts)
@@ -315,7 +325,7 @@ def test_link_page(user):
         episode = user.send('https://www.ivoox.com/an-episode-audios-mp3_rf_987654321_1.html')
         _assert(episode.new and not episode.errors, "an iVoox episode link from search opens its show")
         user.send('/menu')
-        user.tap('Apple Podcasts, RSS')
+        user.tap('Spotify, Apple, RSS')
         lost = user.send('https://www.ivoox.com/unknown-audios-mp3_rf_111_1.html')
         _assert(any('does not match' in t for t in lost.texts), "an episode whose page names no show: said so")
     finally:
