@@ -231,7 +231,7 @@ def main():
     link = ok(user.send('https://example.com/foxes?ref=' + 'a' * 300), "a long link from the menu (search)")
     assert any('Page' in m.text and 'example.com' in m.text for m in link.new), link
     user.send('/menu')
-    user.tap('Apple Podcasts, RSS')
+    user.tap('Spotify, Apple, RSS')
     page = ok(user.send('https://example.com/foxes'), "the same link on the link page")
     assert any('Page' in m.text and 'example.com' in m.text for m in page.new) and \
         not any('does not match' in t for t in page.texts), page
@@ -264,7 +264,7 @@ def main():
     ok(user.tap('Back'), "back to Studio")
     assert user.last().button_texts() == ['🎧 Example podcast', '⚙️ AI settings', 'Back']
     user.send('/menu')
-    user.tap('Apple Podcasts, RSS')
+    user.tap('Spotify, Apple, RSS')
     denied = ok(user.send('https://example.com/private'), "an inaccessible page on the link screen")
     assert len(denied.new) == 1 and 'denied access' in denied.new[0].text, denied
     again = ok(user.send('https://example.com/short'), "a second link from the same screen")
