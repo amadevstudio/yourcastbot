@@ -154,6 +154,11 @@ def free_limit_hit(telegram_id, limit, quiet, wait_seconds, database=None) -> bo
         'limit': limit, 'quiet': bool(quiet), 'hours': math.ceil(wait_seconds / 3600)}, database)
 
 
+def episode_opened_by_link(telegram_id, shared, database=None) -> bool:
+    """A /start link asked for an episode; shared: from "Share" under a delivered one (record/share.py)."""
+    return track(telegram_id, 'episode_opened_by_link', {'shared': bool(shared)}, database)
+
+
 def tap_properties(button_data) -> dict:
     """Extra properties of a tap: where its button was (a digest's Listen)."""
     source = SOURCES.get(button_data.get('s')) if isinstance(button_data, dict) else None

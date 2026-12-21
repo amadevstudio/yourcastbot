@@ -55,7 +55,7 @@ emoji). The description used to be cut to ~1000. Now (`app/service/record/text_f
   the text under an episode is the summary, the feed's text on request, at no
   new AI cost): the audio with its header only, and under it "Summary" and
   "Transcript" side by side (AI on, every format) and "Show notes"
-  (`DESCRIPTION_ACTION` `desc`, the episode's ref; Russian "Описание выпуска").
+  (`DESCRIPTION_ACTION` `desc`, the episode's ref; Russian "Описание выпуска") with "Share" beside it.
   Under a click "Next episode" comes first, a row of its own
   (`Sender.episode_buttons`: rows, the Bot API and the agent alike). The
   sender keeps every delivered episode with its description
@@ -1239,6 +1239,33 @@ over who paid in them (`paid_first_days`, all and those with a show of
 their own): a fixed window, so moving the trial's start cannot inflate it. Read-only, the creator's tests are not payments,
 blocked users hold no plan. Taps and the digest's clicks are Amplitude's.
 Lock: `python app/admin_web/test_product.py` (CD gate).
+
+## Where newcomers come from
+
+Telegram's own search, almost all of them: of 451 newcomers in 60 days (2026-12-21) 6 came by the podcast link
+in an episode's caption and none by a friend's invitation. So three things (the owner's "launch product
+hypotheses", 2026-12-21):
+
+- **The bot's page speaks its users' language** (`app/core/bot_profile.py`, texts in `app/i18n/bot_profile.py`):
+  the name, the profile's line, the text above Start and the command menu per language, set by the supervisor
+  at its start, each once (`bot_runtime_kv` `bot_profile`). The default language is BotFather's, the owner's:
+  code never sets it. A refused text goes again at the next start.
+- **Share** under every episode in a user chat, beside Show notes (`app/service/record/share.py`): a URL button
+  to Telegram's share sheet, the link `?start=episode_<channel>_<hash>_1_s`. Whoever taps it gets that episode
+  at once, a click like any other. No id of the one who shares is in it. `Sender.episode_buttons` gives it as
+  (text, https link) among (text, callback data): both keyboards (the Bot API's, `bot_telethon.episode_keyboard`)
+  tell them apart.
+- **Every /start link names its source** (`welcomeModule.read_link`): `podcast_link`, `episode_link`, `share`,
+  beside `src_` and the affiliate's. A parameter that is no action of ours (bot directories add their own,
+  `?start=storebot`) is a bare /start with that source: it used to skip the first screen, and an existing user saw
+  nothing at all. A link to a podcast that is gone says so.
+
+Read it by `new_user {link_source}`, `episode_opened_by_link {shared}`, newcomers a week and their languages.
+Rule, set before the launch, read four full weeks after it: newcomers were 27 a week on average (weeks of
+23.11-20.12: 19-40); 40+ a week, the page works, go on with it (the default language, directories); under 30, it is
+not the lever. Share: 10+ newcomers with `share` in four weeks, move it higher; 0-2, it stays a quiet button.
+Locks: `python app/core/test_bot_profile.py`, `python app/service/record/test_share.py`,
+`python app/controller/builders/test_onboarding.py`, `python tools/botsim/test_share_link.py` (bot requirements).
 
 ## Welcome screen
 

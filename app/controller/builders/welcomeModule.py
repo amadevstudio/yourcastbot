@@ -9,8 +9,10 @@ from app.controller.general.notify import notify
 from app.i18n.messages import get_message
 from app.repository.storage import storage
 from app.routes.ptypes import ControllerParams
+from app.service import analytics_events
 from app.service.payment import paymentSafeModule
 from app.service.podcast.subscription import add_sub
+from app.service.record.share import SHARE_MARK
 from db.sqliteAdapter import SQLighter
 from lib.markup import telegram_html
 from lib.telegram.general.message_master import render_messages, message_editor, MessageStructuresInterface
@@ -24,11 +26,29 @@ AFFILIATE_PREFIX = '_tgr_'
 AFFILIATE_SOURCE = 'affiliate'
 
 
+# t.me/<bot>?start=<action>_...: a podcast's page or an episode to send (action_processing)
+PODCAST_ACTIONS = ('podcast', 'podcastItunes')
+EPISODE_ACTIONS = ('episode', 'episodeItunes')
+
+
 def link_source(start_data: str) -> str | None:
     if start_data.startswith(AFFILIATE_PREFIX):
         return AFFILIATE_SOURCE
     found = SOURCE_LINK.fullmatch(start_data)
     return found.group(1).lower() if found else None
+
+
+def read_link(start_data: str) -> tuple[str | None, list[str], str]:
+    """(action, its parameters, the source) of a /start parameter that is neither an inviter nor a source
+    link. Anything that is no action of ours (a bot directory adds its own: ?start=storebot) is a bare
+    /start with the source it names: it used to skip the start screen, and nothing came at all."""
+    action, *params = start_data.split('_')
+    if action in PODCAST_ACTIONS and params and params[0].isdigit():
+        return action, params, 'podcast_link'
+    if (action in EPISODE_ACTIONS and len(params) >= 3 and params[0].isdigit() and params[1]
+            and params[2].isdigit()):
+        return action, params, 'share' if SHARE_MARK in params[3:] else 'episode_link'
+    return None, [], start_data.lower() if re.fullmatch(r'[A-Za-z0-9_-]{1,32}', start_data) else 'other'
 
 
 def start(data: ControllerParams):
@@ -139,11 +159,7 @@ def start_related_options(data: ControllerParams) -> StartRelatedParamsType:
                 # a source link is no action: the start route runs as for a bare /start
                 source = link_source(start_data)
                 if source is None:
-                    # podcast + id
-                    # podcastItunes + itunes id
-                    action, *action_params = start_data.split("_")
-                    if action == '':
-                        action = None
+                    action, action_params, source = read_link(start_data)
 
     is_new_user, is_by_refer = referral_processing(data, refer_id, action is not None, source)
     action_processing(data, action, *action_params)
@@ -160,7 +176,7 @@ def action_processing(data: ControllerParams, action: str | None, *action_params
     if action is not None:
         # открываем подкаст, если ссылка на канал
         try:
-            if action in ["podcast", "podcastItunes"] and len(action_params) > 0 and data['message'] is not None:
+            if action in PODCAST_ACTIONS and len(action_params) > 0 and data['message'] is not None:
                 action_uniq_id = int(action_params[0])
                 storage.del_user_state(data['chat_id'])
                 storage.add_user_state(data['chat_id'], 'menu')
@@ -173,7 +189,7 @@ def action_processing(data: ControllerParams, action: str | None, *action_params
 
                 podcastModule.channel_query(data)
 
-            elif action in ["episode", "episodeItunes"] and len(action_params) > 0:
+            elif action in EPISODE_ACTIONS and len(action_params) > 0:
                 channel = int(action_params[0])
                 prev_hash = action_params[1]
                 from_num = int(action_params[2])
@@ -189,6 +205,7 @@ def action_processing(data: ControllerParams, action: str | None, *action_params
                     episode_data = {}
 
                 recsModule.send_record_by_hash_using_start(data, episode_data)
+                analytics_events.episode_opened_by_link(data['chat_id'], shared=SHARE_MARK in action_params[3:])
 
         except Exception as e:
             logger.err(e)

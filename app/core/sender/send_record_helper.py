@@ -18,6 +18,7 @@ from app.core.sender import outbox
 from app.i18n.messages import (
     get_message, get_message_rtd, emojiCodes, format_record_unavailable)
 from app.repository.storage import storage, telegram_cache
+from app.service.record import share
 from app.service.record.caption import (
     DescriptionModeOptions, notice_line, record_caption, record_description_message, record_rich_html)
 from app.service.record.media import MediaEvidence
@@ -1384,7 +1385,8 @@ class Sender:
     def episode_buttons(self, lang_code='en', chat_id=None) -> list[list[tuple[str, str]]]:
         """Rows of (text, callback data) under the episode, for the Bot API and the agent alike:
         Next episode (clicks); Summary and Transcript side by side (user chats, AI on); Show notes
-        (user chats in the brief or title-only format: the description is not in the message)."""
+        (user chats in the brief or title-only format: the description is not in the message) with
+        Share, an https link in place of the callback data (app/service/record/share.py), beside it."""
         rows = []
         if self.podcast_info['with_next_ep_button']:
             rows.append([(get_message("loadNextRecord", lang_code), self.get_button_data())])
@@ -1394,11 +1396,17 @@ class Sender:
             rows.append([(get_message("summaryButton", lang_code), json.dumps(ai_summary.button_data(self._summary_ref))),
                          (get_message("transcriptButton", lang_code),
                           json.dumps(ai_summary.transcript_button_data(self._summary_ref)))])
-        # the feed's text on a tap, under the summary
+        # the feed's text on a tap, under the summary, and the episode for a friend
+        last = []
         if (self._episode_ref is not None and user_chat and self._chat_format(chat_id) in (BRIEF, META)
                 and str(self.podcast_info.get('descr') or '').strip()):
-            rows.append([(get_message("descriptionButton", lang_code),
-                          json.dumps({'tp': DESCRIPTION_ACTION, 'r': self._episode_ref}))])
+            last.append((get_message("descriptionButton", lang_code),
+                         json.dumps({'tp': DESCRIPTION_ACTION, 'r': self._episode_ref})))
+        shared = share.share_url(self.podcast_info, lang_code) if user_chat else None
+        if shared:
+            last.append((get_message("shareEpisodeButton", lang_code), shared))
+        if last:
+            rows.append(last)
         if user_chat and self.usage_kind == 'rec' and self.podcast_info.get('requested'):
             if chat_id not in self._delivery_buttons:
                 try:
@@ -1418,7 +1426,8 @@ class Sender:
             return None
         keyboard = InlineKeyboardMarkup()
         for row in rows:
-            keyboard.row(*(InlineKeyboardButton(text=text, callback_data=data) for text, data in row))
+            keyboard.row(*(InlineKeyboardButton(text=text, url=data) if data.startswith('https://')
+                           else InlineKeyboardButton(text=text, callback_data=data) for text, data in row))
         return keyboard
 
     def _remember_for_summary(self):
