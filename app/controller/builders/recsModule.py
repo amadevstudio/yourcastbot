@@ -709,12 +709,12 @@ def send_latest_episode_later(channel_id, chat_id: int, lang_code: str):
     Thread(target=send_latest_episode, args=(channel_id, chat_id, lang_code), daemon=True).start()
 
 
-def send_apple_episode(link: apple_episode.Link, chat_id: int, lang_code: str) -> bool:
+def send_apple_episode(link: apple_episode.Link, chat_id: int, lang_code: str, guid: str | None = None) -> bool:
     """The episode an Apple Podcasts link names, as a click on it would send it (the free limit
-    counts it). Not found (Apple does not know it, or our copy of the feed has no such guid):
+    counts it); guid: known already (a search found it), Apple is not asked. Not found (Apple does not know it, or our copy of the feed has no such guid):
     "not found"; the show's page is open anyway."""
     try:
-        episode = apple_episode.find(link)
+        episode = apple_episode.Episode(link.show_id, guid) if guid else apple_episode.find(link)
         if episode is None:
             render_messages(chat_id, [{'type': 'text', 'text': get_message('notFoundOrFuture', lang_code)}])
             return False
@@ -730,9 +730,9 @@ def send_apple_episode(link: apple_episode.Link, chat_id: int, lang_code: str) -
         return False
 
 
-def send_apple_episode_later(link: apple_episode.Link, chat_id: int, lang_code: str):
+def send_apple_episode_later(link: apple_episode.Link, chat_id: int, lang_code: str, guid: str | None = None):
     """send_apple_episode off the incoming worker: it asks Apple and reads the feed."""
-    Thread(target=send_apple_episode, args=(link, chat_id, lang_code), daemon=True).start()
+    Thread(target=send_apple_episode, args=(link, chat_id, lang_code, guid), daemon=True).start()
 
 
 def _ivoox_channel(page: dict) -> dict | None:

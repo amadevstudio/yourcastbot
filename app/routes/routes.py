@@ -8,6 +8,7 @@ from app.routes.routes_list import AvailableCommands, AvailableRoutes, Available
 from app.routes.ptypes import ControllerParams
 from app.service.ai import auto as ai_auto, once as ai_once, paid_models, show_ask as ai_show_ask, summary as ai_summary
 from app.service.record.text_format import DESCRIPTION_ACTION, EPISODE_FORMAT_ACTIONS, EPISODE_FORMAT_HINT_ACTION
+from app.service.podcast import episode_search
 from app.service.payment import (
     paymentModule,
     patreonPaymentModule,
@@ -105,6 +106,11 @@ class RouteMap:
                 },
                 'nrec': {
                     'method': recsModule.send_record,
+                    'state_independent': True,
+                },
+                # an episode found by search (app/service/podcast/episode_search.py)
+                episode_search.ACTION: {
+                    'method': searchModule.send_found_episode,
                     'state_independent': True,
                 },
                 # Summary under an episode file: the file stays in the chat
@@ -434,6 +440,12 @@ class RouteMap:
 
         'empty': None
     }
+
+
+def takes_text(state) -> bool:
+    """Some screen reads a text typed in this state itself: its own search, a question, an address."""
+    return any(state in (params.get('states_for_input') or [route]) for route, params in RouteMap.ROUTES.items()
+               if params is not None and 'message' in params.get('available_from', []))
 
 # Disabled routes
 # # страница оплаты

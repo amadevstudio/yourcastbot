@@ -45,7 +45,7 @@ AvailableActions = Literal[
     'update',
     'subscription', 'notifications',
     'rate',
-    'rec', 'nrec',
+    'rec', 'nrec', 'sep',
     'wNext', 'wPick', 'wSub',
     'sum', 'sumLangOrig', 'sumLangMine', 'aiLang', 'sumAuto', 'aiPaid', 'askDone', 'desc', 'trn',
     'digestMute', 'digestToggle',

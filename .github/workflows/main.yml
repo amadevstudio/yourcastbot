@@ -69,6 +69,8 @@ jobs:
           python3 app/service/podcast/test_feed_cache.py
           python3 app/service/podcast/test_cover.py
           python3 app/service/podcast/test_catalog.py
+          python3 app/service/podcast/test_episode_search.py
+          python3 app/service/podcast/test_spotify.py
           python3 app/service/podcast/test_apple_episode.py
           python3 app/service/podcast/test_ivoox.py
           python3 app/service/test_analytics_events.py
@@ -141,6 +143,7 @@ jobs:
           python3 tools/botsim/test_click_pack.py
           python3 tools/botsim/test_ai_once.py
           python3 tools/botsim/test_share_link.py
+          python3 tools/botsim/test_search_episodes.py
           python3 db/test_studio.py
           python3 app/service/studio/test_source.py
           python3 app/service/studio/test_github.py

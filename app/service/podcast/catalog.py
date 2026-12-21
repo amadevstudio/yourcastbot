@@ -135,6 +135,17 @@ def episodes(itunes_id, get=None) -> list[dict]:
     return _results(APPLE_LOOKUP, {'id': itunes_id, 'entity': 'podcastEpisode', 'limit': EPISODES_LIMIT}, get)
 
 
+def search_episodes(term, limit=20, get=None) -> list[dict]:
+    """Episodes Apple finds for the term, best first (`trackId`, `trackName`, `episodeGuid`, `collectionId`,
+    `collectionName`): Apple's alone, the Index does not search episodes without a key. Raises when Apple does
+    not answer."""
+    if search_term_too_long(term):
+        return []
+    results = _results(APPLE_SEARCH, {'media': 'podcast', 'entity': 'podcastEpisode', 'term': term, 'limit': limit}, get)
+    return [item for item in results if all(
+        item.get(key) for key in ('trackId', 'trackName', 'episodeGuid', 'collectionId', 'collectionName'))]
+
+
 def lookup(itunes_id, get=None) -> tuple[list[dict], str]:
     """(results in Apple's format, APPLE or INDEX): Apple, or the Index when Apple fails or has no feed."""
     params = {'entity': 'podcast', 'id': itunes_id}

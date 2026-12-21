@@ -159,6 +159,25 @@ def episode_opened_by_link(telegram_id, shared, database=None) -> bool:
     return track(telegram_id, 'episode_opened_by_link', {'shared': bool(shared)}, database)
 
 
+def search_results(telegram_id, shows, episodes, database=None) -> bool:
+    """What a typed search found, never what was typed."""
+    return track(telegram_id, 'search_results', {'shows': int(shows or 0), 'episodes': int(episodes)}, database)
+
+
+LINK_SITES = (('spotify', 'spotify.'), ('youtube', 'youtube.com'), ('youtube', 'youtu.be'), ('apple', 'apple.com'),
+              ('ivoox', 'ivoox.com'), ('castbox', 'castbox.fm'), ('yandex', 'music.yandex.'), ('telegram', 't.me/'))
+
+
+def link_sent(telegram_id, text, database=None) -> bool:
+    """The site of a link sent to search or the link page (one of LINK_SITES, else 'other'), never the link."""
+    address = str(text or '').strip().lower()
+    if not address.startswith(('http://', 'https://')):
+        return False
+    host = address.split('//', 1)[1][:80]
+    site = next((name for name, part in LINK_SITES if part in host), 'other')
+    return track(telegram_id, 'link_sent', {'site': site}, database)
+
+
 def tap_properties(button_data) -> dict:
     """Extra properties of a tap: where its button was (a digest's Listen)."""
     source = SOURCES.get(button_data.get('s')) if isinstance(button_data, dict) else None

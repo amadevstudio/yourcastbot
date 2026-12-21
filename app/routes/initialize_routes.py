@@ -20,7 +20,7 @@ from app.jobs.podcastsUpdater import logger
 from app.repository.storage import storage
 from app.routes.routes_list import AvailableActions
 from app.routes.ptypes import Chat, User, ForwardedFrom, Message, Callback, HandleInThreadParams, Inline
-from app.routes.routes import AvailableRoutes, RouteMap
+from app.routes.routes import AvailableRoutes, RouteMap, takes_text
 from app.service.payment import starsPaymentModule, stars_refund
 from app.service.podcast import opml
 from lib.python import dict_tools
@@ -368,11 +368,15 @@ def initialize_routes(t_answer_sender_outer: TelebotBalancer, answer_sender_queu
     def commands_list_validator(commands: list[str], incoming_command: str):
         return incoming_command[1:] in commands
 
-    def message_validator(states: list[str], message: telethon.events.NewMessage.Event):
+    def message_validator(states: list[str], message: telethon.events.NewMessage.Event, anywhere: bool = False):
         if message.text != '' and message.text[0] == '/':
             return False
 
-        return storage.get_user_curr_state(message.chat_id) in states
+        state = storage.get_user_curr_state(message.chat_id)
+        # anywhere: a private chat's text no screen reads is a search. A name typed on a podcast's page, in
+        # settings or with no saved screen got no answer at all. Not in groups: people talk there.
+        return state in states or (anywhere and message.text != '' and message.chat_id > 0
+                                   and not takes_text(state))
 
     def callback_validator(tested_route: str, call: telethon.events.CallbackQuery.Event):
         return get_tp(call.data) == tested_route
@@ -407,7 +411,8 @@ def initialize_routes(t_answer_sender_outer: TelebotBalancer, answer_sender_queu
                 thonbot.add_event_handler(handler, events.NewMessage(incoming=True, pattern=f"/{route}"))
 
         if 'message' in route_params.get('available_from', []):
-            message_validator_partial = partial(message_validator, route_params.get('states_for_input', [route]))
+            message_validator_partial = partial(message_validator, route_params.get('states_for_input', [route]),
+                                                anywhere=route == 'search')
             thonbot.add_event_handler(handler, events.NewMessage(incoming=True, func=message_validator_partial))
 
         if 'call' in route_params.get('available_from', []):
