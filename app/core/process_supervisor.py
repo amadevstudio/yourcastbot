@@ -17,10 +17,18 @@ from typing import Callable, Dict, Iterable, List, Optional, Sequence
 from lib.tools.logger import logger
 
 ROLES: tuple[str, ...] = ("bot", "updater", "jobs", "admin")
+WEB_ROLE = "web"  # the web app (app/web): supervised only once its address is set
 
 _REPO_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 MAIN_PY = os.path.join(_REPO_ROOT, "main.py")
 UPDATER_CRASH_FLAG = os.path.join(_REPO_ROOT, "db", "updater_crash.flag")
+
+
+def roles_to_run() -> tuple[str, ...]:
+    """What the supervisor starts: ROLES, and the web app when config.web_base_url is set."""
+    import config
+    return ROLES + ((WEB_ROLE,) if config.web_base_url else ())
+
 
 CommandForRole = Callable[[str], Sequence[str]]
 

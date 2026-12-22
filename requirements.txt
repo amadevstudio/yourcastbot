@@ -26,3 +26,5 @@ starlette>=1.3.1
 uvicorn==0.54.0
 python-multipart>=0.0.31
 httpx==0.28.1
+# sign-in to the web app (app/web/signin.py): ID tokens of Telegram and Google
+PyJWT[crypto]==2.15.1

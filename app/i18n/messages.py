@@ -4936,7 +4936,9 @@ from app.i18n.ai_settings import TRANSLATIONS as _AI_SETTINGS_TRANSLATIONS
 messages.update(_AI_SETTINGS_TRANSLATIONS)
 
 from app.i18n.studio_page import TRANSLATIONS as _STUDIO_PAGE_TRANSLATIONS
+from app.i18n.web_app import TRANSLATIONS as _WEB_APP_TRANSLATIONS
 messages.update(_STUDIO_PAGE_TRANSLATIONS)
+messages.update(_WEB_APP_TRANSLATIONS)
 
 from app.i18n.tg_channels import TRANSLATIONS as _TG_CHANNELS_TRANSLATIONS
 messages.update(_TG_CHANNELS_TRANSLATIONS)

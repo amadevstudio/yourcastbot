@@ -105,6 +105,16 @@ studio_tts_usd_minute = 0.017
 # a GitHub token (optional, constants.py githubToken: read-only public access is enough): a repository link
 # reads the repository through GitHub's API, 60 requests an hour per server without one, two per repository
 github_token = getattr(constants, 'githubToken', None) or ''
+# The web app and Mini App (app/web). webBaseUrl is the one place its address is set: "https://listen.example.com",
+# or with a path, "https://example.com/listen". Unset: no process, no button in the menu, nothing changes.
+# YOURCAST_WEB_URL in the environment wins (a local run, the tests).
+web_base_url = (os.environ.get('YOURCAST_WEB_URL') or getattr(constants, 'webBaseUrl', None) or '').strip().rstrip('/')
+# sign-in from any browser: each is offered once its two values are set. Telegram: BotFather, Login Widget (OpenID
+# Connect); Google: Cloud Console, OAuth client of type Web. The redirect addresses are in docs/web-app.md
+web_telegram_client_id = str(getattr(constants, 'webTelegramClientId', None) or '')
+web_telegram_client_secret = getattr(constants, 'webTelegramClientSecret', None) or ''
+web_google_client_id = getattr(constants, 'webGoogleClientId', None) or ''
+web_google_client_secret = getattr(constants, 'webGoogleClientSecret', None) or ''
 # agentId = creatorId
 botId = constants.botId
 donate_link = constants.donate_link

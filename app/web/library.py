@@ -1,0 +1,151 @@
+# -*- coding: utf-8 -*-
+"""What a person follows, and what is done for their chat: one library over two stores.
+
+With a chat in the bot the bot's own subscriptions are the library (its limit, its trial, its automatic delivery).
+Without one the shows are the web account's (`web_subs`). Once a chat appears, those move into it (move_to_chat),
+as many as the free limit takes; the rest stay in the library here. Lock: python app/web/test_web.py
+"""
+import threading
+
+from app.controller.builders import summaryModule
+from app.service.ai import summary
+from app.service.podcast import subscription
+from app.service.record import request
+from app.web import shows
+from config import db_path, max_subscriptions_without_tariff
+from db import ai, usage
+from db import web as storage
+from db.sqliteAdapter import SQLighter
+from lib.tools.logger import logger
+
+ADDED, LIMIT, FAILED = 'added', 'limit', 'failed'
+NO_CHAT, NO_PLAN, NO_HOURS = 'no_chat', 'no_plan', 'no_hours'
+WORKING, READY, NONE, OFF = 'working', 'ready', 'none', 'off'
+_moving = threading.Lock()
+
+
+def _chat_language(chat_id) -> str:
+    db = SQLighter(db_path)
+    try:
+        return db.get_user_by_tg(chat_id)['lang'] or 'en'
+    finally:
+        db.close()
+
+
+def followed(account) -> list[dict]:
+    """[{show_key, name}], the chat's and the account's own, no show twice."""
+    in_chat = storage.chat_shows(account['chat_id']) if account['chat_id'] else []
+    keys = {row['show_key'] for row in in_chat}
+    return in_chat + [{'show_key': key, 'name': ''} for key in storage.subs(account['id']) if key not in keys]
+
+
+def follows(account, key) -> bool:
+    return any(row['show_key'] == key for row in followed(account))
+
+
+def follow(account, show) -> str:
+    chat_id = account['chat_id']
+    if not chat_id:
+        return ADDED if storage.add_sub(account['id'], show.key, max_subscriptions_without_tariff) else LIMIT
+    if any(row['show_key'] == show.key for row in storage.chat_shows(chat_id)):
+        return ADDED
+    if subscription.over_free_limit(chat_id):
+        return LIMIT
+    channel = show.channel
+    name, _ = subscription.add_sub_off_page(
+        chat_id, channel['id'], channel['itunes_id'] or channel['rss_link'], 'itunes' if channel['itunes_id'] else 'rss')
+    if name is None:
+        return FAILED
+    storage.remove_sub(account['id'], show.key)
+    return ADDED
+
+
+def unfollow(account, key):
+    storage.remove_sub(account['id'], key)
+    if not account['chat_id']:
+        return
+    row = next((row for row in storage.chat_shows(account['chat_id']) if row['show_key'] == key), None)
+    if row is not None:
+        db = SQLighter(db_path)
+        try:
+            db.remove_sub(account['chat_id'], row['channel_id'], None, 'itunes')
+        finally:
+            db.close()
+
+
+def move_to_chat(account_id) -> int:
+    """The account's own shows become the chat's subscriptions; how many moved. One at a time, each on its own:
+    a feed that does not answer stays here for the next time."""
+    if not _moving.acquire(blocking=False):
+        return 0
+    moved = 0
+    try:
+        account = storage.account(account_id)
+        if account is None or not account['chat_id']:
+            return 0
+        for key in reversed(storage.subs(account_id)):  # the first followed first: the limit takes those
+            try:
+                result = follow(account, shows.load(key, account['chat_id']))
+            except (shows.NotFound, shows.Unavailable):
+                continue
+            if result == LIMIT:
+                break
+            if result == ADDED:
+                storage.remove_sub(account_id, key)  # the chat had it already
+                moved += 1
+    except Exception as e:
+        logger.warn('web subscriptions to the chat:', type(e).__name__, e)
+    finally:
+        _moving.release()
+    return moved
+
+
+def move_to_chat_later(account_id):
+    threading.Thread(target=move_to_chat, args=(account_id,), daemon=True).start()
+
+
+def send(account, show, episode_id) -> request.Queued:
+    """The episode to the chat, as a click on it there: its limits, its pack, its queue."""
+    return request.queue_record(show.channel, account['chat_id'], _chat_language(account['chat_id']), episode_id, None)
+
+
+# --- AI -----------------------------------------------------------------------------------------
+
+def _summary_language(account) -> str:
+    chat_id = account['chat_id'] if account else None
+    return summaryModule._summary_language(chat_id, _chat_language(chat_id)) if chat_id else summary.ORIGINAL
+
+
+def ai_state(account, episode) -> dict:
+    """{'state', 'summary', 'transcript'}: what is made already is free for anyone signed in, as in the bot."""
+    if not summary.enabled():
+        return {'state': OFF, 'summary': None, 'transcript': False}
+    ref, lang = usage.episode_ref(episode.audio), _summary_language(account)
+    made = ai.summary(ref, lang)
+    state = READY if made else NONE
+    if not made and account['chat_id'] and ai.request_open(account['chat_id'], ref, lang):
+        state = WORKING
+    return {'state': state, 'summary': made['text'] if made else None, 'transcript': ai.transcript(ref) is not None}
+
+
+def ask_summary(account, show, episode) -> str:
+    """A new summary under the plan's hours, by the bot's own queue: it comes to the chat too."""
+    state = ai_state(account, episode)['state']
+    if state != NONE:
+        return state
+    chat_id = account['chat_id']
+    if not chat_id:
+        return NO_CHAT
+    ref = usage.episode_ref(episode.audio)
+    ai.remember_episode(ref, episode.audio, show.channel['id'], episode.title, show.title, episode.seconds,
+                        descr=episode.description)
+    quota = summaryModule._quota(chat_id, ai.episode(ref))
+    if not quota.allowed:
+        return NO_HOURS if quota.limit else NO_PLAN
+    ai.enqueue(chat_id, ref, _summary_language(account), quota.needed)
+    return WORKING
+
+
+def transcript(episode) -> str | None:
+    found = ai.transcript(usage.episode_ref(episode.audio)) if summary.enabled() else None
+    return None if found is None else found['text']

@@ -266,6 +266,12 @@ def enqueue(chat_id, ref, lang, seconds, database=None, reply_to=None, auto=Fals
         c.close()
 
 
+def request_open(chat_id, ref, lang, database=None) -> bool:
+    """A summary this chat asked for is on its way."""
+    return _one(database, "SELECT 1 FROM ai_requests WHERE chat_id=? AND ref=? AND lang=? AND kind=? "
+                          "AND status IN ('uploading','pending','working')", (int(chat_id), ref, lang, SUMMARY)) is not None
+
+
 def seconds_used(chat_id, since, database=None) -> int:
     """The audio this chat's requests since `since` are charged: done and on their way, not failed."""
     row = _one(database, "SELECT COALESCE(SUM(seconds),0) s FROM ai_requests WHERE chat_id=? "
