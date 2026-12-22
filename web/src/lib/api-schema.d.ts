@@ -255,8 +255,29 @@ export interface paths {
         /** Ai State */
         get: operations["ai_state_api_shows__key__episodes__episode_id__ai_get"];
         put?: never;
-        /** Ask Summary */
-        post: operations["ask_summary_api_shows__key__episodes__episode_id__ai_post"];
+        /** Ask Ai */
+        post: operations["ask_ai_api_shows__key__episodes__episode_id__ai_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/shows/{key}/episodes/{episode_id}/file": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * File Address
+         * @description Where the file really is, for a browser that keeps it: trackers in front of it often forbid a page to read
+         *     their redirect. Headers only, the audio never comes here.
+         */
+        get: operations["file_address_api_shows__key__episodes__episode_id__file_get"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -297,6 +318,43 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/top": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Top Shows
+         * @description The bot's charts: by the listeners' marks, everyone's or of this language.
+         */
+        get: operations["top_shows_api_top_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/top/genres": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Genres */
+        get: operations["genres_api_top_genres_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -306,20 +364,34 @@ export interface components {
             /** Url */
             url: string;
         };
-        /** AiState */
-        AiState: {
+        /** AiProgress */
+        AiProgress: {
+            /** Done */
+            done: number;
             /**
-             * State
+             * Stage
              * @enum {string}
              */
-            state: "off" | "none" | "working" | "ready" | "no_chat" | "no_plan" | "no_hours";
+            stage: "queued" | "download" | "transcribe" | "write";
+            /** Total */
+            total: number;
+        };
+        /** AiState */
+        AiState: {
             /** Summary */
             summary?: string | null;
+            summary_progress?: components["schemas"]["AiProgress"] | null;
             /**
-             * Transcript
-             * @default false
+             * Summary State
+             * @enum {string}
              */
-            transcript: boolean;
+            summary_state: "off" | "none" | "working" | "ready" | "no_chat" | "no_plan" | "no_hours";
+            transcript_progress?: components["schemas"]["AiProgress"] | null;
+            /**
+             * Transcript State
+             * @enum {string}
+             */
+            transcript_state: "off" | "none" | "working" | "ready" | "no_chat" | "no_plan" | "no_hours";
         };
         /** EpisodeCard */
         EpisodeCard: {
@@ -365,9 +437,20 @@ export interface components {
             published: string;
             /** Seconds */
             seconds: number;
+            /** Share */
+            share: string;
             show: components["schemas"]["ShowCard"];
             /** Title */
             title: string;
+        };
+        /** FileAddress */
+        FileAddress: {
+            /** Readable */
+            readable: boolean;
+            /** Size */
+            size: number;
+            /** Url */
+            url: string;
         };
         /** FollowResult */
         FollowResult: {
@@ -414,6 +497,13 @@ export interface components {
             show_key: string;
             /** Title */
             title: string;
+        };
+        /** Genre */
+        Genre: {
+            /** Id */
+            id: number;
+            /** Name */
+            name: string;
         };
         /** HTTPValidationError */
         HTTPValidationError: {
@@ -525,6 +615,27 @@ export interface components {
             /** Position */
             position: number;
         };
+        /** RatedShow */
+        RatedShow: {
+            /**
+             * Author
+             * @default
+             */
+            author: string;
+            /**
+             * Image
+             * @default
+             */
+            image: string;
+            /** Rate */
+            rate: number;
+            /** Show Key */
+            show_key: string;
+            /** Title */
+            title: string;
+            /** Votes */
+            votes: number;
+        };
         /** SaveProgress */
         SaveProgress: {
             /**
@@ -618,6 +729,8 @@ export interface components {
              * @default
              */
             image: string;
+            /** Share */
+            share: string;
             /** Show Key */
             show_key: string;
             /** Site */
@@ -644,6 +757,13 @@ export interface components {
             href?: string | null;
             /** Text */
             text: string;
+        };
+        /** Top */
+        Top: {
+            /** More */
+            more: boolean;
+            /** Shows */
+            shows: components["schemas"]["RatedShow"][];
         };
         /** Transcript */
         Transcript: {
@@ -1186,7 +1306,41 @@ export interface operations {
             };
         };
     };
-    ask_summary_api_shows__key__episodes__episode_id__ai_post: {
+    ask_ai_api_shows__key__episodes__episode_id__ai_post: {
+        parameters: {
+            query?: {
+                kind?: "summary" | "transcript";
+            };
+            header?: never;
+            path: {
+                key: string;
+                episode_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AiState"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    file_address_api_shows__key__episodes__episode_id__file_get: {
         parameters: {
             query?: never;
             header?: never;
@@ -1204,7 +1358,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["AiState"];
+                    "application/json": components["schemas"]["FileAddress"];
                 };
             };
             /** @description Validation Error */
@@ -1269,6 +1423,72 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Transcript"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    top_shows_api_top_get: {
+        parameters: {
+            query?: {
+                lang?: "en" | "ru" | "pt-BR" | "es" | "de" | "he" | "fa";
+                own?: boolean;
+                genre?: number;
+                page?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Top"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    genres_api_top_genres_get: {
+        parameters: {
+            query?: {
+                lang?: "en" | "ru" | "pt-BR" | "es" | "de" | "he" | "fa";
+                own?: boolean;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Genre"][];
                 };
             };
             /** @description Validation Error */

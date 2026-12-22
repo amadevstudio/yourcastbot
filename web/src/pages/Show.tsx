@@ -4,6 +4,7 @@ import { useDeferredValue, useState } from "react";
 import { useParams } from "react-router-dom";
 import { FollowButton, ShareButton } from "@/components/actions";
 import { EpisodeRow } from "@/components/EpisodeRow";
+import { More } from "@/components/More";
 import { Bone, Cover, Folded, Problem, RichText, RowBones } from "@/components/parts";
 import { Button } from "@/components/ui/button";
 import { useText } from "@/i18n";
@@ -54,11 +55,7 @@ function Episodes({ show }: { show: ShowPage }) {
         <p className="py-10 text-center text-ink-soft">{t("noEpisodes")}</p>
       )}
       {list.hasNextPage ? (
-        <div className="mt-6 flex justify-center">
-          <Button disabled={list.isFetchingNextPage} onClick={() => void list.fetchNextPage()}>
-            {t("showMore")}
-          </Button>
-        </div>
+        <More busy={list.isFetchingNextPage} onMore={() => void list.fetchNextPage()} />
       ) : null}
     </section>
   );
@@ -98,7 +95,7 @@ export function Show() {
           {show.genres.length ? <p className="mt-1 text-sm text-ink-soft">{show.genres.join(" · ")}</p> : null}
           <div className="mt-4 flex flex-wrap gap-2">
             <FollowButton show={show} followed={show.followed} />
-            <ShareButton title={show.title} />
+            <ShareButton title={show.title} link={show.share} />
             {show.site ? (
               <Button asChild look="outline" size="icon">
                 <a href={show.site} target="_blank" rel="noopener noreferrer" aria-label={t("website")}>

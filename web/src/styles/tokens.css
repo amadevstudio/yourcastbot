@@ -53,6 +53,14 @@
   }
 }
 
+/* a phone on its side: the bars leave room for the page */
+@media (max-height: 30rem) and (orientation: landscape) {
+  :root {
+    --player-height: 3.5rem;
+    --tabs-height: 2.75rem;
+  }
+}
+
 @theme inline {
   --color-*: initial;
   --color-paper: var(--paper);

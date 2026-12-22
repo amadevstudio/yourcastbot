@@ -3,13 +3,24 @@ import { Search as SearchIcon, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Navigate, useSearchParams } from "react-router-dom";
 import { EpisodeCardRow } from "@/components/EpisodeRow";
+import { More, useParts } from "@/components/More";
 import { GridBones, Notice, Problem, Section, ShowGrid } from "@/components/parts";
 import { Button } from "@/components/ui/button";
 import { useText } from "@/i18n";
-import { api } from "@/lib/api";
+import { api, type ShowCard } from "@/lib/api";
 import { cn } from "@/lib/utils";
 
 const PAUSE = 400; // a search goes once the typing stops
+
+function FoundShows({ shows }: { shows: ShowCard[] }) {
+  const { shown, more } = useParts(shows, 24);
+  return (
+    <>
+      <ShowGrid shows={shown} />
+      {more ? <More onMore={more} /> : null}
+    </>
+  );
+}
 
 export function Search() {
   const { t } = useText();
@@ -95,7 +106,7 @@ export function Search() {
             ) : null}
             {data.shows.length ? (
               <Section title={t("shows")}>
-                <ShowGrid shows={data.shows} />
+                <FoundShows key={asked} shows={data.shows} />
               </Section>
             ) : null}
           </>

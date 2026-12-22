@@ -1,0 +1,85 @@
+import { ArrowDownToLine, CircleCheck, CircleX, Download as Icon, FileDown, Trash2 } from "lucide-react";
+import { DropdownMenu } from "radix-ui";
+import { useEffect } from "react";
+import { toast } from "sonner";
+import { useText } from "@/i18n";
+import { downloads, nameOf, useDownloads, type Trouble } from "@/lib/downloads";
+import type { Track } from "@/lib/player";
+import { Button } from "./ui/button";
+
+export const TROUBLES = { closed: "troubleClosed", space: "troubleSpace", network: "troubleNetwork" } as const satisfies Record<Trouble, string>;
+
+const item = "flex min-h-11 cursor-pointer items-center gap-3 rounded-sm px-3 py-2 outline-none data-highlighted:bg-surface [&_svg]:size-5 [&_svg]:shrink-0";
+
+/** How much of a download has come, as a ring. */
+export function Ring({ done, size }: { done: number; size: number }) {
+  const part = size ? Math.min(1, done / size) : 0.25;
+  return (
+    <svg viewBox="0 0 24 24" className={size ? "-rotate-90" : "animate-spin"} aria-hidden>
+      <circle cx="12" cy="12" r="9" fill="none" strokeWidth="3" className="stroke-surface-strong" />
+      <circle cx="12" cy="12" r="9" fill="none" strokeWidth="3" pathLength="1" strokeDasharray={`${part} 1`} className="stroke-brand" />
+    </svg>
+  );
+}
+
+/** Into the browser or as a file; kept already: out of it. */
+export function DownloadButton({ track }: { track: Track }) {
+  const { t, size: write } = useText();
+  const name = nameOf(track);
+  const kept = useDownloads((state) => state.kept[name]);
+  const loading = useDownloads((state) => state.loading[name]);
+  const trouble = loading?.trouble;
+  useEffect(() => {
+    if (trouble) toast.error(t(TROUBLES[trouble]), { id: "download" });
+  }, [trouble, t]);
+  const coming = loading && !trouble;
+  const said = coming
+    ? loading.size
+      ? `${Math.floor((loading.done / loading.size) * 100)}%`
+      : t("waiting")
+    : kept
+      ? write(kept.size)
+      : "";
+  return (
+    <DropdownMenu.Root>
+      <DropdownMenu.Trigger asChild>
+        <Button look="outline" size="icon" aria-label={[t(kept ? "downloads" : "keepHere"), said].filter(Boolean).join(", ")}>
+          {coming ? <Ring done={loading.done} size={loading.size} /> : kept ? <CircleCheck className="fill-brand" /> : <Icon />}
+        </Button>
+      </DropdownMenu.Trigger>
+      <DropdownMenu.Portal>
+        <DropdownMenu.Content sideOffset={6} collisionPadding={12} className="z-50 max-w-72 rounded-md border border-line bg-paper p-1">
+          {coming ? (
+            <DropdownMenu.Item className={item} onSelect={() => downloads.cancel(name)}>
+              <CircleX />
+              <span>
+                {t("cancel")} <span className="text-ink-soft">{said}</span>
+              </span>
+            </DropdownMenu.Item>
+          ) : kept ? (
+            <DropdownMenu.Item className={item} onSelect={() => void downloads.remove([name])}>
+              <Trash2 />
+              <span>
+                {t("removeKept")} <span className="text-ink-soft">{said}</span>
+              </span>
+            </DropdownMenu.Item>
+          ) : (
+            <DropdownMenu.Item className={item} onSelect={() => downloads.keep(track)}>
+              <ArrowDownToLine />
+              <span>
+                {t("keepHere")}
+                <span className="block text-sm text-ink-soft">{t("keepHereNote")}</span>
+              </span>
+            </DropdownMenu.Item>
+          )}
+          <DropdownMenu.Item asChild>
+            {/* the file comes from the show's own host, straight to the listener */}
+            <a href={track.audio} download target="_blank" rel="noopener noreferrer" className={item}>
+              <FileDown /> {t("saveFile")}
+            </a>
+          </DropdownMenu.Item>
+        </DropdownMenu.Content>
+      </DropdownMenu.Portal>
+    </DropdownMenu.Root>
+  );
+}

@@ -9,17 +9,19 @@ interface Props<Value extends string> {
   options: { value: Value; text: string }[];
   onChange: (value: Value) => void;
   icon?: ReactNode;
+  /** what the button says when it is not the chosen text */
+  shown?: string;
   className?: string;
 }
 
-export function Choice<Value extends string>({ label, value, options, onChange, icon, className }: Props<Value>) {
+export function Choice<Value extends string>({ label, value, options, onChange, icon, shown, className }: Props<Value>) {
   const chosen = options.find((option) => option.value === value);
   return (
     <DropdownMenu.Root>
       <DropdownMenu.Trigger asChild>
         <Button size="sm" className={className} aria-label={`${label}: ${chosen?.text ?? value}`}>
           {icon}
-          {chosen?.text ?? value}
+          {shown ?? chosen?.text ?? value}
           <ChevronDown />
         </Button>
       </DropdownMenu.Trigger>

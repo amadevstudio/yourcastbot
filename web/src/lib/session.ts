@@ -2,6 +2,8 @@ import { QueryClient, useQuery } from "@tanstack/react-query";
 import { create } from "zustand";
 import { pickLanguage } from "@/i18n";
 import { api, ApiError, setToken, type Language, type Me } from "./api";
+import { openDownloads } from "./downloads";
+import { keepPage } from "./offline";
 import { player, setListener } from "./player";
 import { inTelegram, miniSession, savedTheme, startTelegram, type Theme } from "./telegram";
 import { local } from "./utils";
@@ -62,9 +64,22 @@ export async function begin() {
   if (me) queries.setQueryData(["me"], me);
   const language = pickLanguage([me?.lang, local.get<string | null>("lang", null), launch.language, ...navigator.languages]);
   useUi.setState({ language });
-  await setListener(me?.signed_in === true);
+  await Promise.all([setListener(me?.signed_in === true), openDownloads()]);
   void player.restore();
+  void keepPage();
 }
+
+/** The network is back: opened without it the app took its listener for a guest. */
+window.addEventListener("online", () => {
+  void api
+    .me()
+    .then(async (me) => {
+      queries.setQueryData(["me"], me);
+      await setListener(me.signed_in);
+      await queries.invalidateQueries();
+    })
+    .catch(() => {});
+});
 
 export const useMe = () => useQuery({ queryKey: ["me"], queryFn: api.me, staleTime: 5 * 60_000 });
 export const useSettings = () => useQuery({ queryKey: ["settings"], queryFn: api.settings, staleTime: Infinity });

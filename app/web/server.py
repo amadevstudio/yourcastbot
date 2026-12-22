@@ -21,7 +21,7 @@ from starlette.middleware.gzip import GZipMiddleware
 import config
 from app.i18n.messages import get_language
 from app.service import analytics_events
-from app.web import latest, library, rich, shows, signin
+from app.web import latest, library, links, rich, shows, signin, top
 from app.web.site import Site, local_path, parse
 from app.web.throttle import Throttle, address_key
 from db import web as storage
@@ -106,6 +106,7 @@ class ShowPage(ShowCard):
     description: list[list[Span]]
     count: int
     followed: bool
+    share: str  # the link to give a friend: the bot opens it
 
 
 class Position(BaseModel):
@@ -135,6 +136,7 @@ class EpisodePage(EpisodeCard):
     followed: bool
     description: list[list[Span]]
     next: Optional[str] = None
+    share: str
 
 
 class LatestEpisode(BaseModel):
@@ -174,10 +176,42 @@ class SendResult(BaseModel):
     wait_seconds: Optional[int] = None
 
 
+AiStep = Literal['off', 'none', 'working', 'ready', 'no_chat', 'no_plan', 'no_hours']
+
+
+class AiProgress(BaseModel):
+    stage: Literal['queued', 'download', 'transcribe', 'write']
+    done: int
+    total: int  # queued: how many are before it; transcribe: the parts of the audio
+
+
 class AiState(BaseModel):
-    state: Literal['off', 'none', 'working', 'ready', 'no_chat', 'no_plan', 'no_hours']
+    summary_state: AiStep
     summary: Optional[str] = None
-    transcript: bool = False
+    summary_progress: Optional[AiProgress] = None
+    transcript_state: AiStep
+    transcript_progress: Optional[AiProgress] = None
+
+
+class Genre(BaseModel):
+    id: int
+    name: str
+
+
+class RatedShow(ShowCard):
+    rate: float
+    votes: int
+
+
+class Top(BaseModel):
+    shows: list[RatedShow]
+    more: bool
+
+
+class FileAddress(BaseModel):
+    url: str
+    size: int
+    readable: bool  # its host lets a page read it (CORS): it can be kept in the browser
 
 
 class Transcript(BaseModel):
@@ -216,6 +250,7 @@ class Visitor:
     """Who asks: the account (None: a guest), the token it came with, the address it came from."""
 
     def __init__(self, request: Request, site: Site):
+        self.request = request
         peer = request.client.host if request.client else 'unknown'
         real = request.headers.get('x-real-ip', '').strip()
         self.address = address_key(real if real and peer in ('127.0.0.1', '::1') else peer)
@@ -451,6 +486,18 @@ def popular(who: Anyone, lang: Language = 'en') -> list[ShowCard]:
     return shows.popular(lang.split('-')[0])
 
 
+@api.get('/top/genres')
+def genres(who: Anyone, lang: Language = 'en', own: bool = False) -> list[Genre]:
+    return top.genres(lang, own)
+
+
+@api.get('/top')
+def top_shows(who: Anyone, lang: Language = 'en', own: bool = False, genre: Annotated[int, Query(ge=0, le=10 ** 9)] = 0,
+              page: Annotated[int, Query(ge=1, le=200)] = 1) -> Top:
+    """The bot's charts: by the listeners' marks, everyone's or of this language."""
+    return Top(**top.shows(lang, own, genre, page))
+
+
 @api.get('/search')
 def search(who: Anyone, q: Annotated[str, Query(max_length=600)] = '') -> SearchResult:
     if q.strip().startswith('http') and not feeds.allow(who.key):
@@ -475,7 +522,8 @@ def _followed(who, key) -> bool:
 def show_page(key: ShowKey, who: Anyone) -> ShowPage:
     show = _load(who, key)
     return ShowPage(**_show_card(show), site=show.site, genres=show.genres, count=len(show.episodes),
-                    description=rich.paragraphs(show.description), followed=_followed(who, key))
+                    description=rich.paragraphs(show.description), followed=_followed(who, key),
+                    share=links.show(show))
 
 
 def _episode_card(show, episode, progress) -> dict:
@@ -500,7 +548,7 @@ def episode_page(key: ShowKey, episode_id: EpisodeId, who: Anyone) -> EpisodePag
     after = shows.next_after(show, episode.id)
     return EpisodePage(**_episode_card(show, episode, progress), show=ShowCard(**_show_card(show)),
                        followed=_followed(who, key), description=rich.paragraphs(episode.description),
-                       next=after.id if after else None)
+                       next=after.id if after else None, share=links.episode(show, episode.id))
 
 
 @api.get('/library')
@@ -574,11 +622,23 @@ def ai_state(key: ShowKey, episode_id: EpisodeId, who: Member) -> AiState:
 
 
 @api.post('/shows/{key}/episodes/{episode_id}/ai')
-def ask_summary(key: ShowKey, episode_id: EpisodeId, who: Member) -> AiState:
+def ask_ai(key: ShowKey, episode_id: EpisodeId, who: Member, kind: Literal['summary', 'transcript'] = 'summary') -> AiState:
     _act(who)
     show, episode = _episode(who, key, episode_id)
-    state = library.ask_summary(who.account, show, episode)
-    return AiState(**{**library.ai_state(who.account, episode), 'state': state})
+    state = library.ask_ai(who.account, show, episode, kind)
+    return AiState(**{**library.ai_state(who.account, episode), '%s_state' % kind: state})
+
+
+@api.get('/shows/{key}/episodes/{episode_id}/file')
+def file_address(key: ShowKey, episode_id: EpisodeId, who: Anyone) -> FileAddress:
+    """Where the file really is, for a browser that keeps it: trackers in front of it often forbid a page to read
+    their redirect. Headers only, the audio never comes here."""
+    _act(who)
+    _, episode = _episode(who, key, episode_id)
+    found = links.resolve(episode.audio, _site(who.request).origin)
+    if found is None:
+        raise HTTPException(503, 'the file does not answer')
+    return FileAddress(**found)
 
 
 @api.get('/shows/{key}/episodes/{episode_id}/transcript')
@@ -598,9 +658,10 @@ def no_such_call(rest: str):
 
 def policy(site: Site) -> str:
     """Our own script and style files only. Covers and audio come from the shows' hosts, anywhere on the web; a host
-    still on http is asked over https."""
+    still on http is asked over https. connect-src and blob: are for an episode kept in the browser (web/src/lib/
+    downloads.ts): the page reads the file from its host and plays its own copy."""
     return ("default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' https: data:; "
-            "media-src https: http:; connect-src 'self'; font-src 'self'; manifest-src 'self'; object-src 'none'; "
+            "media-src https: http: blob:; connect-src 'self' https:; worker-src 'self'; font-src 'self'; manifest-src 'self'; object-src 'none'; "
             "base-uri 'self'; form-action 'none'; frame-ancestors 'self' " + TELEGRAM_FRAMES
             + ('; upgrade-insecure-requests' if site.secure else ''))
 
@@ -626,7 +687,8 @@ def page(request: Request, path: str = ''):
     if path and file.startswith(os.path.realpath(folder) + os.sep) and os.path.isfile(file) and not path.endswith('.html'):
         hashed = path.startswith('assets/')
         return FileResponse(file, headers={
-            'Cache-Control': 'public, max-age=31536000, immutable' if hashed else 'public, max-age=3600'})
+            'Cache-Control': ('public, max-age=31536000, immutable' if hashed else 'no-cache' if path == 'sw.js'
+                              else 'public, max-age=3600')})
     if path.startswith('assets/'):  # an older page asks for a file of the last build: not the page in its place
         return JSONResponse({'detail': 'not found'}, status_code=404)
     index = os.path.join(folder, 'index.html')
