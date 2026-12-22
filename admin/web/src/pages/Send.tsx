@@ -134,6 +134,7 @@ function JobCard({ job }: { job: MailJob }) {
         {job.languages?.length ? ` · тексты: ${job.languages.join(", ")} и общий` : ""}
         {job.button ? ` · кнопка "${job.button.texts[""]}"` : ""}
         {job.private_only ? " · только личные чаты" : ""}
+        {job.silent ? " · без звука" : ""}
         {job.created_by ? ` · ${job.created_by}` : ""}
         {job.created_at ? ` · ${formatWhen(job.created_at)}` : ""}
       </Hint>
@@ -251,6 +252,7 @@ export default function Send() {
   const [buttonUrl, setButtonUrl] = useState("");
   const [buttonTexts, setButtonTexts] = useState<Texts>({});
   const [privateOnly, setPrivateOnly] = useState(true);
+  const [silent, setSilent] = useState(false);
   const counts = useMemo(
     () =>
       Object.fromEntries(
@@ -302,6 +304,7 @@ export default function Send() {
       JSON.stringify({
         texts: own,
         private_only: privateOnly,
+        silent,
         ...(buttonUrl.trim() ? { button: { url: buttonUrl.trim(), texts: buttonTexts } } : {}),
       }),
     );
@@ -417,6 +420,18 @@ export default function Send() {
               <span>
                 Только личные чаты
                 <Hint>Без групп. Каналы и супергруппы не получают рассылку никогда.</Hint>
+              </span>
+            </label>
+            <label className="flex items-start gap-2 text-sm">
+              <input
+                className="mt-1"
+                type="checkbox"
+                checked={silent}
+                onChange={(e) => setSilent(e.target.checked)}
+              />
+              <span>
+                Без звука
+                <Hint>Для ночи: сообщение придёт, но никого не разбудит.</Hint>
               </span>
             </label>
             <Field

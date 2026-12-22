@@ -48,7 +48,7 @@ export function Library() {
           </Section>
           {library.data.latest.length ? (
             <Section title={t("latestEpisodes")}>
-              <ul className="grid gap-3 md:grid-cols-2">
+              <ul className="grid grid-cols-1 gap-3 md:grid-cols-2">
                 {library.data.latest.map((item) => (
                   <EpisodeCardRow
                     key={item.show_key}

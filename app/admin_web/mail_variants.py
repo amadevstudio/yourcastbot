@@ -3,7 +3,7 @@
 
 A job keeps them in one column, `variants_json`:
     {"texts": {"ru": "...", "es": "..."}, "button": {"url": "https://...", "texts": {"": "Open", "ru": "..."}},
-     "private_only": true}
+     "private_only": true, "silent": true}   (silent: it comes without a sound, half of the world is asleep)
 `message` is everyone else's text; a button without a text in the language has the one under "". The language is
 the bot's (messages.get_language of users.lang), so what is written for pt-BR reaches Telegram's "pt-br" too.
 A test to the creator is every variant, one message each: what each language will read is seen before it goes.
@@ -31,7 +31,7 @@ def read(value) -> dict:
         raise ValueError('variants unreadable')
     if not set(texts) <= set(LANGUAGES) or not set(labels) <= {'', *LANGUAGES}:
         raise ValueError('unknown language')
-    result: dict = {'texts': texts, 'private_only': bool(data.get('private_only'))}
+    result: dict = {'texts': texts, 'private_only': bool(data.get('private_only')), 'silent': bool(data.get('silent'))}
     if url or labels:
         parts = urlsplit(url)
         if parts.scheme != 'https' or not parts.hostname:
@@ -48,7 +48,7 @@ def of(job) -> dict:
     try:
         return read(job.get('variants_json'))
     except ValueError:  # written by read(): cannot be; the plain message is still sent
-        return {'texts': {}, 'private_only': False}
+        return {'texts': {}, 'private_only': False, 'silent': False}
 
 
 def tests(variants) -> list[str]:

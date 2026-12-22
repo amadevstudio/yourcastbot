@@ -73,12 +73,15 @@ class AdminMailerTests(unittest.TestCase):
             con.execute("INSERT INTO users (telegramId, lang) VALUES (-500, 'ru')")
             con.execute("DELETE FROM users WHERE telegramId BETWEEN 105 AND 109")
         written = mail_variants.read(json.dumps({
-            "texts": {"ru": "Привет", "pt-BR": "Olá", "es": " "}, "private_only": True,
+            "texts": {"ru": "Привет", "pt-BR": "Olá", "es": " "}, "private_only": True, "silent": True,
             "button": {"url": "https://listen.example/top", "texts": {"": "Open", "ru": "Открыть"}}}))
         self.assertEqual(set(written["texts"]), {"ru", "pt-BR"})  # a blank text is no text
         got = []
 
-        def send(tgid, message, *_, markup=None):
+        quiet = []
+
+        def send(tgid, message, *_, markup=None, silent=False):
+            quiet.append(silent)
             button = json.loads(markup.to_json())["inline_keyboard"][0][0] if markup else None
             got.append((tgid, message, button))
             return True, None
@@ -98,6 +101,13 @@ class AdminMailerTests(unittest.TestCase):
         shown = mail_jobs.public(mail_jobs.get_job(job_id, self.database))
         self.assertEqual((shown["languages"], shown["button"]["texts"][""], shown["private_only"]), (["pt-BR", "ru"], "Open", True))
         self.assertNotIn("recipients_json", shown)
+        self.assertEqual((shown["silent"], quiet.count(True)), (True, 4))  # the reports to the creator are not
+        options = []
+        with patch.object(mailer, "_bot", return_value=type("Bot", (), {
+                "send_message": lambda self, tgid, text, **kwargs: options.append(kwargs)})()):
+            mailer.telegram_send(1, "x", "html", [], "", silent=True)
+            mailer.telegram_send(1, "x", "", [], "")
+        self.assertEqual(options, [{"parse_mode": "HTML", "disable_notification": True}, {}])
         _, sent = broadcast(to_creator_only=True)
         self.assertEqual([message for _, message, _ in sent], ["Hello", "Привет", "Olá"])  # the test: every language
         group = json.loads(mail_variants.markup(written, "ru", -500).to_json())["inline_keyboard"][0][0]

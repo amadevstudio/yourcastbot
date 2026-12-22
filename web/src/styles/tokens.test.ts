@@ -18,3 +18,12 @@ it("only tokens.css names a colour, a font or a corner", () => {
     );
   expect(found).toEqual([]);
 });
+
+it("a grid says its columns on a phone too: an unsaid one is as wide as its longest title", () => {
+  const found = files("src")
+    .filter((file) => file.endsWith(".tsx"))
+    .flatMap((file) => readFileSync(file, "utf8").match(/"[^"\n]*\bgrid\b[^"\n]*"/g) ?? [])
+    .filter((classes) => /(?:sm|md|lg|xl):grid-cols-/.test(classes) && !/(?:^"|\s)grid-cols-/.test(classes));
+  // the frame of the page and of the bar are grids on a wide screen only
+  expect(found.filter((classes) => !/\blg:grid\b/.test(classes))).toEqual([]);
+});

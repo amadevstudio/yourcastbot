@@ -39,7 +39,7 @@ export function Home() {
       <div>
       {going.length ? (
         <Section title={t("continueListening")}>
-          <ul className="grid gap-3 md:grid-cols-2">
+          <ul className="grid grid-cols-1 gap-3 md:grid-cols-2">
             {going.map((item) => (
               <EpisodeCardRow
                 key={item.show_key + item.episode}
@@ -65,7 +65,7 @@ export function Home() {
             </Button>
           }
         >
-          <ul className="grid gap-3 md:grid-cols-2">
+          <ul className="grid grid-cols-1 gap-3 md:grid-cols-2">
             {latest.map((item) => (
               <EpisodeCardRow
                 key={item.show_key}

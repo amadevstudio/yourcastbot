@@ -635,7 +635,7 @@ def file_address(key: ShowKey, episode_id: EpisodeId, who: Anyone) -> FileAddres
     their redirect. Headers only, the audio never comes here."""
     _act(who)
     _, episode = _episode(who, key, episode_id)
-    found = links.resolve(episode.audio, _site(who.request).origin)
+    found = links.resolve(episode.audio, _site(who.request).origin, who.request.headers.get('user-agent', ''))
     if found is None:
         raise HTTPException(503, 'the file does not answer')
     return FileAddress(**found)

@@ -534,7 +534,7 @@ def public(job: Optional[dict[str, Any]]) -> Optional[dict[str, Any]]:
     shown.pop("recipients_json", None)  # thousands of chat ids nobody reads there
     variants = mail_variants.read(shown.pop("variants_json", None))
     shown["languages"], shown["button"] = sorted(variants["texts"]), variants.get("button")
-    shown["private_only"] = variants["private_only"]
+    shown["private_only"], shown["silent"] = variants["private_only"], variants["silent"]
     shown["attachments"] = [{"filename": item.get("filename")} if isinstance(item, dict) else {"filename": None}
                             for item in job.get("attachments") or []]
     return shown

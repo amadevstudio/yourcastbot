@@ -91,7 +91,7 @@ export function Search() {
           <>
             {data.episodes.length ? (
               <Section title={t("episodes")}>
-                <ul className="grid gap-3 md:grid-cols-2">
+                <ul className="grid grid-cols-1 gap-3 md:grid-cols-2">
                   {data.episodes.slice(0, 6).map((item) => (
                     <EpisodeCardRow
                       key={item.episode}
