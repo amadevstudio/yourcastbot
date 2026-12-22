@@ -146,7 +146,7 @@ def process_job(job: dict, database=None, send_fn: Optional[SendFn] = None):
                 lang = tests[i] if i < len(tests) else languages.get(recipient, "")
                 body = mail_variants.text(message, variants, lang)
                 markup = mail_variants.markup(variants, lang, recipient)
-                extra = {"markup": markup} if markup else {}
+                extra = {**({"markup": markup} if markup else {}), **({"silent": True} if variants["silent"] else {})}
                 pending = mail_jobs.begin_delivery(job_id, tgid, i, database)
                 if pending is None:
                     if mail_jobs.is_cancel_requested(job_id, database=database):
@@ -281,11 +281,13 @@ def _on_flood_wait(call, retries):
 def telegram_send(
         tgid: int, message: str, parse_mode: str, attachments: list,
         attachment_type: str, retries: int = FLOOD_RETRIES,
-        file_ids: Optional[list] = None, markup=None) -> tuple[bool, SendError]:
+        file_ids: Optional[list] = None, markup=None, silent: bool = False) -> tuple[bool, SendError]:
     try:
         bot = _bot()
         mode = _parse_mode(parse_mode)
-        kwargs = {"parse_mode": mode} if mode else {}
+        kwargs: dict = {"parse_mode": mode} if mode else {}
+        if silent:
+            kwargs["disable_notification"] = True
         if not file_ids and (not attachments or not attachment_type):
             _on_flood_wait(lambda: bot.send_message(tgid, message, **kwargs, **({"reply_markup": markup} if markup else {})),
                            retries)
