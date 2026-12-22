@@ -51,6 +51,13 @@ ROWS = {
         '❮ Pódcast',
         '❮ Podcasts',
         '❮ פודקאסטים'),
+    'alreadySubscribed': (
+        'Вы уже подписаны на {show}',
+        'You already follow {show}',
+        'Você já assina {show}',
+        'Ya sigues {show}',
+        'Du hast {show} schon abonniert',
+        'אתם כבר מנויים ל-{show}'),
     'spotifyNotFound': (
         'Не получилось найти этот подкаст вне Spotify: возможно, он выходит только там. '
         'Попробуйте написать его название.',

@@ -120,6 +120,8 @@ def _expect_outdated(out, call, label):
 
 def test_podcast_actions(podcast, out):
     podcast.SQLighter = _Forbidden
+    # an unsubscription asks no limit: its first access is the subscription's own
+    podcast.app.service.podcast.subscription.SQLighter = _Forbidden
     podcast.set_podcast_data = lambda *a, **k: (_ for _ in ()).throw(_Reached())
     unavailable = {'id': None, 'title': '', 'unavailable': True, 'service_id': None,
                    'service_name': 'itunes', 'subscribed': True}

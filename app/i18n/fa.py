@@ -321,6 +321,7 @@ FA_MESSAGES = {
     "searchEpisodesFound": "قسمت‌های مرتبط با جستجوی شما:",
     "searchMoreEpisodes": "🎧 قسمت‌های بیشتر",
     "searchBackToShows": "❮ پادکست‌ها",
+    "alreadySubscribed": "شما از قبل مشترک {show} هستید",
     "spotifyNotFound": "این پادکست بیرون از Spotify پیدا نشد: شاید فقط آن‌جا منتشر می‌شود. نام آن را بنویسید.",
     "summaryButton": "📝 خلاصه",
     "summaryUnavailable": "خلاصه‌ها الان در دسترس نیستند",

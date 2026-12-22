@@ -18,6 +18,7 @@ from app.core.sender import outbox
 from app.i18n.messages import (
     get_message, get_message_rtd, emojiCodes, format_record_unavailable)
 from app.repository.storage import storage, telegram_cache
+from app.service.podcast import episode_subscribe
 from app.service.record import share
 from app.service.record.caption import (
     DescriptionModeOptions, notice_line, record_caption, record_description_message, record_rich_html)
@@ -1384,7 +1385,8 @@ class Sender:
 
     def episode_buttons(self, lang_code='en', chat_id=None) -> list[list[tuple[str, str]]]:
         """Rows of (text, callback data) under the episode, for the Bot API and the agent alike:
-        Next episode (clicks); Summary and Transcript side by side (user chats, AI on); Show notes
+        Next episode (clicks) with Subscribe beside it for a show the chat does not follow
+        (app/service/podcast/episode_subscribe.py); Summary and Transcript side by side (user chats, AI on); Show notes
         (user chats in the brief or title-only format: the description is not in the message) with
         Share, an https link in place of the callback data (app/service/record/share.py), beside it."""
         rows = []
@@ -1392,6 +1394,12 @@ class Sender:
             rows.append([(get_message("loadNextRecord", lang_code), self.get_button_data())])
         # channels have no one to answer: their readers are not the bot's users
         user_chat = str(chat_id).isdigit()
+        if user_chat and self.usage_kind == 'rec' and self.podcast_info.get('requested'):
+            follow = episode_subscribe.button(chat_id, self.podcast_info, lang_code)
+            if follow:
+                if not rows:
+                    rows.append([])
+                rows[0].append(follow)
         if self._summary_ref is not None and user_chat:
             rows.append([(get_message("summaryButton", lang_code), json.dumps(ai_summary.button_data(self._summary_ref))),
                          (get_message("transcriptButton", lang_code),

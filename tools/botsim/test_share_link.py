@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
-"""Share under an episode end to end in botsim (app/service/record/share.py): a requested episode comes with
+"""Share and Subscribe under an episode end to end in botsim (app/service/record/share.py): a requested episode comes with
 "Share" beside "Show notes", a link to Telegram's share sheet; a friend who is new taps the link inside and
-gets that episode at once, their sign-up says `share`; the same link for a podcast that is gone says so; a
+gets that episode at once, Subscribe beside "Next episode" follows its show, their sign-up says `share`; the same link for a podcast that is gone says so; a
 /start with a parameter of somebody else's (a bot directory's) opens the first screen.
 
 Needs the bot's and botsim's requirements. Run from the repo root: python tools/botsim/test_share_link.py
@@ -63,6 +63,28 @@ def main():
         asked = parse_qs(urlsplit(row[-1]['url']).query)
         assert 'Middle & best' in asked['text'][0] and '8401' not in row[-1]['url'], asked
         print("ok  the episode comes with Share beside Show notes, nobody's id in the link")
+
+        # Subscribe beside "Next episode": the show is not followed; the page open in the chat is another show's
+        from app.repository.storage import storage
+        from app.service.podcast import catalog, subscription
+        subscription.get_rss_root = lambda *a, **k: root
+        catalog.lookup = lambda *a, **k: ([{'feedUrl': 'https://feed.example/rss', 'collectionName': 'Sim Show',
+                                            'releaseDate': '2026-12-16T10:00:00Z'}], catalog.APPLE)
+        first = audio.buttons[0]
+        assert [b['text'] for b in first] == ['Next episode', '🔔 Subscribe'], first
+        storage.set_user_state_data(8401, 'podcast', {'id': 5, 'service_id': '9', 'service_name': 'itunes'})
+        step = ann.tap('🔔 Subscribe', audio)
+        assert not step.errors and any('You subscribed to Sim Show' in str(t.text) for t in step.toasts), step
+        assert query("SELECT notify FROM user_channel_cs WHERE user_telegram_id = 8401 AND channel_id = 77") == [(1,)]
+        assert storage.get_user_state_data(8401, 'podcast') == {'id': 5, 'service_id': '9', 'service_name': 'itunes'}
+        assert any('trial_started' in str(e) for e in step.analytics), step.analytics
+        again = ann.tap('🔔 Subscribe', audio)
+        assert not again.errors and any('already follow Sim Show' in str(t.text) for t in again.toasts), again
+        assert len(query("SELECT 1 FROM user_channel_cs WHERE user_telegram_id = 8401 AND channel_id = 77")) == 1
+        assert recsModule.send_record_direct({'id': 77, 'itunes_id': 4242}, 8401, 'en', None, None, guid='g3')
+        followed = next(m for m in ann.deliver().new if m.kind == 'audio')
+        assert 'Subscribe' not in str(followed.button_texts()), followed.button_texts()
+        print("ok  Subscribe under it follows the show once and starts the trial; a followed show has no such button")
 
         parameter = asked['url'][0].split('?start=')[1]
         friend = sim.BotSim(user_id=8402, lang='es')
