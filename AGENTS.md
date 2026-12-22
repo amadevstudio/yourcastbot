@@ -1879,7 +1879,8 @@ into broken English, and a Persian show's feed says "en" (2026-11-02).
   nothing is transcribed for it). The material is the channel's transcripts
   someone paid for (`ai.channel_transcripts`, matched to the feed by the
   enclosure's ref, else the title) and the newest episodes' title, date and
-  description from the feed copy `feed_cache` keeps, within `CONTEXT_CHARS`
+  description from the feed copy `feed_cache` keeps, within `CONTEXT_CHARS`, `DESCRIPTIONS_ROOM` of it
+  the descriptions' (ten transcripts of TED took it all, and the model was told of no episode, 2026-12-23)
   (a prompt-cache block). Each episode is labelled (E1 the newest); the
   model cites the labels, the answer shows them as numbers with one download
   button per cited episode (the rec button by hash from the start, as the

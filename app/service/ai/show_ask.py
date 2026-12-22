@@ -26,6 +26,7 @@ ACTION = 'showAsk'  # the route: the button on the podcast page, then the user's
 CONTEXT_CHARS = 150_000
 TRANSCRIPT_CHARS = 60_000  # one long episode must leave room for the others
 DESCRIPTION_CHARS = 600
+DESCRIPTIONS_ROOM = 40_000  # kept for the newest episodes' descriptions, however many transcripts there are
 MAX_CITED = 5  # download buttons under an answer
 ANSWER_MAX_TOKENS = summary.ANSWER_MAX_TOKENS
 ANSWER_MAX_CHARS = 3000  # with the question, the basis line and escaping within 4096
@@ -39,11 +40,13 @@ SYSTEM = (
     "more than a description says. "
     "Cite the episodes your answer is based on by their ids in square brackets, like [E12], right where you "
     "use them; at most %d different episodes, the most relevant first. "
+    "The reader does not know the ids: never write one outside the brackets, call an episode by its title. "
     "Answer briefly in plain text without Markdown, under 900 characters, in the language of the question. "
     "If the material does not cover the question, say so in one sentence." % MAX_CITED
 )
 
-_LABEL = re.compile(r'\[\s*(E\d+(?:\s*[,;]\s*E\d+)*)\s*\]')
+# the model writes one without its brackets now and then
+_LABEL = re.compile(r'\[\s*(E\d+(?:\s*[,;]\s*E\d+)*)\s*\]|(?<!\w)(E\d+)(?!\w)')
 _ITUNES = '{http://www.itunes.com/dtds/podcast-1.0.dtd}'
 
 
@@ -113,12 +116,13 @@ def build(episodes, transcripts) -> Context:
     for episode in episodes:
         row = next((by_ref[ref] for ref in episode.refs if ref in by_ref), None) \
             or by_title.get(episode.title.lower())
-        if row is None or budget <= 2000:
+        room = budget - DESCRIPTIONS_ROOM
+        if row is None or room <= 2000:
             continue
-        text = str(row['text'])[:min(TRANSCRIPT_CHARS, budget)]
+        text = str(row['text'])[:min(TRANSCRIPT_CHARS, room)]
         with_text[episode.label] = text
-        budget -= len(text)
-    parts, kept, described = [], {}, 0
+        budget -= len(text) + DESCRIPTION_CHARS + 200  # with its title and description
+    parts, kept, described, full = [], {}, 0, False
     for episode in episodes:
         text = with_text.get(episode.label, '')
         description = episode.description[:DESCRIPTION_CHARS]
@@ -129,8 +133,9 @@ def build(episodes, transcripts) -> Context:
             block += '<transcript>\n%s\n</transcript>\n' % text
         block += '</episode>'
         if not text:
-            if len(block) + 1 > budget:  # with the newline that joins it
-                break
+            full = full or len(block) + 1 > budget  # with the newline that joins it
+            if full:  # an older one with a transcript still has its place
+                continue
             budget -= len(block) + 1
             described += bool(description)
         parts.append(block)
@@ -170,8 +175,11 @@ def cite(text, episodes) -> tuple[str, list[Episode]]:
     cited = []
 
     def numbers(match):
+        bare = match.group(2)
+        if bare and bare not in episodes:
+            return bare  # a word of the show's own
         out = []
-        for label in re.split(r'\s*[,;]\s*', match.group(1)):
+        for label in re.split(r'\s*[,;]\s*', match.group(1) or bare):
             episode = episodes.get(label.strip())
             if episode is None:
                 continue
