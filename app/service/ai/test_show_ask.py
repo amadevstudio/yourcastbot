@@ -132,6 +132,8 @@ def test_answer_and_cite():
     _assert_eq(text, 'He asks about childhood [1] and lessons [2, 1].',
                "labels become numbers in the order they come; one not in the material goes")
     _assert_eq([e.label for e in cited], ['E1', 'E3'], "the cited episodes, in that order")
+    text, _ = show_ask.cite('Start with E3, then [E1, E2, E3]. The E40 road is no episode.', context.episodes)
+    _assert_eq(text, 'Start with [1], then [2, 3, 1]. The E40 road is no episode.', "a label without brackets is a number too")
     many = {('E%d' % i): show_ask.Episode('E%d' % i, 'T', '', '', 'h', ()) for i in range(1, 9)}
     text, cited = show_ask.cite('A [E8] B [E7] C [E6] D [E5] E [E4] F [E3].', many)
     _assert_eq((len(cited), text), (show_ask.MAX_CITED, 'A [1] B [2] C [3] D [4] E [5] F.'),

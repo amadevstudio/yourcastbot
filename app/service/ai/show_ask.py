@@ -40,11 +40,13 @@ SYSTEM = (
     "more than a description says. "
     "Cite the episodes your answer is based on by their ids in square brackets, like [E12], right where you "
     "use them; at most %d different episodes, the most relevant first. "
+    "The reader does not know the ids: never write one outside the brackets, call an episode by its title. "
     "Answer briefly in plain text without Markdown, under 900 characters, in the language of the question. "
     "If the material does not cover the question, say so in one sentence." % MAX_CITED
 )
 
-_LABEL = re.compile(r'\[\s*(E\d+(?:\s*[,;]\s*E\d+)*)\s*\]')
+# the model writes one without its brackets now and then
+_LABEL = re.compile(r'\[\s*(E\d+(?:\s*[,;]\s*E\d+)*)\s*\]|(?<!\w)(E\d+)(?!\w)')
 _ITUNES = '{http://www.itunes.com/dtds/podcast-1.0.dtd}'
 
 
@@ -173,8 +175,11 @@ def cite(text, episodes) -> tuple[str, list[Episode]]:
     cited = []
 
     def numbers(match):
+        bare = match.group(2)
+        if bare and bare not in episodes:
+            return bare  # a word of the show's own
         out = []
-        for label in re.split(r'\s*[,;]\s*', match.group(1)):
+        for label in re.split(r'\s*[,;]\s*', match.group(1) or bare):
             episode = episodes.get(label.strip())
             if episode is None:
                 continue
