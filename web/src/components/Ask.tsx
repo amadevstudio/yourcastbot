@@ -122,7 +122,13 @@ export function Ask({ show, episode, length = 0, onTime }: Props) {
                   ? (["askTakeaways", "askAdvice", "askNames"] as const)
                   : (["askStart", "askLately", "askThemes"] as const)
                 ).map((key) => (
-                  <Button key={key} size="sm" disabled={ask.isPending} onClick={() => ask.mutate(t(key))}>
+                  <Button
+                    key={key}
+                    size="sm"
+                    className="max-w-full shrink py-1 text-start whitespace-normal"
+                    disabled={ask.isPending}
+                    onClick={() => ask.mutate(t(key))}
+                  >
                     {t(key)}
                   </Button>
                 ))}

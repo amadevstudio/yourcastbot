@@ -151,7 +151,7 @@ export const de: Messages = {
   askNames: "Welche Bücher und Personen nennen sie?",
   askStart: "Mit welcher Folge anfangen?",
   askLately: "Worum geht es zuletzt?",
-  askThemes: "Welche Themen kommen am häufigsten vor?",
+  askThemes: "Welche Themen kommen oft vor?",
   askSend: "Fragen",
   askThinking: "Ich denke nach…",
   askFailed: "Diesmal keine Antwort, und sie wurde nicht gezählt. Versuch es noch einmal.",
