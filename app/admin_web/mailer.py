@@ -297,6 +297,9 @@ def _bot():
     global _bot_singleton
     if _bot_singleton is None:
         import telebot
+        from telebot import apihelper
+        from lib.telegram import bot_session
+        bot_session.install(apihelper)
         _bot_singleton = telebot.TeleBot(config.token, threaded=False)
     return _bot_singleton
 
