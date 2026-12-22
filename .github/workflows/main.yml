@@ -64,6 +64,7 @@ jobs:
           python3 app/service/record/test_caption.py
           python3 app/service/record/test_share.py
           python3 lib/telegram/test_rich_message.py
+          python3 lib/telegram/test_bot_session.py
           python3 app/service/record/test_delivery.py
           python3 app/service/podcast/test_card.py
           python3 app/service/podcast/test_feed_cache.py
