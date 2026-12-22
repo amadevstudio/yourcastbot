@@ -8,6 +8,7 @@ channel ids can be walked. An episode is named by the bot's own hash of it (`dh`
 A read feed is kept in memory for CACHE_SECONDS, one reading of a show at a time and FEEDS_AT_ONCE in all: a
 10k-episode feed takes this server's one core for a second. Lock: python app/web/test_web.py
 """
+import functools
 import re
 import threading
 import time
@@ -32,6 +33,8 @@ CACHE_SECONDS = 300
 CACHE_SHOWS = 24
 CACHE_SEARCHES = 300
 SEARCH_SECONDS = 3600
+DAY = 86400
+CARD_SECONDS = 30 * DAY
 FEEDS_AT_ONCE = 3
 DESCRIBED = 200  # the newest episodes keep their description in memory; an older one is read again
 PAGE = 30
@@ -41,6 +44,30 @@ CONTENT = '{http://purl.org/rss/1.0/modules/content/}encoded'
 KEY = re.compile(r'[ic][1-9][0-9]{0,14}')
 EPISODE = re.compile(r'[0-9a-f]{%d}|apple-[1-9][0-9]{0,15}' % maxPodcastDateCallDataHexLen)
 APPLE_SHOW = re.compile(r'https?://(?:podcasts|itunes)\.apple\.com/\S*?/id(\d{1,15})')
+
+
+def kept_for(seconds, most=200):
+    """An answer that is the same for everyone, kept in memory by its arguments."""
+    def wrap(ask):
+        answers: OrderedDict = OrderedDict()
+        lock = threading.Lock()
+
+        @functools.wraps(ask)
+        def kept(*args):
+            with lock:
+                found = answers.get(args)
+                if found and time.monotonic() - found[0] < seconds:
+                    return found[1]
+            result = ask(*args)
+            with lock:
+                answers[args] = (time.monotonic(), result)
+                answers.move_to_end(args)
+                while len(answers) > most:
+                    answers.popitem(last=False)
+            return result
+        kept.forget = answers.clear
+        return kept
+    return wrap
 
 
 class NotFound(Exception):
@@ -76,7 +103,7 @@ class Show(NamedTuple):
 
 _shows: OrderedDict = OrderedDict()
 _searches: OrderedDict = OrderedDict()
-_popular: dict = {}
+_unlisted: dict = {}  # shows Apple says nothing of: when it was asked
 _lock = threading.Lock()
 _reading: dict = {}
 _feeds = threading.BoundedSemaphore(FEEDS_AT_ONCE)
@@ -338,8 +365,10 @@ def cards(keys, names=None) -> list[dict]:
     """Name, author and cover of these shows, in their order. What we have not seen is asked of Apple in one
     request; what it does not say has the name in `names` and no cover."""
     keys = list(dict.fromkeys(keys))
-    known = storage.known_shows(keys)
-    missing = [key for key in keys if key not in known and key[0] == 'i'][:150]
+    known, now = storage.known_shows(keys), time.time()
+    # a show changes its name and cover once in a while: one kept for a month is asked for again
+    missing = [key for key in keys if key[0] == 'i' and now - known.get(key, {'updated_at': 0})['updated_at'] > CARD_SECONDS
+               and now - _unlisted.get(key, 0) > DAY][:150]
     if missing:
         try:
             listed = catalog.lookup_many([key[1:] for key in missing])
@@ -348,6 +377,7 @@ def cards(keys, names=None) -> list[dict]:
                      for item in listed if item.get('collectionId') and item.get('collectionName')]
             storage.remember_shows(found)
             known.update({item['show_key']: item for item in found})
+            _unlisted.update({key: now for key in set(missing) - {item['show_key'] for item in found}})
         except Exception as e:
             logger.warn('web covers:', type(e).__name__)
     names = names or {}
@@ -356,17 +386,13 @@ def cards(keys, names=None) -> list[dict]:
             for show in keys if show in known or names.get(show)]
 
 
+@kept_for(SEARCH_SECONDS)
 def popular(language) -> list[dict]:
     """The shows the bot's listeners follow most, this language's first (the welcome screen's rule)."""
-    kept = _popular.get(language)
-    if kept and time.monotonic() - kept[0] < SEARCH_SECONDS:
-        return kept[1]
     keys: list[str] = []
     for own in (True, False):
         for row in onboarding.popular_podcasts(language, own, POPULAR * 2):
             show = episode_subscribe.channel(channel_id=row['id'])
             if show and onboarding.readable(row['name'], language):
                 keys.append('i%d' % show['itunes_id'])
-    result = cards(list(dict.fromkeys(keys))[:POPULAR])
-    _popular[language] = (time.monotonic(), result)
-    return result
+    return cards(list(dict.fromkeys(keys))[:POPULAR])

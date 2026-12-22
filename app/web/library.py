@@ -117,32 +117,39 @@ def _summary_language(account) -> str:
 
 
 def ai_state(account, episode) -> dict:
-    """{'state', 'summary', 'transcript'}: what is made already is free for anyone signed in, as in the bot."""
+    """{'summary_state', 'summary', 'transcript_state', and what is being done on the way: 'summary_progress',
+    'transcript_progress'}: what is made already is free for anyone signed in, as in the bot."""
     if not summary.enabled():
-        return {'state': OFF, 'summary': None, 'transcript': False}
-    ref, lang = usage.episode_ref(episode.audio), _summary_language(account)
+        return {'summary_state': OFF, 'summary': None, 'transcript_state': OFF}
+    ref, lang, chat_id = usage.episode_ref(episode.audio), _summary_language(account), account['chat_id']
+
+    def of(kind, made, language):
+        progress = ai.request_progress(chat_id, ref, language, kind=kind) if chat_id and not made else None
+        return {'%s_state' % kind: READY if made else WORKING if progress else NONE, '%s_progress' % kind: progress}
     made = ai.summary(ref, lang)
-    state = READY if made else NONE
-    if not made and account['chat_id'] and ai.request_open(account['chat_id'], ref, lang):
-        state = WORKING
-    return {'state': state, 'summary': made['text'] if made else None, 'transcript': ai.transcript(ref) is not None}
+    return {'summary': made['text'] if made else None, **of(ai.SUMMARY, made, lang),
+            **of(ai.TRANSCRIPT, ai.transcript(ref), '')}
 
 
-def ask_summary(account, show, episode) -> str:
-    """A new summary under the plan's hours, by the bot's own queue: it comes to the chat too."""
-    state = ai_state(account, episode)['state']
+def ask_ai(account, show, episode, kind) -> str:
+    """A new summary or transcript under the plan's hours, by the bot's own queue: it comes to the chat too. The
+    transcript a feed publishes is free and here at once."""
+    state = ai_state(account, episode)['%s_state' % kind]
     if state != NONE:
         return state
-    chat_id = account['chat_id']
-    if not chat_id:
-        return NO_CHAT
     ref = usage.episode_ref(episode.audio)
     ai.remember_episode(ref, episode.audio, show.channel['id'], episode.title, show.title, episode.seconds,
                         descr=episode.description)
-    quota = summaryModule._quota(chat_id, ai.episode(ref))
+    known = ai.episode(ref)
+    if kind == ai.TRANSCRIPT and summaryModule._feed_transcript(known) is not None:
+        return READY
+    chat_id = account['chat_id']
+    if not chat_id:
+        return NO_CHAT
+    quota = summaryModule._quota(chat_id, known)
     if not quota.allowed:
         return NO_HOURS if quota.limit else NO_PLAN
-    ai.enqueue(chat_id, ref, _summary_language(account), quota.needed)
+    ai.enqueue(chat_id, ref, _summary_language(account) if kind == ai.SUMMARY else '', quota.needed, kind=kind)
     return WORKING
 
 

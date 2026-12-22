@@ -9,7 +9,7 @@ from app.repository.storage import storage
 from app.service.payment import paymentModule
 from app.service.payment.paymentSafeModule import days_left_text, money_text
 from app.service.plan import channels as channel_plan
-import config
+from app.service import web_link
 from config import db_path, advertising_contact
 from db.sqliteAdapter import SQLighter
 from lib.tools.logger import logger
@@ -84,10 +84,10 @@ def construct_menu_message(language_code, chat_id) -> list[MessageStructuresInte
     menu_keyboard.append([
         {'text': get_message("add_by_rss", language_code), 'callback_data': "{\"tp\": \"addChByRss\"}"}])
 
-    # the web app as a Mini App (app/web), once its address is set; Telegram takes such a button in private chats
-    # and with an https address only: with another the whole menu would be refused
-    if config.web_base_url.startswith('https://') and int(chat_id) > 0:
-        menu_keyboard.append([{'text': get_message('webAppButton', language_code), 'web_app': config.web_base_url + '/'}])
+    # the web app as a Mini App (app/web), once its address is set
+    player = web_link.button(chat_id, 'webAppButton', language_code)
+    if player:
+        menu_keyboard.append([player])
 
     # Studio (studioModule): voice messages, links, files and GitHub, a row of its own while AI is on
     from app.service.ai import summary

@@ -5,7 +5,7 @@ import { toast } from "sonner";
 import { useText } from "@/i18n";
 import { api, type EpisodePage, type SendResult, type ShowCard, type ShowPage } from "@/lib/api";
 import { askSignIn, useMe, useSettings } from "@/lib/session";
-import { share } from "@/lib/telegram";
+import { closeTelegram, inTelegram, share } from "@/lib/telegram";
 import { useProblem } from "./parts";
 import { ConnectChat, OpenBot, useNoTelegram } from "./SignIn";
 import { Button } from "./ui/button";
@@ -59,7 +59,8 @@ export function FollowButton({ show, followed }: { show: ShowCard; followed: boo
   );
 }
 
-export function ShareButton({ title }: { title: string }) {
+/** The link opens in the bot (app/web/links.py): an episode comes to whoever taps it. */
+export function ShareButton({ title, link }: { title: string; link: string }) {
   const { t } = useText();
   return (
     <Button
@@ -67,9 +68,7 @@ export function ShareButton({ title }: { title: string }) {
       size="icon"
       aria-label={t("share")}
       onClick={() => {
-        const link = new URL(location.href);
-        link.search = link.hash = "";
-        share(title, link.href)
+        share(title, link)
           .then((copied) => copied && toast.success(t("copied")))
           .catch(() => {});
       }}
@@ -88,7 +87,11 @@ export function SendButton({ page }: { page: EpisodePage }) {
   const send = useMutation({
     mutationFn: () => api.send(page.show.show_key, page.id),
     onSuccess: (result) => {
-      if (result.result === "queued") toast.success(t("sent"));
+      if (result.result === "queued") {
+        toast.success(t("sent"));
+        // the episode comes to the chat under the app: a moment to read that, then the app folds away
+        if (inTelegram) setTimeout(closeTelegram, 1000);
+      }
       else if (result.result === "limit" || result.result === "no_chat") setStop(result);
       else toast.error(t("sendFailed"));
     },

@@ -1,5 +1,6 @@
 import { create } from "zustand";
 import { api, ApiError, type EpisodePage, type Listening } from "./api";
+import { audioOf } from "./downloads";
 import { local } from "./utils";
 
 export interface Track {
@@ -57,11 +58,27 @@ let startAt: number | null = null; // where to go once the file's length is know
 
 // --- places --------------------------------------------------------------------------------
 
-/** Places of a guest are kept in this browser, and given to the account at sign-in. */
+/** Places of a guest, and of anyone without a network, are kept in this browser and given to the account later. */
 const guestPlaces = () => local.get<Record<string, Place>>("places", {});
 
 export const guestPlace = (showKey: string, episode: string): Place | null =>
-  signedIn ? null : (guestPlaces()[placeName({ showKey, episode })] ?? null);
+  guestPlaces()[placeName({ showKey, episode })] ?? null;
+
+function keepPlace(name: string, place: Place) {
+  const rest = Object.entries(guestPlaces()).filter(([other]) => other !== name);
+  local.set("places", Object.fromEntries([...rest, [name, place]].slice(-KEEP_PLACES)));
+}
+
+async function givePlaces() {
+  const places = Object.entries(guestPlaces());
+  local.set("places", null);
+  for (const [name, place] of places) {
+    const [showKey, episode] = name.split("/");
+    await api.saveProgress(showKey, episode, place).catch((error) => {
+      if (error instanceof ApiError && error.status === 0) keepPlace(name, place);
+    });
+  }
+}
 
 function save(done = false) {
   const { track, time, duration } = usePlayer.getState();
@@ -69,25 +86,18 @@ function save(done = false) {
   savedAt = Date.now();
   const place: Place = { position: time, duration, done };
   if (signedIn) {
-    api.saveProgress(track.showKey, track.episode, place).catch(() => {
-      /* the next save has it */
+    api.saveProgress(track.showKey, track.episode, place).catch((error) => {
+      if (error instanceof ApiError && error.status === 0) keepPlace(placeName(track), place); // no network
     });
     return;
   }
-  const rest = Object.entries(guestPlaces()).filter(([name]) => name !== placeName(track));
-  local.set("places", Object.fromEntries([...rest, [placeName(track), place]].slice(-KEEP_PLACES)));
+  keepPlace(placeName(track), place);
 }
 
 /** Who listens now. The first time an account is here, the guest's places become its own. */
 export async function setListener(account: boolean) {
   signedIn = account;
-  if (!account) return;
-  const places = Object.entries(guestPlaces());
-  local.set("places", null);
-  for (const [name, place] of places) {
-    const [showKey, episode] = name.split("/");
-    await api.saveProgress(showKey, episode, place).catch(() => {});
-  }
+  if (account) await givePlaces();
 }
 
 // --- playing -------------------------------------------------------------------------------
@@ -106,7 +116,9 @@ function load(track: Track, position: number) {
   usePlayer.setState({ track, time: position, duration: 0, failed: false, waiting: false });
   local.set("track", track);
   startAt = position > 0 ? position : null;
-  audio.src = track.audio;
+  if (audio.src.startsWith("blob:")) URL.revokeObjectURL(audio.src);
+  const kept = audioOf(track);
+  audio.src = kept ? URL.createObjectURL(kept) : track.audio;
   announce(track);
 }
 

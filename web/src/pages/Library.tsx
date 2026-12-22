@@ -1,5 +1,7 @@
+import { ArrowDownToLine } from "lucide-react";
 import { Link } from "react-router-dom";
 import { EpisodeCardRow } from "@/components/EpisodeRow";
+import { More, useParts } from "@/components/More";
 import { GridBones, Notice, Problem, Section, ShowGrid } from "@/components/parts";
 import { Button } from "@/components/ui/button";
 import { useText } from "@/i18n";
@@ -10,10 +12,18 @@ export function Library() {
   const { t, date } = useText();
   const { data: me } = useMe();
   const library = useLibrary();
+  const { shown, more } = useParts(library.data?.shows ?? [], 24);
   return (
     <>
       <title>{`${t("library")} – Yourcast`}</title>
-      <h1 className="mb-6 text-3xl font-bold">{t("library")}</h1>
+      <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
+        <h1 className="text-3xl font-bold">{t("library")}</h1>
+        <Button asChild size="sm">
+          <Link to="/downloads">
+            <ArrowDownToLine /> {t("downloads")}
+          </Link>
+        </Button>
+      </div>
       {!me?.signed_in ? (
         <Notice title={t("libraryEmpty")} text={t("signInText")}>
           <Button look="brand" onClick={() => askSignIn()}>
@@ -33,7 +43,8 @@ export function Library() {
       ) : (
         <>
           <Section title={t("shows")}>
-            <ShowGrid shows={library.data.shows} />
+            <ShowGrid shows={shown} />
+            {more ? <More onMore={more} /> : null}
           </Section>
           {library.data.latest.length ? (
             <Section title={t("latestEpisodes")}>

@@ -7,12 +7,14 @@ import { Notice } from "@/components/parts";
 import { languages, translator, TranslatorContext, useText } from "@/i18n";
 import { queries, useUi } from "@/lib/session";
 import { Account } from "@/pages/Account";
+import { Downloads } from "@/pages/Downloads";
 import { Episode } from "@/pages/Episode";
 import { Home } from "@/pages/Home";
 import { Library } from "@/pages/Library";
 import { Privacy } from "@/pages/Privacy";
 import { Search } from "@/pages/Search";
 import { Show } from "@/pages/Show";
+import { Top } from "@/pages/Top";
 
 const SIGN_IN_NEWS = {
   failed: "signInFailed",
@@ -54,7 +56,9 @@ const router = createBrowserRouter(
           element: <Layout />,
           children: [
             { path: "/", element: <Home /> },
+            { path: "/top", element: <Top /> },
             { path: "/search", element: <Search /> },
+            { path: "/downloads", element: <Downloads /> },
             { path: "/show/:show", element: <Show /> },
             { path: "/show/:show/:episode", element: <Episode /> },
             { path: "/library", element: <Library /> },

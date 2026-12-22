@@ -106,12 +106,17 @@ TRANSCRIPT_STATUS = {'download': 'transcriptStatusDownloading', 'transcribe': 't
 
 
 def status_updater(request, edit=message_editor):
-    """progress(stage, done, total): the request's status line says what is being done.
-    Bookkeeping: an edit that fails never fails the summary."""
+    """progress(stage, done, total): the request's status line says what is being done, and so does its row (the web
+    app reads it). Bookkeeping: an edit that fails never fails the summary."""
     message_id = request.get('status_message')
     texts = TRANSCRIPT_STATUS if request.get('kind') == ai.TRANSCRIPT else STATUS
 
     def progress(stage, done=0, total=0):
+        if request.get('id'):
+            try:
+                ai.set_stage(request['id'], stage, done, total)
+            except Exception as e:
+                logger.warn('ai_watcher/stage:', type(e).__name__, e)
         if not message_id or stage not in texts:
             return
         try:

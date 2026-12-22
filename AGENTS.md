@@ -1346,13 +1346,21 @@ which the server writes, so one build serves any host and path. A host of its ow
 - A show is `i<Apple id>` or `c<channel id>`; a `c` show (added by a bare RSS link) opens only for a chat that follows
   it, checked at every request: such a feed may be private, and ids can be walked. An episode is the bot's own hash.
 - Feed HTML never reaches the page as HTML: `rich.paragraphs` gives text and http(s) links. The CSP allows our own
-  scripts only.
+  scripts only; `connect-src https:` is for keeping an episode.
 - The process gives up root before it answers (`sandbox.py`, the user `yourcast-web`, made by the deploy): it reads the
   code, not the keys, and writes the database's files and `web_data/` only. The database's folder is code as well
   (`db/*.py`), so it may not write there; a connection opened as root keeps `-wal` and `-shm` in place. Root never reads
   a file whose name or folder the web could choose (the feed cache asks for its own file name, never the table's).
 - New episodes of shows no chat follows (`latest.py`, `web_latest`): kept whenever the web reads the show, read again
   when its follower opens the library and it is over 3 hours old; nobody polls them.
+- An episode can be kept in the browser (`web/src/lib/downloads.ts`: IndexedDB; `/downloads`), to play without a network
+  (`public/sw.js` keeps the page). The browser reads the file from the show's host, which must allow it (CORS: 81% of
+  135 shows asked on 2026-12-22); our server only says where a file is behind its trackers (`links.resolve`, headers).
+- Share gives the bot's link (`links.py`), as the bot's own Share. The podcast's page in the bot has "Open in the app"
+  (`app/service/web_link.py`: private chats, https only). A sent episode folds the Mini App away: it comes to the chat.
+- A summary and a transcript are asked for apart; the worker writes its stage (`ai.set_stage`) and the page shows it.
+- `/top` is the bot's charts, the same queries (`top.py`). Answers the same for everyone are kept in memory
+  (`shows.kept_for`); a cover is asked for again after a month.
 - `/privacy` says what is kept and who else gets what: a change of either is a change of that page, in seven languages.
 - The page's types are made from the API (`npm run api`; CI compares). Its texts are in seven languages
   (`web/src/i18n`), its colours, fonts and corners in `web/src/styles/tokens.css` alone (a test looks).
