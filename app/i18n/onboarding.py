@@ -20,8 +20,6 @@ ROWS = {
         '🎧 <b>ברוכים הבאים ל־Yourcast!</b> הירשמו לפודקאסטים האהובים עליכם וקבלו פרקים חדשים כאן בטלגרם.\n\n'
         '📝 אפשר להשתמש בבינה מלאכותית כדי לסכם פרקי פודקאסט.\n\n'
         '🪄 בסטודיו, הודעה קולית, כתבה, קובץ או מאגר GitHub הופכים לסיכום, לטקסט המלא או לפודקאסט עם שני מנחים.'),
-    'welcomeSkipIntro': ('⏭ Пропустить', '⏭ Skip', '⏭ Pular', '⏭ Saltar', '⏭ Überspringen', '⏭ דילוג'),
-    'welcomeNext': ('➡️ Далее', '➡️ Next', '➡️ Avançar', '➡️ Siguiente', '➡️ Weiter', '➡️ הבא'),
     'welcomePickSearch': (
         '🔍 Напишите прямо сюда название подкаста, гостя или тему, или пришлите ссылку из Spotify или Apple Podcasts: выпуски придут в этот чат.',
         '🔍 Type a podcast’s name, a guest or a topic right here, or send a link from Spotify or Apple Podcasts: episodes arrive in this chat.',

@@ -52,7 +52,7 @@ def read_link(start_data: str) -> tuple[str | None, list[str], str]:
 
 
 def start(data: ControllerParams):
-    welcome_message = onboarding.intro_message(data['language_code'])
+    welcome_message = construct_welcome_message(data['language_code'], data['chat_id'], intro=True)
 
     # a command's screen is a new message: a newcomer's welcome plan (sent just before,
     # referral_processing) would else be edited into this screen and never read
@@ -211,10 +211,10 @@ def action_processing(data: ControllerParams, action: str | None, *action_params
             logger.err(e)
 
 
-def construct_welcome_message(language_code, chat_id=None) -> list[MessageStructuresInterface]:
+def construct_welcome_message(language_code, chat_id=None, intro=False) -> list[MessageStructuresInterface]:
     # popular podcasts in the user's language as checkboxes, a tap subscribes to one
     top_list, mark, ticked = onboarding.picker(language_code, chat_id)
-    return onboarding.welcome_message(language_code, top_list, ticked, mark)
+    return onboarding.welcome_message(language_code, top_list, ticked, mark, intro=intro)
 
 
 def _redraw(data: ControllerParams, screen: list[MessageStructuresInterface]):
@@ -230,7 +230,8 @@ def _redraw(data: ControllerParams, screen: list[MessageStructuresInterface]):
 def show_picker(data: ControllerParams, toast: str = ''):
     """Open the picker or redraw it when an older button is out of date."""
     notify(data['callback'], data['message'], toast)
-    _redraw(data, construct_welcome_message(data['language_code'], data['chat_id']))
+    intro = onboarding.from_intro(data['callback'].data if data['callback'] else None)
+    _redraw(data, construct_welcome_message(data['language_code'], data['chat_id'], intro))
 
 
 def toggle_pick(data: ControllerParams):
@@ -258,7 +259,8 @@ def toggle_pick(data: ControllerParams):
             recsModule.send_latest_episode_later(row['id'], data['chat_id'], data['language_code'])
         elif failed or over:
             note = onboarding.result_message(data['language_code'], [], failed, over)[0]['text']
-    _redraw(data, onboarding.welcome_message(data['language_code'], top_list, ticked, mark, note))
+    _redraw(data, onboarding.welcome_message(
+        data['language_code'], top_list, ticked, mark, note, onboarding.from_intro(data['callback'].data)))
 
 
 def subscribe_picked(data: ControllerParams):

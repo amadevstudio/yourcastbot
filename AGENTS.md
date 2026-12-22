@@ -649,8 +649,9 @@ subscribe parts run where the bot's requirements are installed),
 ## Episodes in search
 
 Search knew shows only: "huberman dopamine" opened a list of podcasts, and the episode was one of hundreds
-inside one of them. Of 12 newcomers of 18-21.12.2026 five typed something and opened no podcast; over the last
-30 days a quarter of the newcomers got an episode on their first day (75 of 292). So (2026-12-21):
+inside one of them. Of 12 newcomers of 18-21.12.2026 five typed something and opened no podcast; of the
+newcomers of 60 days who opened search on their first day, half (114 of 221) got an episode by click that day. So
+(2026-12-21):
 
 - Under the shows of the first page stand up to 3 episodes Apple finds for the same words
   (`app/service/podcast/episode_search.py`, `catalog.search_episodes`), "More episodes" turns the message into 10
@@ -664,9 +665,11 @@ inside one of them. Of 12 newcomers of 18-21.12.2026 five typed something and op
 - `search_results {shows, episodes}` and `link_sent {site}` (Amplitude) count what a typed search found and which
   site a link was from; never the words or the link.
 
-Rule, set before the launch: newcomers with an episode on their first day (Amplitude, `new_user` ->
-`episode_delivered` within a day) were 25%; read on 100 newcomers: 40%+, it works, go on with the first
-screen; under 30%, search was not what stopped them.
+Rule: newcomers who opened search on their first day and got an episode by click that day (Amplitude, `new_user` ->
+`search` -> `episode_delivered` `mode` rec, one day) were 52% (114 of 221); read on 60 of them: 67%+, it works, go on
+with search; under 57%, search was not what stopped them. The rule set on 2026-12-21 is void: it took 25% as the
+base for all newcomers (75 of 292, where 292 were the newcomers that got an episode, not all of them), while 48%
+(217 of 453) already got one by click, so its "40%+ works" was true before the launch (found on 2026-12-22).
 Locks: `python app/service/podcast/test_episode_search.py` (CD gate),
 `python tools/botsim/test_search_episodes.py` (bot requirements).
 
@@ -1316,8 +1319,17 @@ Locks: `python app/core/test_bot_profile.py`, `python app/service/record/test_sh
 `/start` is a new message (`resending` for a command): a newcomer's welcome
 plan, sent just before it, used to be edited into the screen and never read.
 The first screen introduces subscriptions, AI summaries and Studio in three
-paragraphs. Skip opens the menu. Next (`wNext`) edits the intro into the
-existing podcast picker without creating any subscriptions. The picker leads
+paragraphs, and the podcast picker stands right under them, in the same message
+(`onboarding.welcome_message(intro=True)`; its buttons carry `s: w`: a redraw keeps
+the intro, the tap says `source: welcome`). From 2026-12-11 to 22 the picker was
+behind a "Next" (`wNext`, kept for the older messages) that a third of the
+newcomers tapped, while the trial's text just above says "tap a podcast below": 3
+of 37 newcomers ticked a podcast on their first day against 117 of 388 before
+(Fisher p = 0.004), and 5 of 30 followed a show of their own that day against 23
+of 55. The step may not be the whole reason: on 2026-12-13 the list also went from 8
+to 5 shows under search. Rule, set before the launch: of the next 50 newcomers 10+ tick one on their
+first day (`new_user` -> `start` action `wPick`): the step was the reason, keep it
+so; under 6: it was not, look at the list itself. The picker leads
 with the chat's own show (the owner's call, 2026-12-13): search is its first
 button and its text says to type a name or send a link right there (text typed
 on it is a search, as on any screen); under that, `onboarding.PICKS` (5, it
@@ -1342,8 +1354,8 @@ tick redraws the new screen. Search and "skip to menu" stay on the screen. Subsc
 subscription limit. The new user's TED Talks Daily subscription
 (`referral_processing`) is unchanged: the digest audience comes from it.
 A link from Apple Podcasts typed into search opens that podcast.
-Lock: `python app/controller/builders/test_onboarding.py` (the behaviour
-runs where the bot's requirements are installed).
+Locks: `python app/controller/builders/test_onboarding.py` (the behaviour
+runs where the bot's requirements are installed), `python tools/botsim/test_first_screen.py`.
 
 ## Own-show nudge
 
