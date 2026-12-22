@@ -94,6 +94,22 @@ def test_build(database):
             and 'E1"' in big.text, "a long feed stops at the budget, newest episodes first")
 
 
+def test_many_transcripts():
+    """TED Talks Daily, 2026-12-23: ten transcripts took all the room, the newest episode had none, and the model was
+    given nothing at all ("there are no episodes")."""
+    episodes = [show_ask.Episode('E%d' % n, 'Episode %d' % n, '1 Dec 2026', 'About %d. ' % n * 20, 'h%d' % n, ('r%d' % n,))
+                for n in range(1, 101)]
+    transcripts = [{'ref': 'r%d' % n, 'title': '', 'text': 'word ' * 4000} for n in range(3, 23)]
+    context = show_ask.build(episodes, transcripts)
+    _assert('E1' in context.episodes and 'E2' in context.episodes and context.descriptions > 30,
+            "the newest episodes are there, however many transcripts")
+    _assert(context.transcripts >= 5 and context.text.count('<transcript>') == context.transcripts
+            and len(context.text) <= show_ask.CONTEXT_CHARS, "and the transcripts that fit")
+    many = [show_ask.Episode('E%d' % n, 'T%d' % n, '', 'x' * 600, 'h%d' % n, ('r%d' % n,)) for n in range(1, 401)]
+    _assert(show_ask.build(many, [{'ref': 'r400', 'title': '', 'text': 'an old one'}]).episodes['E400'].transcript,
+            "an old episode's transcript is not lost behind the descriptions")
+
+
 def test_answer_and_cite():
     posted = []
     saved = openrouter.post
@@ -145,6 +161,7 @@ def main():
     test_feed_episodes()
     with tempfile.TemporaryDirectory() as tmp:
         test_build(os.path.join(tmp, 'ai.sqlite'))
+    test_many_transcripts()
     test_answer_and_cite()
     test_screen()
     print("all show question checks passed")
