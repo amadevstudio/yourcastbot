@@ -86,6 +86,8 @@ class _NoCacheHTML(BaseHTTPMiddleware):
     async def dispatch(self, request: Request, call_next):
         response = await call_next(request)
         path = request.url.path
+        if getattr(config, "server", False):
+            response.headers.setdefault("Strict-Transport-Security", "max-age=31536000")
         if path.startswith("/api/"):
             response.headers.setdefault("Cache-Control", "no-store")  # users, payments: never in a cache
         if path.startswith("/app"):

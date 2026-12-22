@@ -6,12 +6,22 @@
 #
 # Never under the admin's host: a page of one origin may read the other's answers with the owner's cookie.
 
+# One address: 20 requests a second on average, a page's burst of files, 30 connections. The app has its own limits.
+limit_req_zone $binary_remote_addr zone=yourcast_web:10m rate=20r/s;
+limit_conn_zone $binary_remote_addr zone=yourcast_web_conn:10m;
+
 server {
     listen 80;
     listen [::]:80;
     server_name listen.example.com;
 
+    server_tokens off;
     client_max_body_size 64k;
+    client_body_timeout 10s;
+    client_header_timeout 10s;
+    limit_req zone=yourcast_web burst=80 nodelay;
+    limit_req_status 429;
+    limit_conn yourcast_web_conn 30;
 
     location / {
         proxy_pass http://127.0.0.1:8766;

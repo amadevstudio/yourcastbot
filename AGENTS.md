@@ -1347,10 +1347,14 @@ which the server writes, so one build serves any host and path. A host of its ow
   it, checked at every request: such a feed may be private, and ids can be walked. An episode is the bot's own hash.
 - Feed HTML never reaches the page as HTML: `rich.paragraphs` gives text and http(s) links. The CSP allows our own
   scripts only.
+- The process gives up root before it answers (`sandbox.py`, the user `yourcast-web`, made by the deploy): it reads the
+  code, not the keys, and writes the database's files and `web_data/` only. The database's folder is code as well
+  (`db/*.py`), so it may not write there; a connection opened as root keeps `-wal` and `-shm` in place. Root never reads
+  a file whose name or folder the web could choose (the feed cache asks for its own file name, never the table's).
 - The page's types are made from the API (`npm run api`; CI compares). Its texts are in seven languages
   (`web/src/i18n`), its colours, fonts and corners in `web/src/styles/tokens.css` alone (a test looks).
 - `python tools/webdemo.py`: the whole app on this machine with made-up people. Walk it in a browser before a merge.
-Locks: `python app/web/test_web.py` (bot requirements), `npm test` in `web/`, `python deploy/test_workflow.py`.
+Locks: `python app/web/test_web.py` (bot requirements), `app/web/test_sandbox.py` (as root), `npm test` in `web/`, `python deploy/test_workflow.py`.
 
 ## Welcome screen
 
@@ -1951,8 +1955,9 @@ like a secret (token, key, secret, hash, password, Robokassa's `payment_p*`; 8+
 characters). A key quoted by an error reached `/api/diag/errors` as easily as
 the token. The log writer never dies of a failed write, and its queue holds
 `QUEUE_LINES` (10k): a disk that takes nothing drops lines, never the memory.
-`constants.py`, `constant_texts.py` and `telethon_sessions/` are the owner's
-only (0600, the folder 0700), set at every supervisor start
+`constants.py`, `constant_texts.py` (their `.pyc` copies too) and `telethon_sessions/` are the owner's
+only (0600, the folder 0700), and nobody else may write the code's folder or open the database and the logs
+(`private_files.close`: they were 0777 until 2026-12-22, so nginx's user could replace what root runs), set at every supervisor start
 (`lib/tools/private_files.secure`) and written so (`write_private`). The
 backup's Yandex token goes to curl as its config on stdin (`-K -`), never as
 an argument (`ps` shows those for the whole upload), and its archives are

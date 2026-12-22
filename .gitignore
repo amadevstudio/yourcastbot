@@ -38,3 +38,4 @@ web/dist
 .tool-versions
 feed_cache/
 .service/
+web_data

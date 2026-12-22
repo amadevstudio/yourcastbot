@@ -34,6 +34,7 @@ FRESH_SECONDS = 5 * 60  # page -> episode list -> episode
 TOTAL_BYTES = 300 * MB
 DOWNLOAD_ROOM_BYTES = 512 * MB  # left for episode downloads, on top of MIN_FREE_BYTES
 DIRECTORY = os.path.join(work_dir, 'feed_cache')
+DATABASE = db_path
 
 SCHEMA = '''
 CREATE TABLE IF NOT EXISTS feed_cache (
@@ -54,8 +55,15 @@ class Entry(NamedTuple):
     fresh: bool
 
 
+def use(folder):
+    """Copies of this process's own, their list too: the web app (app/web/sandbox.py) runs as a user that may not
+    write where root reads. What the updater drops here stays there until FRESH_SECONDS pass."""
+    global DIRECTORY, DATABASE
+    DIRECTORY, DATABASE = os.path.join(folder, 'feed_cache'), os.path.join(folder, 'feed_cache.db')
+
+
 def _connect(database=None):
-    database = db_path if database is None else database
+    database = DATABASE if database is None else database
     c = connect_sqlite(database)
     c.row_factory = sqlite3.Row
     with _lock:
@@ -66,18 +74,20 @@ def _connect(database=None):
 
 
 def _file_name(url) -> str:
+    """The copy's file. Always asked here, never taken from the table: a row must not name a file to open or remove."""
     return hashlib.sha1(str(url).encode('utf-8')).hexdigest() + '.xml'
 
 
-def get(url, now=None, database=None, directory=DIRECTORY) -> Entry | None:
+def get(url, now=None, database=None, directory=None) -> Entry | None:
     now = time.time() if now is None else now
+    directory = directory or DIRECTORY
     c = _connect(database)
     try:
         row = c.execute('SELECT * FROM feed_cache WHERE url=?', (url,)).fetchone()
         if row is None:
             return None
         try:
-            with open(os.path.join(directory, row['file']), 'rb') as f:
+            with open(os.path.join(directory, _file_name(url)), 'rb') as f:
                 content = f.read()
         except OSError:
             with c:
@@ -101,10 +111,11 @@ def touch(url, now=None, database=None):
 
 
 def put(url, content, etag=None, last_modified=None, now=None, database=None,
-        directory=DIRECTORY, disk_free=None) -> bool:
+        directory=None, disk_free=None) -> bool:
     """Keep this copy (False when the disk has no room for it: the old copy goes too)."""
     now = time.time() if now is None else now
     size = len(content)
+    directory = directory or DIRECTORY
     os.makedirs(directory, exist_ok=True)
     free = (disk_free or (lambda: shutil.disk_usage(directory).free))()
     if size > TOTAL_BYTES or free - size < MIN_FREE_BYTES + DOWNLOAD_ROOM_BYTES:
@@ -126,7 +137,8 @@ def put(url, content, etag=None, last_modified=None, now=None, database=None,
     return True
 
 
-def forget(url, database=None, directory=DIRECTORY):
+def forget(url, database=None, directory=None):
+    directory = directory or DIRECTORY
     c = _connect(database)
     try:
         row = c.execute('SELECT file FROM feed_cache WHERE url=?', (url,)).fetchone()
@@ -136,7 +148,7 @@ def forget(url, database=None, directory=DIRECTORY):
     finally:
         c.close()
     if row is not None:
-        _remove(os.path.join(directory, row['file']))
+        _remove(os.path.join(directory, _file_name(url)))
 
 
 def _evict(c, directory):
@@ -145,7 +157,7 @@ def _evict(c, directory):
         if total <= TOTAL_BYTES:
             break
         c.execute('DELETE FROM feed_cache WHERE url=?', (row['url'],))
-        _remove(os.path.join(directory, row['file']))
+        _remove(os.path.join(directory, _file_name(row['url'])))
         total -= row['size']
 
 

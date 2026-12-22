@@ -171,6 +171,8 @@ jobs:
           python3 app/admin_web/test_admin_web.py
           python3 app/admin_web/test_mailer.py
           python3 app/web/test_web.py
+          # as root, as the server starts it: what the process may not do once it gave root up
+          sudo env "PATH=$PATH" PYTHONDONTWRITEBYTECODE=1 python3 app/web/test_sandbox.py
           # the page's types are made from the API's answers (npm run api in web/)
           python3 app/web/schema.py | diff web/openapi.json -
           python3 deploy/test_install_nginx.py
@@ -290,6 +292,8 @@ jobs:
             # the web app's page, once its address is set (docs/web-app.md); its packages go after the build:
             # the disk is small and nothing needs them to serve it
             if python -c 'import sys, config; sys.exit(not config.web_base_url)'; then
+              # the one the web process becomes (app/web/sandbox.py): no shell, no home, no password
+              id yourcast-web >/dev/null 2>&1 || useradd --system --user-group --no-create-home --shell /usr/sbin/nologin yourcast-web
               cd "$PROJECT_PATH/web"
               npm ci
               npm run build
