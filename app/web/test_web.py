@@ -24,7 +24,7 @@ from app.repository.storage import storage as bot_state  # noqa: E402
 from app.service.ai import summary  # noqa: E402
 from app.service.podcast import catalog, subscription  # noqa: E402
 from app.service.record import request as record_request  # noqa: E402
-from app.web import library, rich, server, shows, signin, site, throttle  # noqa: E402
+from app.web import latest, library, rich, server, shows, signin, site, throttle  # noqa: E402
 from db import ai, usage  # noqa: E402
 from db import web as storage  # noqa: E402
 from db.connection import connect_sqlite  # noqa: E402
@@ -497,6 +497,37 @@ def test_latest():
     latest = browser.get('/library').json()['latest']
     _assert([(item['show_key'], item['title']) for item in latest] == [('i501', 'Episode 3')], "what the updater saw is new here")
     _assert(browser.get('/shows/i501/episodes/' + latest[0]['episode']).json()['title'] == 'Episode 3', "and it opens")
+
+
+def test_latest_without_a_chat():
+    browser = Browser()
+    browser.sign_in('google', sub='alone')
+    for key in ('i500', 'i501'):
+        browser.ask('PUT', '/library/' + key)
+    sql("DELETE FROM channel_episode")
+    listed = browser.get('/library').json()
+    _assert([item['title'] for item in listed['latest']] == ['Episode 65', 'Episode 3'] and not listed['refreshing'],
+            "shows no chat follows have their newest episodes too, newest first")
+    started, latest.threading.Thread = latest.threading.Thread, lambda target, args, daemon: type(
+        'Now', (), {'start': lambda self: target(*args)})()
+    try:
+        sql('UPDATE web_latest SET checked_at=0')
+        FEEDS['https://feeds.example/two.xml'] = fixture.feed('two', 'Two', 4)
+        shows._shows.clear()
+        _assert(browser.get('/library').json()['refreshing'], "an old one is read again when its follower comes")
+        listed = browser.get('/library').json()
+        _assert(not listed['refreshing'] and [item['title'] for item in listed['latest']] == ['Episode 65', 'Episode 4'],
+                "and the new episode is here")
+        storage.add_sub(sql("SELECT account_id FROM web_identities WHERE subject='alone'")[0][0], 'i777', 99)
+        down.update({'catalog', 'https://feeds.example/two.xml'})
+        browser.get('/library')
+        down.clear()
+        _assert(not browser.get('/library').json()['refreshing'], "a show that does not answer is not asked at every visit")
+    finally:
+        latest.threading.Thread = started
+    _assert(latest.refresh(['i500']) == 1 and latest._refreshing.acquire(blocking=False) and latest.refresh(['i500']) == 0,
+            "one refresh at a time")
+    latest._refreshing.release()
 
 
 def test_leaving():

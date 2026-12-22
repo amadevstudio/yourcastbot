@@ -273,6 +273,30 @@ def latest_episodes(show_keys, limit, database=None) -> list[dict]:
         % (','.join('?' * len(apple)), ','.join('?' * len(channels))), (*apple, *channels, limit), database)
 
 
+def keep_latest(show_key, episode, title, show_title, published, database=None):
+    _write('INSERT OR REPLACE INTO web_latest VALUES (?,?,?,?,?,?)',
+           (show_key, episode, title, show_title, published, time.time()), database)
+
+
+def touch_latest(show_key, database=None):
+    """Asked now, whatever came of it: an unknown one is kept empty until the next time."""
+    with transaction(database) as c:
+        if not c.execute('UPDATE web_latest SET checked_at=? WHERE show_key=?', (time.time(), show_key)).rowcount:
+            c.execute("INSERT INTO web_latest VALUES (?,'','','','',?)", (show_key, time.time()))
+
+
+def web_latest(show_keys, stale_seconds, database=None) -> tuple[list[dict], list[str]]:
+    """(the newest episodes kept for these shows, the keys to read again)."""
+    keys = list(show_keys)[:900]
+    if not keys:
+        return [], []
+    kept = {row['show_key']: row for row in _rows(
+        'SELECT * FROM web_latest WHERE show_key IN (%s)' % ','.join('?' * len(keys)), keys, database)}
+    now = time.time()
+    return ([row for row in kept.values() if row['episode']],
+            [key for key in keys if key not in kept or now - kept[key]['checked_at'] > stale_seconds])
+
+
 # --- listening positions -------------------------------------------------------------
 
 def save_progress(account_id, show_key, episode, snapshot, position, duration, done, database=None):

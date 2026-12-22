@@ -1,5 +1,6 @@
 import { useMutation } from "@tanstack/react-query";
 import { useState, type ReactNode } from "react";
+import { Link } from "react-router-dom";
 import { toast } from "sonner";
 import { useProblem } from "@/components/parts";
 import { OpenBot, useSignIn } from "@/components/SignIn";
@@ -134,6 +135,9 @@ export function Account() {
         </Row>
       </section>
       {me?.signed_in ? <Leaving /> : null}
+      <Link to="/privacy" className="mt-8 inline-flex min-h-11 items-center text-link underline">
+        {t("privacy")}
+      </Link>
     </div>
   );
 }

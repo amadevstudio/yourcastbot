@@ -6,6 +6,7 @@ import { GridBones, Problem, Section, ShowGrid } from "@/components/parts";
 import { Button } from "@/components/ui/button";
 import { useText } from "@/i18n";
 import { api } from "@/lib/api";
+import { useLibrary } from "@/lib/library";
 import { trackOfListening } from "@/lib/player";
 import { useMe } from "@/lib/session";
 
@@ -14,7 +15,7 @@ export function Home() {
   const { data: me } = useMe();
   const signedIn = me?.signed_in === true;
   const listening = useQuery({ queryKey: ["progress"], queryFn: api.progress, enabled: signedIn, staleTime: 0 });
-  const library = useQuery({ queryKey: ["library"], queryFn: api.library, enabled: signedIn });
+  const library = useLibrary();
   const popular = useQuery({ queryKey: ["popular", language], queryFn: () => api.popular(language), staleTime: Infinity });
   const going = (listening.data ?? []).slice(0, 4);
   const latest = (library.data?.latest ?? []).slice(0, 6);

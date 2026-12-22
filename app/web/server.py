@@ -21,7 +21,7 @@ from starlette.middleware.gzip import GZipMiddleware
 import config
 from app.i18n.messages import get_language
 from app.service import analytics_events
-from app.web import library, rich, shows, signin
+from app.web import latest, library, rich, shows, signin
 from app.web.site import Site, local_path, parse
 from app.web.throttle import Throttle, address_key
 from db import web as storage
@@ -45,6 +45,7 @@ class Settings(BaseModel):
     providers: list[Literal['telegram', 'google']]
     ai: bool
     free_shows: int
+    contact: str
 
 
 class Me(BaseModel):
@@ -148,6 +149,7 @@ class LatestEpisode(BaseModel):
 class Library(BaseModel):
     shows: list[ShowCard]
     latest: list[LatestEpisode]
+    refreshing: bool = False  # some of `latest` is being read now: worth asking again in a few seconds
 
 
 class Listening(BaseModel):
@@ -319,6 +321,7 @@ api = APIRouter(prefix='/api')
 def settings() -> Settings:
     from app.service.ai import summary
     return Settings(bot=config.botName, ai=summary.enabled(), free_shows=config.max_subscriptions_without_tariff,
+                    contact=config.channel_direct_url,
                     providers=[name for name, item in signin.providers(config).items() if item.enabled])
 
 
@@ -508,11 +511,12 @@ def my_library(who: Member) -> Library:
     names = {row['show_key']: row['name'] for row in rows}
     listed = shows.cards(names, names)
     covers = {item['show_key']: item['image'] for item in listed}
-    return Library(shows=listed, latest=[
+    newest, refreshing = latest.of(rows)
+    return Library(shows=listed, refreshing=refreshing, latest=[
         LatestEpisode(show_key=row['show_key'], episode=row['episode'], title=rich.plain(row['title'], 300),
                       show_title=rich.plain(row['show_title'], 200), image=covers.get(row['show_key'], ''),
                       published=str(row['published'] or ''))
-        for row in storage.latest_episodes(names, 30)])
+        for row in newest])
 
 
 @api.put('/library/{key}')

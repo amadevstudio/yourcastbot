@@ -386,6 +386,11 @@
       "title": "Latest",
       "type": "array"
      },
+     "refreshing": {
+      "default": false,
+      "title": "Refreshing",
+      "type": "boolean"
+     },
      "shows": {
       "items": {
        "$ref": "#/components/schemas/ShowCard"
@@ -693,6 +698,10 @@
       "title": "Bot",
       "type": "string"
      },
+     "contact": {
+      "title": "Contact",
+      "type": "string"
+     },
      "free_shows": {
       "title": "Free Shows",
       "type": "integer"
@@ -713,7 +722,8 @@
      "bot",
      "providers",
      "ai",
-     "free_shows"
+     "free_shows",
+     "contact"
     ],
     "title": "Settings",
     "type": "object"

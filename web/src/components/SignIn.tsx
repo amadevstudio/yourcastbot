@@ -1,6 +1,6 @@
 import { useMutation } from "@tanstack/react-query";
 import { Send } from "lucide-react";
-import { useLocation } from "react-router-dom";
+import { Link, useLocation } from "react-router-dom";
 import { toast } from "sonner";
 import { useText } from "@/i18n";
 import { api, type ProviderName } from "@/lib/api";
@@ -75,6 +75,9 @@ export function SignInDialog() {
           </Button>
         ))}
         {data && !providers.length ? <OpenBot /> : null}
+        <Link to="/privacy" onClick={() => askSignIn(false)} className="self-center p-2 text-sm text-link underline">
+          {t("privacy")}
+        </Link>
       </div>
     </Dialog>
   );

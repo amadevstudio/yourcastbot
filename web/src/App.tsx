@@ -10,6 +10,7 @@ import { Account } from "@/pages/Account";
 import { Episode } from "@/pages/Episode";
 import { Home } from "@/pages/Home";
 import { Library } from "@/pages/Library";
+import { Privacy } from "@/pages/Privacy";
 import { Search } from "@/pages/Search";
 import { Show } from "@/pages/Show";
 
@@ -58,6 +59,7 @@ const router = createBrowserRouter(
             { path: "/show/:show/:episode", element: <Episode /> },
             { path: "/library", element: <Library /> },
             { path: "/account", element: <Account /> },
+            { path: "/privacy", element: <Privacy /> },
             { path: "*", element: <NotFound /> },
           ],
         },

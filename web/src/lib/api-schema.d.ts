@@ -458,6 +458,11 @@ export interface components {
         Library: {
             /** Latest */
             latest: components["schemas"]["LatestEpisode"][];
+            /**
+             * Refreshing
+             * @default false
+             */
+            refreshing: boolean;
             /** Shows */
             shows: components["schemas"]["ShowCard"][];
         };
@@ -569,6 +574,8 @@ export interface components {
             ai: boolean;
             /** Bot */
             bot: string;
+            /** Contact */
+            contact: string;
             /** Free Shows */
             free_shows: number;
             /** Providers */
