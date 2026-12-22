@@ -675,6 +675,10 @@ def test_file_address():
         _assert(links.resolve('https://closed.example/x.mp3', 'https://listen.example')['readable'] is False
                 and links.resolve('https://loop.example/x.mp3', 'o') is None and links.resolve('https://gone.example/', 'o') is None,
                 "a host that forbids reading, a loop, a file that is gone")
+        links.SECONDS, seconds = -1, links.SECONDS
+        _assert(links.resolve('https://track.example/x.mp3', 'o') is None and links._asking._value == links.AT_ONCE,
+                "a chain of slow hosts is left, its place is free again")
+        links.SECONDS = seconds
     finally:
         links.public_only.session = real
     guest = Browser()

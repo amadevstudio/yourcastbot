@@ -1,6 +1,8 @@
 # -*- coding: utf-8 -*-
 """Links out of the web app: what a person shares (the bot opens it, app/service/record/share.py), and where an
 episode's file really is."""
+import threading
+import time
 from urllib.parse import urljoin
 
 import requests
@@ -11,7 +13,10 @@ from lib.net import public_only
 from lib.tools.logger import logger
 
 HOPS = 8
-TIMEOUT = (5, 10)
+TIMEOUT = (3, 5)
+SECONDS = 12  # all the hops together: a chain of slow hosts must not hold a thread of the server
+AT_ONCE = 6
+_asking = threading.BoundedSemaphore(AT_ONCE)
 
 
 def _bot(parameter) -> str:
@@ -32,9 +37,14 @@ def episode(item, episode_id) -> str:
 def resolve(url, origin) -> dict | None:
     """{'url', 'size', 'readable'} of the file behind its redirects: two bytes are asked for and not read. Public
     addresses only, as every address a feed names (lib/net/public_only.py)."""
+    if not _asking.acquire(timeout=TIMEOUT[1]):
+        return None
+    until = time.monotonic() + SECONDS
     try:
         with public_only.session() as session:
             for _ in range(HOPS):
+                if time.monotonic() > until:
+                    return None
                 with session.get(url, stream=True, allow_redirects=False, timeout=TIMEOUT,
                                  headers={'Origin': origin, 'Range': 'bytes=0-1'}) as answer:
                     if answer.is_redirect:
@@ -47,4 +57,6 @@ def resolve(url, origin) -> dict | None:
                             'readable': answer.headers.get('Access-Control-Allow-Origin') in ('*', origin)}
     except (requests.RequestException, ValueError, KeyError, OSError) as e:
         logger.warn('web file address:', type(e).__name__)
+    finally:
+        _asking.release()
     return None

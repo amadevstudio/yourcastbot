@@ -2,6 +2,9 @@
 @import "@fontsource-variable/onest";
 @import "./tokens.css";
 
+/* a phone on its side */
+@custom-variant low (@media (max-height: 30rem) and (orientation: landscape));
+
 /* a name in its own script, standing at the page's side: an English title in a Hebrew list is on the right */
 @utility name {
   text-align: left;

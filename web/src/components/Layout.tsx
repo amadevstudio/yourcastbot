@@ -31,7 +31,7 @@ function Tabs({ className, item, tabs }: { className: string; item: string; tabs
           className={({ isActive }) => cn("rounded-md text-ink-soft hover:text-ink", item, isActive && "text-ink [&_svg]:fill-brand")}
         >
           <Icon aria-hidden className="size-6" />
-          <span>{t(text)}</span>
+          <span className="max-w-full truncate low:max-lg:sr-only">{t(text)}</span>
         </NavLink>
       ))}
     </nav>
@@ -71,7 +71,7 @@ export function Layout() {
         <Tabs
           tabs={TABS}
           className="grid h-[calc(var(--tabs-height)+env(safe-area-inset-bottom))] grid-cols-5 border-t border-line bg-paper pb-[env(safe-area-inset-bottom)] lg:hidden"
-          item="flex flex-col items-center justify-center gap-0.5 text-xs"
+          item="flex min-w-0 flex-col items-center justify-center gap-0.5 text-xs tracking-tight"
         />
       </div>
       <SignInDialog />

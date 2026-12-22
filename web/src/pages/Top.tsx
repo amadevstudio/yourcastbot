@@ -64,7 +64,7 @@ export function Top() {
       ) : !shows.length ? (
         <Notice title={t("topEmpty")} />
       ) : (
-        <ol className="grid gap-x-8 md:grid-cols-2">
+        <ol className="grid grid-cols-1 gap-x-8 md:grid-cols-2">
           {shows.map((show, index) => (
             <li key={show.show_key} className="border-b border-line">
               <Link to={`/show/${show.show_key}`} className="flex items-center gap-4 rounded-sm py-3">
