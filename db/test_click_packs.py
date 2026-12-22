@@ -181,6 +181,60 @@ def _refund(db):
     _assert(stars_refund.apply_refund('ch-1', db) is None, "taken back once")
 
 
+def _refunded_then_bought(db):
+    """What a refunded pack gave is not taken from the next pack: it was sold as whole."""
+    now = time.time()
+    c = sqlite3.connect(db)
+    c.execute("INSERT INTO users VALUES (6, 7106, 'en')")
+    c.commit()
+    c.close()
+    click_packs.credit(7106, 'ch-6a', 2, 65, now=now, database=db)
+    for link in ('https://cdn/r1.mp3', 'https://cdn/r2.mp3'):
+        click_packs.use(7106, link, now=now, database=db)
+        _deliver(db, 7106, [link], now + 1)
+    _assert(click_packs.left(7106, now=now + 2, database=db) == 0, "the first pack is used up")
+    stars_refund.apply_refund('ch-6a', db)
+    _assert(not click_packs.credit(7106, 'ch-6a', 2, 65, database=db), "a refunded charge is never credited again")
+    click_packs.credit(7106, 'ch-6b', 2, 65, now=now + 3, database=db)
+    _assert(click_packs.left(7106, now=now + 4, database=db) == 2, "refunded, a new pack bought: it is whole")
+    click_packs.credit(7106, 'ch-6c', 1, 65, now=now + 5, database=db)
+    for i in range(3):
+        _assert(click_packs.use(7106, 'https://cdn/s%d.mp3' % i, now=now + 6, database=db), "two packs: episode %d" % (i + 1))
+    _assert(not click_packs.use(7106, 'https://cdn/s3.mp3', now=now + 6, database=db), "both are used up, no more")
+
+
+def _used_stays_used(db):
+    """The ledger's old rows go; a pack's used episodes do not come back with them."""
+    now = time.time()
+    c = sqlite3.connect(db)
+    c.execute("INSERT INTO users VALUES (7, 7107, 'en')")
+    c.commit()
+    c.close()
+    click_packs.credit(7107, 'ch-7', 3, 65, now=now, database=db)
+    click_packs.use(7107, 'https://cdn/old.mp3', now=now, database=db)
+    _deliver(db, 7107, ['https://cdn/old.mp3', 'https://cdn/free.mp3'], now + 1)
+    later = now + (usage.KEEP_DAYS + 1) * 86400
+    usage.prune(db, now=later)
+    _assert(usage.episodes_since(7107, 'rec', 0, database=db) == {usage.episode_ref('https://cdn/old.mp3')},
+            "past the ledger's days only the pack's delivery stays")
+    _assert(click_packs.left(7107, now=later, database=db) == 2, "and the pack has what it had: 2 of 3")
+
+
+def _old_table():
+    """click_pack_uses made before charge_id gets the column."""
+    with tempfile.TemporaryDirectory() as tmp:
+        db = os.path.join(tmp, 'old.sqlite')
+        _schema(db)
+        c = sqlite3.connect(db)
+        c.execute("CREATE TABLE click_pack_uses (user_id INTEGER NOT NULL, ref TEXT NOT NULL, at REAL NOT NULL, "
+                  "PRIMARY KEY (user_id, ref))")
+        c.commit()
+        c.close()
+        click_packs.credit(BUYER, 'ch-old', 2, 65, database=db)
+        _assert(click_packs.use(BUYER, 'https://cdn/a.mp3', database=db) and click_packs.left(BUYER, database=db) == 1,
+                "a table from before takes uses")
+
+
 def main():
     with tempfile.TemporaryDirectory() as tmp:
         db = os.path.join(tmp, 'packs.sqlite')
@@ -192,6 +246,9 @@ def main():
         _limit_hit(db)
         _failed_then_free(db)
         _refund(db)
+        _refunded_then_bought(db)
+        _used_stays_used(db)
+    _old_table()
     print("all click pack checks passed")
 
 

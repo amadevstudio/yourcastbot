@@ -48,7 +48,7 @@ def _setup(path, now):
         CREATE TABLE user_channel_cs (id INTEGER PRIMARY KEY, user_telegram_id INTEGER, channel_id INTEGER);
         CREATE TABLE payment_history (user_id INTEGER, service_type TEXT, invoice_id TEXT,
                                       invoice_hash TEXT, status TEXT, amount INTEGER, datetime TEXT);
-        INSERT INTO tariffs VALUES (3, 3, 500);
+        INSERT INTO tariffs VALUES (1, 1, 100), (3, 3, 500);
     """)
     creator = int(config.creatorId)
     conn.executemany(
@@ -197,13 +197,16 @@ def main():
             INSERT INTO payment_history(user_id, service_type, invoice_id, status, amount, datetime)
             SELECT 2, 'telegramStarsPack', 'trial-pack', 'paid', 65, datetime(created_at, '+1 day', 'localtime')
             FROM users WHERE id = 2;
+            INSERT INTO payment_history(user_id, service_type, invoice_id, status, amount, datetime)
+            SELECT 2, 'cryptoBot', 'trial-cent', 'paid', 1, datetime(created_at, '+1 day', 'localtime')
+            FROM users WHERE id = 2;
             UPDATE plan_grants SET ended_at = 1 WHERE user_id = 2;
         """)
         conn.close()
         packs = product.product(days=30, database=path, now=later)
         _assert_eq(packs['matured_plan_payments']['paid'], 1, 'neither packs nor day 31 count as early plan money')
-        _assert_eq(packs['plans']['trial'], 2, 'buying a pack leaves a trial a trial')
-        _assert_eq(packs['payments']['revenue_usd'], 10.15, 'all charges, including packs, remain revenue')
+        _assert_eq(packs['plans']['trial'], 2, 'a pack and a cent leave a trial a trial (payments.plan_payment_sql)')
+        _assert_eq(packs['payments']['revenue_usd'], 10.16, 'all charges, including packs, remain revenue')
 
         week = product.product(days=7, database=path, now=later)
         _assert_eq(week['newcomers']['new'], 3, 'a shorter period, fewer newcomers')

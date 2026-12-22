@@ -11,7 +11,8 @@ the free weekly limit:
   cost (0: it was made before, or the feed publishes it)
 - 'studio': a podcast made from a link or a file (app/service/studio), cost_usd its script and voices
 
-Revenue is not here: payment_history has it. Rows older than a year go.
+Revenue is not here: payment_history has it. Rows older than KEEP_DAYS go, but not the
+deliveries of the episodes a pack paid for (db/click_packs.py reads them to know what is left of it).
 """
 import hashlib
 import sqlite3
@@ -207,6 +208,9 @@ def prune(database=None, now=None):
     c = connect(database)
     try:
         with c:
-            c.execute('DELETE FROM usage_events WHERE at<?', (cutoff,))
+            packs = c.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='click_pack_uses'").fetchone()
+            c.execute('DELETE FROM usage_events WHERE at<?' + (
+                " AND NOT (kind='rec' AND EXISTS(SELECT 1 FROM click_pack_uses k "
+                "WHERE k.user_id=usage_events.user_id AND k.ref=usage_events.ref))" if packs else ''), (cutoff,))
     finally:
         c.close()

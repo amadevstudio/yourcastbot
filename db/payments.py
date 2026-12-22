@@ -14,6 +14,7 @@ plan was left before its months were used (offers.bundle_discount_back), NULL
 while it was not; a refund of the bundle takes the rest (db/stars_refund.py).
 Lock: python app/service/payment/test_stars_invoice.py, python app/admin_web/test_economics.py.
 """
+import datetime
 import sqlite3
 
 
@@ -45,10 +46,38 @@ def ensure_bundle_back_column(connection) -> None:
     _ensure_column(connection, 'bundle_back')
 
 
-PACK_SERVICE_TYPE = 'telegramStarsPack'  # db/click_packs.SERVICE_TYPE
-AI_ONCE_SERVICE_TYPE = 'telegramStarsAi'  # db/ai_once.SERVICE_TYPE
+PACK_SERVICE_TYPE = 'telegramStarsPack'  # a pack of episodes by click (db/click_packs.py)
+AI_ONCE_SERVICE_TYPE = 'telegramStarsAi'  # one episode's AI (db/ai_once.py)
 # payments that buy something other than a plan: they open no plan's rights
 NOT_PLAN_SERVICE_TYPES = (PACK_SERVICE_TYPE, AI_ONCE_SERVICE_TYPE)
+
+
+def credit_purchase(connection, service_type, telegram_id, charge_id, cents, invoice_hash, now, bought) -> bool:
+    """A payment that buys something other than a plan (NOT_PLAN_SERVICE_TYPES), once per charge id: its
+    payment_history row (paid, amount = charged = its price: revenue, a payer, a refundable charge) and what
+    it bought, written by `bought(execute)`, in one transaction. No balance, no plan. False: credited before,
+    refunded since or not, or no such user (nothing written)."""
+    ensure_charged_column(connection)  # outside the transaction: the ALTER commits
+    try:
+        connection.execute("BEGIN IMMEDIATE")
+        user = connection.execute("SELECT id FROM users WHERE telegramId = ?", (int(telegram_id),)).fetchone()
+        if user is None or connection.execute(
+                "SELECT 1 FROM payment_history WHERE service_type = ? AND invoice_id = ? LIMIT 1",
+                (service_type, str(charge_id))).fetchone() is not None:
+            connection.rollback()
+            return False
+        connection.execute(
+            "INSERT INTO payment_history "
+            "(user_id, service_type, invoice_id, invoice_hash, status, amount, datetime, charged) "
+            "VALUES (?, ?, ?, ?, 'paid', ?, ?, ?)",
+            (int(user[0]), service_type, str(charge_id), str(invoice_hash), int(cents),
+             str(datetime.datetime.fromtimestamp(now)), int(cents)))
+        bought(connection.execute)
+        connection.commit()
+        return True
+    except BaseException:
+        connection.rollback()
+        raise
 
 
 def not_pack_sql(connection, alias='p') -> str:

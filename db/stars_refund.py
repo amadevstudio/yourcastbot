@@ -29,8 +29,7 @@ from db import payments, plan_grants
 from db.connection import connect_sqlite
 
 STARS_SERVICE_TYPE = 'telegramStars'  # starsPaymentModule.STARS_SERVICE_TYPE (no telebot here)
-PACK_SERVICE_TYPE = 'telegramStarsPack'  # db/click_packs.SERVICE_TYPE
-AI_ONCE_SERVICE_TYPE = 'telegramStarsAi'  # db/ai_once.SERVICE_TYPE
+PACK_SERVICE_TYPE, AI_ONCE_SERVICE_TYPE = payments.PACK_SERVICE_TYPE, payments.AI_ONCE_SERVICE_TYPE
 SERVICE_TYPES = (STARS_SERVICE_TYPE, PACK_SERVICE_TYPE, AI_ONCE_SERVICE_TYPE)
 _IN = ', '.join('?' for _ in SERVICE_TYPES)
 REFUNDED = 'refunded'

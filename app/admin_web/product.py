@@ -139,7 +139,7 @@ def _plans(conn, params) -> dict:
         "FROM users u JOIN user_tariff_cs utc ON utc.uid = u.id "
         "JOIN tariffs t ON t.id = utc.tariff_id "
         "WHERE utc.tariff_id > 0 AND utc.time_left > 0 AND u.deleted_at IS NULL"
-        % {'paid': _paid_sql(payments.not_pack_sql(conn)), 'held': held}, params).fetchone()
+        % {'paid': _paid_sql(payments.plan_payment_sql(conn)), 'held': held}, params).fetchone()
     return {key: int(row[key]) for key in ('paid', 'trial', 'trial_ending', 'granted')}
 
 
