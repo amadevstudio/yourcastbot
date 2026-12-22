@@ -144,6 +144,7 @@ jobs:
           python3 tools/botsim/test_click_pack.py
           python3 tools/botsim/test_ai_once.py
           python3 tools/botsim/test_share_link.py
+          python3 tools/botsim/test_first_screen.py
           python3 tools/botsim/test_search_episodes.py
           python3 db/test_studio.py
           python3 app/service/studio/test_source.py

@@ -78,10 +78,11 @@ def _fake_popular(onboarding):
 
 def test_intro_icons(onboarding):
     for language in ('ru', 'en', 'pt-BR', 'es', 'de', 'he', 'fa'):
-        intro = onboarding.intro_message(language)
-        _assert([part.split()[0] for part in intro[0]['text'].split('\n\n')] == ['🎧', '📝', '🪄']
-                and [button['text'].split()[0] for button in _buttons(intro)] == ['⏭', '➡️'],
-                f"the welcome paragraphs and both buttons use their icons in {language}")
+        first = onboarding.welcome_message(language, [{'id': 1, 'name': 'A show'}], mark=1, intro=True)
+        _assert([part.split()[0] for part in first[0]['text'].split('\n\n')] == ['🎧', '📝', '🪄', '🔍', '🎧']
+                and [b['callback_data']['tp'] for b in _buttons(first)] == ['search', onboarding.PICK_ACTION, 'menu'],
+                f"the first screen: the intro, then how to begin, the podcasts at once, in {language}")
+        _assert(len(first[0]['text']) < 1500, "and it stays one short message")
 
 
 def test_picker(onboarding):
@@ -136,6 +137,12 @@ def test_picker(onboarding):
     big = onboarding.welcome_message('en', top, set(range(10000, 10008)), mark=10 ** 9)
     _assert(all(len(json.dumps(b['callback_data']).encode()) <= 64 for b in _buttons(big)),
             "and with a mark of ten digits")
+    first = onboarding.welcome_message('en', top, set(range(10000, 10008)), mark=10 ** 9, intro=True)
+    tapped = [b['callback_data'] for b in _buttons(first) if b['callback_data']['tp'] in ('wPick', 'wSub')]
+    _assert(tapped and all(onboarding.from_intro(json.dumps(data).encode()) and len(json.dumps(data).encode()) <= 64
+                           for data in tapped), "the first screen's buttons say so, within 64 bytes")
+    _assert(not any(onboarding.from_intro(b['callback_data']) for b in _buttons(big))
+            and not onboarding.from_intro('not json'), "the nudge's and older pickers' do not")
 
 
 def test_popular(onboarding):

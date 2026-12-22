@@ -51,6 +51,7 @@ SCRIPTS = {'en': {'LATIN'}, 'pt': {'LATIN'}, 'es': {'LATIN'}, 'de': {'LATIN'},
            'ru': {'CYRILLIC', 'LATIN'}, 'he': {'HEBREW', 'LATIN'}, 'fa': {'ARABIC', 'LATIN'}}
 PICK_ACTION = 'wPick'
 SUBSCRIBE_ACTION = 'wSub'
+WELCOME_SOURCE = 'w'  # the `s` key of the first screen's buttons: a redraw keeps the intro over the list
 NAME_LIMIT = 48
 MIN_LISTENERS = 3
 FRESH_DAYS = 60
@@ -125,37 +126,31 @@ def picked(top_list, mask) -> list[dict]:
     return [row for index, row in enumerate(top_list) if int(mask) >> index & 1]
 
 
-def intro_message(language_code) -> list[MessageStructuresInterface]:
-    return [{
-        'type': 'text',
-        'text': get_message('welcomeIntro', language_code),
-        'reply_markup': [[
-            {'text': get_message('welcomeSkipIntro', language_code), 'callback_data': {'tp': 'menu'}},
-            {'text': get_message('welcomeNext', language_code), 'callback_data': {'tp': 'wNext'}},
-        ]],
-    }]
-
-
-def welcome_message(language_code, top_list, ticked=(), mark=0, note=None) -> list[MessageStructuresInterface]:
+def welcome_message(language_code, top_list, ticked=(), mark=0, note=None,
+                    intro=False) -> list[MessageStructuresInterface]:
     """The screen: search first, a button per podcast (ticked: subscribed), "Done" and skip.
     Text typed on it is a search, as on any screen: the text says so.
-    `note` (plain text already escaped) goes under the hint: what a tap could not do."""
+    `note` (plain text already escaped) goes under the hint: what a tap could not do.
+    `intro`: the first screen (/start), what the bot does over the list; its buttons say so."""
     checksum = list_checksum(top_list)
+    source = {'s': WELCOME_SOURCE} if intro else {}
     rows = [[{'text': get_message('goToSearch', language_code), 'callback_data': {'tp': 'search'}}]]
     for index, row in enumerate(top_list):
         name = telegram_html.plain_text(row['name'])[:NAME_LIMIT]
         rows.append([{
             'text': ('✅ ' if row['id'] in ticked else '▫️ ') + name,
-            'callback_data': {'tp': PICK_ACTION, 'i': index, 'u': int(mark), 'h': checksum},
+            'callback_data': {'tp': PICK_ACTION, 'i': index, 'u': int(mark), 'h': checksum, **source},
         }])
     picked_count = sum(1 for row in top_list if row['id'] in ticked)
     if picked_count:
         rows.append([{
             'text': get_message('welcomeSubscribePicked', language_code).format(count=picked_count),
-            'callback_data': {'tp': SUBSCRIBE_ACTION, 'u': int(mark), 'h': checksum},
+            'callback_data': {'tp': SUBSCRIBE_ACTION, 'u': int(mark), 'h': checksum, **source},
         }])
     rows.append([{'text': get_message('skipWelcome', language_code), 'callback_data': {'tp': 'menu'}}])
     text = get_message('welcomePickSearch', language_code)
+    if intro:
+        text = get_message('welcomeIntro', language_code) + '\n\n' + text
     if top_list:
         text += '\n\n' + get_message('welcomePickHint', language_code)
     if note:
@@ -173,6 +168,15 @@ def read_tap(callback_data) -> tuple[int | None, int, int | None, int | None]:
     index, mark = data.get('i'), data.get('u')
     return ((int(index) if index is not None else None), int(data.get('m') or 0), data.get('h'),
             (int(mark) if mark is not None else None))
+
+
+def from_intro(callback_data) -> bool:
+    """The button was on the first screen (/start), not under the nudge or an older picker."""
+    try:
+        data = json.loads(callback_data) if isinstance(callback_data, (str, bytes)) else dict(callback_data)
+    except (TypeError, ValueError):
+        return False
+    return data.get('s') == WELCOME_SOURCE
 
 
 def subscribe_room(chat_id, database=None):

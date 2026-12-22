@@ -104,7 +104,7 @@ def main():
 
         listed = sim.BotSim(user_id=8403, lang='de')
         step = listed.send('/start StoreBot')
-        assert not step.errors and any('wNext' in str(m.buttons) for m in step.new), step.texts
+        assert not step.errors and any('🪄' in m.text for m in step.new), step.texts
         flags = json.loads(query("SELECT flags FROM users WHERE telegramId = 8403")[0][0])
         assert flags.get('source') == 'storebot', flags
         print("ok  a bot directory's parameter opens the first screen and is kept as the source")

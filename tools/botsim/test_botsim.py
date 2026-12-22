@@ -57,8 +57,9 @@ def test_start(user):
             and '14 days of Relay free' in step.new[0].text and 'Welcome to Yourcast!' in step.new[1].text,
             "/start: the welcome text stays, the welcome screen comes under it (it used to be edited into it)")
     intro = step.new[1]
-    _assert(intro.button_texts() == ['⏭ Skip', '➡️ Next'] and len(intro.text.split('\n\n')) == 3,
-            "the intro has three paragraphs and exactly two buttons")
+    _assert(len(intro.text.split('\n\n')) >= 4 and 'search' in intro.button_texts()[0].lower()
+            and 'Skip' in intro.button_texts()[-1] and not any('Next' in text for text in intro.button_texts()),
+            "the first screen: the intro and how to begin at once, no step in between")
     _assert(not step.errors, "no error on the way")
     plan = _db().execute("SELECT ut.tariff_id, ut.time_left FROM user_tariff_cs ut JOIN users u ON u.id = ut.uid "
                          "WHERE u.telegramId = ?", (USER,)).fetchone()
@@ -69,12 +70,12 @@ def test_start(user):
 
     subscriptions = "SELECT count(*) FROM user_channel_cs WHERE user_telegram_id = ?"
     before = _db().execute(subscriptions, (USER,)).fetchone()[0]
-    picker = user.tap('Next', intro)
+    picker = user.tap_data('{"tp": "wNext"}', intro)
     _assert(picker.handlers == ['action_processor(start, wNext)'] and picker.edited
             and not picker.errors and not picker.unanswered_tap and not picker.new
             and any('search' in text.lower() for text in picker.edited[0].button_texts())
             and _db().execute(subscriptions, (USER,)).fetchone()[0] == before,
-            "Next replaces the intro with the picker without subscribing")
+            "Next of an older first screen still opens the picker without subscribing")
     intro = user.send('/start').new[-1]
     menu = user.tap('Skip', intro)
     _assert(menu.edited and any('Spotify, Apple, RSS' in text for text in menu.edited[0].button_texts()),
