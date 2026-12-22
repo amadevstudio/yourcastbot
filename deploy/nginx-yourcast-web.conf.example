@@ -3,6 +3,9 @@
 #   cp deploy/nginx-yourcast-web.conf.example /etc/nginx/sites-available/yourcast-web   (edit the name in it)
 #   ln -s /etc/nginx/sites-available/yourcast-web /etc/nginx/sites-enabled/
 #   nginx -t && systemctl reload nginx && certbot --nginx -d listen.example.com
+# "could not build server_names_hash": the name is long for nginx's table. Put `server_names_hash_bucket_size 64;` first
+# in `http {` of /etc/nginx/nginx.conf and nowhere else: certbot sets it there itself for a renewal, and a second one in
+# conf.d makes every renewal on the server fail.
 #
 # Never under the admin's host: a page of one origin may read the other's answers with the owner's cookie.
 
