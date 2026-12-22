@@ -14,6 +14,7 @@ import lib.tools.time_tools.general
 from app.core.sender import outbox
 from app.service import analytics_events
 from app.service.record import free_limit
+from app.service.record.helpers import transform_duration
 from app.service.record.media import item_media
 from config import db_path, maxPodcastDateCallDataHexLen, std_bitrate
 from db.sqliteAdapter import SQLighter
@@ -36,24 +37,6 @@ QUEUE_NO_FEED = 'no_feed'
 QUEUE_NOT_FOUND = 'not_found'
 QUEUE_LIMIT = 'limit'
 QUEUE_WAITING = 'waiting'  # quiet only: LATEST_OPEN_LIMIT clicks of the chat wait already
-
-
-def transform_duration(duration):
-    if isinstance(duration, int):  # type(duration) is int:
-        duration_sec = duration
-    else:
-        try:
-            duration = duration.split(":")
-        except Exception:
-            duration = []
-        duration_sec = 0
-        if len(duration) < 4:
-            for i in range(len(duration)):
-                try:
-                    duration_sec = duration_sec * 60 + int(duration[i])
-                except Exception:
-                    duration_sec = duration_sec * 60
-    return duration_sec
 
 
 def collect_record_info(channel_descr_children, show_page=''):

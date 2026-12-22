@@ -23,7 +23,7 @@ from app.service.record import share
 from app.service.record.caption import (
     DescriptionModeOptions, notice_line, record_caption, record_description_message, record_rich_html)
 from app.service.record.media import MediaEvidence
-from app.service.record.request import transform_duration  # noqa: F401  (read from here by the updater)
+from app.service.record.helpers import transform_duration  # noqa: F401  (read from here by the updater)
 from app.service.record.text_format import (
     BRIEF, CAPTION, DESCRIPTION_ACTION, EPISODE_FORMAT_HINT_ACTION, META, RICH, SEPARATE, user_format)
 from app.service.record.delivery import Upload, fetch_by_url_first, may_download, telegram_duration, upload_order

@@ -17,7 +17,8 @@ from hashlib import sha256
 from typing import NamedTuple
 
 from app.controller.builders import onboarding
-from app.service.record.request import collect_record_info, transform_duration
+from app.service.record.helpers import transform_duration
+from app.service.record.request import collect_record_info
 from app.service.podcast import apple_episode, catalog, episode_search, spotify
 from app.service.podcast.podcast import podcast_info_query
 from app.service.podcast import episode_subscribe
