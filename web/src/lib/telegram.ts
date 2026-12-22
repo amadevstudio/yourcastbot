@@ -94,6 +94,11 @@ export function openTelegram(url: string) {
   else window.open(url, "_blank", "noopener");
 }
 
+/** Folds the Mini App away: what comes next is in the chat under it. In a browser nothing happens. */
+export function closeTelegram() {
+  if (sdk) quietly(() => sdk!.miniApp.close());
+}
+
 /** The person's own browser, out of Telegram. */
 export function openBrowser(url: string) {
   if (sdk) quietly(() => sdk!.openLink(url));

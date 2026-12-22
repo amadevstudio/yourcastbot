@@ -14,21 +14,37 @@
     "title": "Address",
     "type": "object"
    },
-   "AiState": {
+   "AiProgress": {
     "properties": {
-     "state": {
+     "done": {
+      "title": "Done",
+      "type": "integer"
+     },
+     "stage": {
       "enum": [
-       "off",
-       "none",
-       "working",
-       "ready",
-       "no_chat",
-       "no_plan",
-       "no_hours"
+       "queued",
+       "download",
+       "transcribe",
+       "write"
       ],
-      "title": "State",
+      "title": "Stage",
       "type": "string"
      },
+     "total": {
+      "title": "Total",
+      "type": "integer"
+     }
+    },
+    "required": [
+     "stage",
+     "done",
+     "total"
+    ],
+    "title": "AiProgress",
+    "type": "object"
+   },
+   "AiState": {
+    "properties": {
      "summary": {
       "anyOf": [
        {
@@ -40,14 +56,56 @@
       ],
       "title": "Summary"
      },
-     "transcript": {
-      "default": false,
-      "title": "Transcript",
-      "type": "boolean"
+     "summary_progress": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/AiProgress"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "summary_state": {
+      "enum": [
+       "off",
+       "none",
+       "working",
+       "ready",
+       "no_chat",
+       "no_plan",
+       "no_hours"
+      ],
+      "title": "Summary State",
+      "type": "string"
+     },
+     "transcript_progress": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/AiProgress"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "transcript_state": {
+      "enum": [
+       "off",
+       "none",
+       "working",
+       "ready",
+       "no_chat",
+       "no_plan",
+       "no_hours"
+      ],
+      "title": "Transcript State",
+      "type": "string"
      }
     },
     "required": [
-     "state"
+     "summary_state",
+     "transcript_state"
     ],
     "title": "AiState",
     "type": "object"
@@ -183,6 +241,10 @@
       "title": "Seconds",
       "type": "integer"
      },
+     "share": {
+      "title": "Share",
+      "type": "string"
+     },
      "show": {
       "$ref": "#/components/schemas/ShowCard"
      },
@@ -200,9 +262,33 @@
      "image",
      "show",
      "followed",
-     "description"
+     "description",
+     "share"
     ],
     "title": "EpisodePage",
+    "type": "object"
+   },
+   "FileAddress": {
+    "properties": {
+     "readable": {
+      "title": "Readable",
+      "type": "boolean"
+     },
+     "size": {
+      "title": "Size",
+      "type": "integer"
+     },
+     "url": {
+      "title": "Url",
+      "type": "string"
+     }
+    },
+    "required": [
+     "url",
+     "size",
+     "readable"
+    ],
+    "title": "FileAddress",
     "type": "object"
    },
    "FollowResult": {
@@ -287,6 +373,24 @@
      "title"
     ],
     "title": "FoundShow",
+    "type": "object"
+   },
+   "Genre": {
+    "properties": {
+     "id": {
+      "title": "Id",
+      "type": "integer"
+     },
+     "name": {
+      "title": "Name",
+      "type": "string"
+     }
+    },
+    "required": [
+     "id",
+     "name"
+    ],
+    "title": "Genre",
     "type": "object"
    },
    "HTTPValidationError": {
@@ -552,6 +656,44 @@
     "title": "Position",
     "type": "object"
    },
+   "RatedShow": {
+    "properties": {
+     "author": {
+      "default": "",
+      "title": "Author",
+      "type": "string"
+     },
+     "image": {
+      "default": "",
+      "title": "Image",
+      "type": "string"
+     },
+     "rate": {
+      "title": "Rate",
+      "type": "number"
+     },
+     "show_key": {
+      "title": "Show Key",
+      "type": "string"
+     },
+     "title": {
+      "title": "Title",
+      "type": "string"
+     },
+     "votes": {
+      "title": "Votes",
+      "type": "integer"
+     }
+    },
+    "required": [
+     "show_key",
+     "title",
+     "rate",
+     "votes"
+    ],
+    "title": "RatedShow",
+    "type": "object"
+   },
    "SaveProgress": {
     "properties": {
      "done": {
@@ -793,6 +935,10 @@
       "title": "Image",
       "type": "string"
      },
+     "share": {
+      "title": "Share",
+      "type": "string"
+     },
      "show_key": {
       "title": "Show Key",
       "type": "string"
@@ -813,7 +959,8 @@
      "genres",
      "description",
      "count",
-     "followed"
+     "followed",
+     "share"
     ],
     "title": "ShowPage",
     "type": "object"
@@ -857,6 +1004,27 @@
      "text"
     ],
     "title": "Span",
+    "type": "object"
+   },
+   "Top": {
+    "properties": {
+     "more": {
+      "title": "More",
+      "type": "boolean"
+     },
+     "shows": {
+      "items": {
+       "$ref": "#/components/schemas/RatedShow"
+      },
+      "title": "Shows",
+      "type": "array"
+     }
+    },
+    "required": [
+     "shows",
+     "more"
+    ],
+    "title": "Top",
     "type": "object"
    },
    "Transcript": {
@@ -1596,7 +1764,72 @@
     "summary": "Ai State"
    },
    "post": {
-    "operationId": "ask_summary_api_shows__key__episodes__episode_id__ai_post",
+    "operationId": "ask_ai_api_shows__key__episodes__episode_id__ai_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "key",
+      "required": true,
+      "schema": {
+       "pattern": "^[ic][1-9][0-9]{0,14}$",
+       "title": "Key",
+       "type": "string"
+      }
+     },
+     {
+      "in": "path",
+      "name": "episode_id",
+      "required": true,
+      "schema": {
+       "pattern": "^[0-9a-z-]{1,24}$",
+       "title": "Episode Id",
+       "type": "string"
+      }
+     },
+     {
+      "in": "query",
+      "name": "kind",
+      "required": false,
+      "schema": {
+       "default": "summary",
+       "enum": [
+        "summary",
+        "transcript"
+       ],
+       "title": "Kind",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/AiState"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Ask Ai"
+   }
+  },
+  "/api/shows/{key}/episodes/{episode_id}/file": {
+   "get": {
+    "description": "Where the file really is, for a browser that keeps it: trackers in front of it often forbid a page to read\ntheir redirect. Headers only, the audio never comes here.",
+    "operationId": "file_address_api_shows__key__episodes__episode_id__file_get",
     "parameters": [
      {
       "in": "path",
@@ -1624,7 +1857,7 @@
       "content": {
        "application/json": {
         "schema": {
-         "$ref": "#/components/schemas/AiState"
+         "$ref": "#/components/schemas/FileAddress"
         }
        }
       },
@@ -1641,7 +1874,7 @@
       "description": "Validation Error"
      }
     },
-    "summary": "Ask Summary"
+    "summary": "File Address"
    }
   },
   "/api/shows/{key}/episodes/{episode_id}/send": {
@@ -1742,6 +1975,153 @@
      }
     },
     "summary": "Transcript"
+   }
+  },
+  "/api/top": {
+   "get": {
+    "description": "The bot's charts: by the listeners' marks, everyone's or of this language.",
+    "operationId": "top_shows_api_top_get",
+    "parameters": [
+     {
+      "in": "query",
+      "name": "lang",
+      "required": false,
+      "schema": {
+       "default": "en",
+       "enum": [
+        "en",
+        "ru",
+        "pt-BR",
+        "es",
+        "de",
+        "he",
+        "fa"
+       ],
+       "title": "Lang",
+       "type": "string"
+      }
+     },
+     {
+      "in": "query",
+      "name": "own",
+      "required": false,
+      "schema": {
+       "default": false,
+       "title": "Own",
+       "type": "boolean"
+      }
+     },
+     {
+      "in": "query",
+      "name": "genre",
+      "required": false,
+      "schema": {
+       "default": 0,
+       "maximum": 1000000000,
+       "minimum": 0,
+       "title": "Genre",
+       "type": "integer"
+      }
+     },
+     {
+      "in": "query",
+      "name": "page",
+      "required": false,
+      "schema": {
+       "default": 1,
+       "maximum": 200,
+       "minimum": 1,
+       "title": "Page",
+       "type": "integer"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Top"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Top Shows"
+   }
+  },
+  "/api/top/genres": {
+   "get": {
+    "operationId": "genres_api_top_genres_get",
+    "parameters": [
+     {
+      "in": "query",
+      "name": "lang",
+      "required": false,
+      "schema": {
+       "default": "en",
+       "enum": [
+        "en",
+        "ru",
+        "pt-BR",
+        "es",
+        "de",
+        "he",
+        "fa"
+       ],
+       "title": "Lang",
+       "type": "string"
+      }
+     },
+     {
+      "in": "query",
+      "name": "own",
+      "required": false,
+      "schema": {
+       "default": false,
+       "title": "Own",
+       "type": "boolean"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "items": {
+          "$ref": "#/components/schemas/Genre"
+         },
+         "title": "Response Genres Api Top Genres Get",
+         "type": "array"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Genres"
    }
   }
  }

@@ -90,11 +90,13 @@ def connect(database=None):
             # auto: queued for a new episode (app/service/ai/auto.py), after every tap
             # status_message: the line "downloading... transcribing..." a tap got, edited into the summary
             # kind: SUMMARY, or TRANSCRIPT (the transcript alone, as a file)
+            # stage: what the worker does now, "transcribe 2 5" (part 2 of 5): the web app shows it
             # paid_seconds: the audio this request had transcribed by the paid model (its hours per plan)
             for column, sql in (('reply_to', 'reply_to INTEGER'), ('auto', 'auto INTEGER NOT NULL DEFAULT 0'),
                                 ('status_message', 'status_message INTEGER'),
                                 ('kind', "kind TEXT NOT NULL DEFAULT '%s'" % SUMMARY),
-                                ('paid_seconds', 'paid_seconds INTEGER NOT NULL DEFAULT 0')):
+                                ('paid_seconds', 'paid_seconds INTEGER NOT NULL DEFAULT 0'),
+                                ('stage', 'stage TEXT')):
                 if column in columns:
                     continue
                 try:
@@ -266,10 +268,23 @@ def enqueue(chat_id, ref, lang, seconds, database=None, reply_to=None, auto=Fals
         c.close()
 
 
-def request_open(chat_id, ref, lang, database=None) -> bool:
-    """A summary this chat asked for is on its way."""
-    return _one(database, "SELECT 1 FROM ai_requests WHERE chat_id=? AND ref=? AND lang=? AND kind=? "
-                          "AND status IN ('uploading','pending','working')", (int(chat_id), ref, lang, SUMMARY)) is not None
+def set_stage(request_id, stage, done=0, total=0, database=None):
+    _write(database, 'UPDATE ai_requests SET stage=? WHERE id=?', ('%s %d %d' % (stage, done, total), request_id))
+
+
+def request_progress(chat_id, ref, lang, database=None, kind=SUMMARY) -> dict | None:
+    """What this chat asked for (a summary, a transcript: lang '') and has not got: {'stage': 'queued', 'download',
+    'transcribe' or 'write', 'done', 'total'}. Queued: `total` requests are before it. None: nothing is on its way."""
+    row = _one(database, "SELECT id, auto, status, stage FROM ai_requests WHERE chat_id=? AND ref=? AND lang=? AND kind=? "
+                         "AND status IN ('uploading','pending','working')", (int(chat_id), ref, lang, kind))
+    if row is None:
+        return None
+    if row['status'] == 'working':
+        stage, done, total = (row['stage'] or 'download 0 0').split(' ')
+        return {'stage': stage, 'done': int(done), 'total': int(total)}
+    ahead = _one(database, "SELECT COUNT(*) n FROM ai_requests WHERE status='working' OR status='pending' AND "
+                           "(auto < ? OR auto = ? AND id < ?)", (row['auto'], row['auto'], row['id']))['n']
+    return {'stage': 'queued', 'done': 0, 'total': ahead}
 
 
 def seconds_used(chat_id, since, database=None) -> int:
@@ -320,7 +335,7 @@ def claim(database=None, now=None):
             if row is None:
                 c.execute('COMMIT')
                 return None
-            c.execute("UPDATE ai_requests SET status='working', attempts=attempts+1, leased_until=? "
+            c.execute("UPDATE ai_requests SET status='working', stage=NULL, attempts=attempts+1, leased_until=? "
                       "WHERE id=?", (now + LEASE_SECONDS, row['id']))
             c.execute('COMMIT')
             claimed = dict(row)

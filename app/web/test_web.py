@@ -24,7 +24,7 @@ from app.repository.storage import storage as bot_state  # noqa: E402
 from app.service.ai import summary  # noqa: E402
 from app.service.podcast import catalog, subscription  # noqa: E402
 from app.service.record import request as record_request  # noqa: E402
-from app.web import latest, library, rich, server, shows, signin, site, throttle  # noqa: E402
+from app.web import latest, library, links, rich, server, shows, signin, site, throttle, top  # noqa: E402
 from db import ai, usage  # noqa: E402
 from db import web as storage  # noqa: E402
 from db.connection import connect_sqlite  # noqa: E402
@@ -448,21 +448,41 @@ def test_ai():
         episode = chat.get('/shows/i500/episodes').json()['episodes'][2]
         path = '/shows/i500/episodes/%s/ai' % episode['id']
         ref = usage.episode_ref(episode['audio'])
-        _assert(guest.get(path).status_code == 401 and web.ask('POST', path).json()['state'] == 'no_chat'
-                and chat.ask('POST', path).json()['state'] == 'no_plan', "a new summary: signed in, with a chat, with a plan")
+        _assert(guest.get(path).status_code == 401 and web.ask('POST', path).json()['summary_state'] == 'no_chat'
+                and chat.ask('POST', path).json()['summary_state'] == 'no_plan', "a new summary: signed in, with a chat, with a plan")
         sql('UPDATE user_tariff_cs SET tariff_id=3, time_left=100 WHERE uid=(SELECT id FROM users WHERE telegramId=7600)')
-        _assert(chat.ask('POST', path).json()['state'] == 'working' and chat.get(path).json()['state'] == 'working'
-                and chat.ask('POST', path).json()['state'] == 'working', "asked for once")
+        _assert(chat.ask('POST', path).json()['summary_state'] == 'working' and chat.get(path).json()['summary_state'] == 'working'
+                and chat.ask('POST', path).json()['summary_state'] == 'working', "asked for once")
         rows = sql('SELECT chat_id, seconds, kind FROM ai_requests WHERE ref=?', ref)
         _assert([tuple(row) for row in rows] == [(7600, episode['seconds'], ai.SUMMARY)], "charged its length to the plan's hours")
+        ai.enqueue(7601, 'later', summary.ORIGINAL, 60)
+        _assert(chat.get(path).json()['summary_progress'] == {'stage': 'queued', 'done': 0, 'total': 0}
+                and ai.request_progress(7601, 'later', summary.ORIGINAL)['total'] == 1, "in the queue: how many are before it")
+        from app.jobs import ai_watcher
+        claimed = ai.claim()
+        ai_watcher.status_updater(claimed)('transcribe', 2, 5)
+        _assert(chat.get(path).json()['summary_progress'] == {'stage': 'transcribe', 'done': 2, 'total': 5},
+                "being made: part 2 of 5, as the chat's status line says")
         sql('UPDATE ai_requests SET status="done"')
         sql('DELETE FROM ai_requests')
         ai.enqueue(7600, 'long', summary.ORIGINAL, 40 * 3600)
         other = '/shows/i500/episodes/%s/ai' % chat.get('/shows/i500/episodes').json()['episodes'][3]['id']
-        _assert(chat.ask('POST', other).json()['state'] == 'no_hours', "past the plan's hours: refused")
+        _assert(chat.ask('POST', other).json()['summary_state'] == 'no_hours', "past the plan's hours: refused")
+        sql('DELETE FROM ai_requests')
+        published, server.library.summaryModule._feed_transcript = server.library.summaryModule._feed_transcript, lambda known: None
+        _assert(chat.get(other).json()['transcript_state'] == 'none' and web.ask('POST', other + '?kind=transcript').json()['transcript_state'] == 'no_chat'
+                and chat.ask('POST', other + '?kind=transcript').json()['transcript_state'] == 'working',
+                "a transcript is asked for by itself, no summary with it")
+        _assert(chat.get(other).json()['summary_state'] == 'none'
+                and [tuple(row) for row in sql('SELECT kind, lang FROM ai_requests')] == [(ai.TRANSCRIPT, '')], "as the bot's button asks")
+        server.library.summaryModule._feed_transcript = lambda known: ai.save_transcript(known['ref'], 'From the feed.', 'feed', 0.0) or known
+        third = '/shows/i500/episodes/%s/ai?kind=transcript' % chat.get('/shows/i500/episodes').json()['episodes'][4]['id']
+        _assert(web.ask('POST', third).json()['transcript_state'] == 'ready', "one the feed publishes is free and here at once")
+        server.library.summaryModule._feed_transcript = published
         ai.save_summary(ref, summary.ORIGINAL, 'It is about tea.', 0.0)
         ai.save_transcript(ref, '[0:00] Hello. [1:05] Tea.', 'whisper', 0.0)
-        _assert(web.get(path).json() == {'state': 'ready', 'summary': 'It is about tea.', 'transcript': True}
+        _assert({key: value for key, value in web.get(path).json().items() if value} == {
+                    'summary_state': 'ready', 'summary': 'It is about tea.', 'transcript_state': 'ready'}
                 and web.get(path.replace('/ai', '/transcript')).json()['text'].startswith('[0:00]'),
                 "made already: free for anyone signed in, as in the bot")
         _assert(guest.get(path.replace('/ai', '/transcript')).status_code == 401, "not for a guest")
@@ -564,6 +584,113 @@ def test_rich():
             "a nest as deep as it likes, hidden parts left out")
 
 
+def test_share():
+    guest = Browser()
+    first = guest.get('/shows/i500/episodes').json()['episodes'][0]['id']
+    link = guest.get('/shows/i500/episodes/' + first).json()['share']
+    _assert(guest.get('/shows/i500').json()['share'] == 'https://t.me/made_up_bot?start=podcastItunes_500'
+            and link == 'https://t.me/made_up_bot?start=episodeItunes_500_%s_1_s' % first and len(link.split('start=')[1]) <= 64,
+            "what is shared opens in the bot")
+    from app.service.record import share
+    own = share.start_parameter({'recordUniqId': 'x', 'id': None, 'service_name': 'itunes', 'service_id': 500})
+    theirs, ours = own.split('_'), link.split('start=')[1].split('_')
+    _assert(theirs[:2] + theirs[3:] == ours[:2] + ours[3:] and len(theirs[2]) == len(ours[2]),
+            "written as the bot's own Share writes it")
+
+
+def test_top():
+    for listener, (one, two) in enumerate(((5, 4), (5, 3), (None, 5))):
+        fixture.person(config, 7900 + listener, 'ru' if listener else 'en')
+        for itunes, rate in ((500, one), (501, two)):
+            sql('INSERT INTO user_channel_cs (user_telegram_id, channel_id, notify, rate) SELECT ?, id, 1, ? FROM channels WHERE itunes_id=?',
+                7900 + listener, rate, itunes)
+    sql('INSERT INTO user_channel_cs (user_telegram_id, channel_id, notify, rate) VALUES (7900, 77, 1, 5)')
+    sql("INSERT INTO genres (id, name) VALUES (1, 'Comedy'), (2, 'News')")
+    sql('INSERT INTO genre_to_podcast (podcast_id, genre_id) SELECT id, 1 FROM channels WHERE itunes_id IN (500, 501) OR id=77')
+    sql('INSERT INTO genre_to_podcast (podcast_id, genre_id) SELECT id, 2 FROM channels WHERE itunes_id=501')
+    guest = Browser()
+    for kept in (top.shows, top.genres):
+        kept.forget()
+    listed = guest.get('/top').json()
+    _assert([(item['show_key'], item['rate'], item['votes']) for item in listed['shows']] == [('i500', 5.0, 2), ('i501', 4.0, 3)]
+            and not listed['more'], "the bot's chart by marks, a show added by its feed left out")
+    names = {item['name']: item['id'] for item in guest.get('/top/genres?lang=ru').json()}
+    _assert(len(names) == 2 and 'Comedy' not in names, "its genres, by their names in the language")
+    _assert([item['show_key'] for item in guest.get('/top?genre=2').json()['shows']] == ['i501']
+            and guest.get('/top?lang=ru&own=true').json()['shows'][0]['votes'] == 1, "a genre's chart, a language's own")
+    _assert(guest.get('/top?page=2').json() == {'shows': [], 'more': False}, "past the end: nothing")
+
+
+def test_kept_answers():
+    asked = []
+    many, catalog.lookup_many = catalog.lookup_many, lambda numbers: asked.append(list(numbers)) or [apple(500)]
+    try:
+        storage.remember_shows([{'show_key': 'i500', 'title': 'Old name', 'author': '', 'image': ''}])
+        _assert(shows.cards(['i500'])[0]['title'] == 'Old name' and not asked, "a name and a cover known are not asked for")
+        sql('UPDATE web_shows SET updated_at=updated_at-? WHERE show_key="i500"', shows.CARD_SECONDS + 5)
+        _assert(shows.cards(['i500', 'i9999'], {'i9999': 'Gone'})[0]['title'] == 'One & Only' and len(asked) == 1, "a month later they are")
+        _assert([card['title'] for card in shows.cards(['i500', 'i9999'], {'i9999': 'Gone'})] == ['One & Only', 'Gone'] and len(asked) == 1,
+                "a show Apple does not list is not asked for at every visit")
+    finally:
+        catalog.lookup_many = many
+    calls = []
+
+    @shows.kept_for(60, most=2)
+    def answer(value):
+        calls.append(value)
+        return value
+    [answer(value) for value in (1, 1, 2, 3, 1)]
+    _assert(calls == [1, 2, 3, 1], "an answer for everyone is counted once, the oldest goes when there are many")
+
+
+def test_file_address():
+    asked = []
+
+    class Answer:
+        def __init__(self, status, **headers):
+            self.status_code, self.headers = status, headers
+            self.is_redirect = status == 302
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_):
+            pass
+
+    class Session(Answer):
+        def __init__(self):
+            pass
+
+        def get(self, url, **kwargs):
+            asked.append((url, kwargs['headers']['Range'], kwargs['stream'], kwargs['allow_redirects']))
+            return {'https://track.example/x.mp3': Answer(302, Location='/real.mp3'),
+                    'https://track.example/real.mp3': Answer(206, **{'Content-Range': 'bytes 0-1/5000', 'Access-Control-Allow-Origin': '*'}),
+                    'https://closed.example/x.mp3': Answer(200, **{'Content-Length': '70'}),
+                    'https://loop.example/x.mp3': Answer(302, Location='/x.mp3')}.get(url, Answer(404))
+    real, links.public_only.session = links.public_only.session, Session
+    try:
+        _assert(links.resolve('https://track.example/x.mp3', 'https://listen.example')
+                == {'url': 'https://track.example/real.mp3', 'size': 5000, 'readable': True}
+                and all(item[1:] == ('bytes=0-1', True, False) for item in asked), "the file behind a tracker, its first bytes asked only")
+        _assert(links.resolve('https://closed.example/x.mp3', 'https://listen.example')['readable'] is False
+                and links.resolve('https://loop.example/x.mp3', 'o') is None and links.resolve('https://gone.example/', 'o') is None,
+                "a host that forbids reading, a loop, a file that is gone")
+        links.SECONDS, seconds = -1, links.SECONDS
+        _assert(links.resolve('https://track.example/x.mp3', 'o') is None and links._asking._value == links.AT_ONCE,
+                "a chain of slow hosts is left, its place is free again")
+        links.SECONDS = seconds
+    finally:
+        links.public_only.session = real
+    guest = Browser()
+    first = guest.get('/shows/i500/episodes').json()['episodes'][0]['id']
+    resolve, links.resolve = links.resolve, lambda url, origin: {'url': url, 'size': 1, 'readable': origin == 'https://listen.example'}
+    try:
+        _assert(guest.get('/shows/i500/episodes/%s/file' % first).json() == {
+            'url': 'https://cdn.example/one/65.mp3', 'size': 1, 'readable': True}, "an episode's own file, never an address from the request")
+    finally:
+        links.resolve = resolve
+
+
 def test_page():
     dist = os.path.join(FOLDER, 'dist')
     os.makedirs(os.path.join(dist, 'assets'))
@@ -600,6 +727,16 @@ def test_off_by_default():
     sent_markup = json.loads(build_markup(menuModule.construct_menu_message('en', 7800)[0]).to_json())
     _assert({'url': 'https://listen.example/'} in [button.get('web_app') for row in sent_markup['inline_keyboard'] for button in row],
             "the button as Telegram takes it")
+    from app.controller.builders import podcastModule
+
+    def in_app(state, chat_id=7800):
+        rows = podcastModule.construct_channel_message(chat_id, 'en', {
+            'title': 'T', 'descr': '', 'recCount': 1, 'lastDate': '', 'rating': {'value': 0, 'count': 0}, 'genres': [], **state})[1]['reply_markup']
+        return [button['web_app'] for row in rows for button in row if button.get('web_app')]
+    _assert(in_app({'id': 5, 'service_name': 'itunes', 'service_id': 500}) == ['https://listen.example/show/i500']
+            and in_app({'id': 77, 'service_name': 'rss', 'service_id': 'https://x'}) == ['https://listen.example/show/c77']
+            and in_app({'id': 5, 'service_name': 'itunes', 'service_id': 500}, -100) == [],
+            "a podcast's page in the bot opens the same show in the app, never in a group")
     config.web_base_url = 'http://localhost:8766'
     _assert(buttons() == [], "an address Telegram would refuse is no button")
     config.web_base_url = ''

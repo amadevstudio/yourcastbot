@@ -69,7 +69,8 @@ function Leaving() {
     onError: (error) => toast.error(problem(error)),
   });
   return (
-    <section className="mt-8 flex flex-wrap gap-2">
+    <section className="mt-8">
+      <div className="flex flex-wrap gap-2">
       {/* a Mini App is its Telegram's: signed out, it would sign in again at once */}
       {inTelegram ? null : (
         <Button look="outline" onClick={() => leave.mutate("here")}>
@@ -82,6 +83,8 @@ function Leaving() {
       <Button look="danger" onClick={() => setAsking(true)}>
         {t("deleteAccount")}
       </Button>
+      </div>
+      <p className="mt-3 max-w-xl text-sm text-ink-soft">{t("signOutNote")}</p>
       <Dialog open={asking} onOpenChange={setAsking} title={t("deleteTitle")} text={t("deleteText")}>
         <div className="mt-6 flex justify-end gap-2">
           <Button onClick={() => setAsking(false)}>{t("cancel")}</Button>
@@ -113,7 +116,7 @@ export function Account() {
         </div>
       )}
       <section className="mt-8">
-        <Row title={t("language")}>
+        <Row title={t("language")} note={t("languageNote")}>
           <Choice<Language>
             label={t("language")}
             value={language}

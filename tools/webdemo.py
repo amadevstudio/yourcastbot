@@ -75,12 +75,17 @@ def made_up_ai():
     """The summaries asked for, made in a few seconds of nothing (the jobs role and OpenRouter in production)."""
     from db import ai
     while True:
-        time.sleep(4)
+        time.sleep(2)
         asked = ai.claim()
-        if asked:
-            ai.save_transcript(asked['ref'], '[0:00] A made-up transcript. [0:40] Its second minute. [1:30] The end.', 'whisper', 0.0)
+        if not asked:
+            continue
+        for stage in (('download', 0, 0), ('transcribe', 1, 3), ('transcribe', 2, 3), ('transcribe', 3, 3), ('write', 0, 0)):
+            ai.set_stage(asked['id'], *stage)
+            time.sleep(3)
+        ai.save_transcript(asked['ref'], '[0:00] A made-up transcript. [0:40] Its second minute. [1:30] The end.', 'whisper', 0.0)
+        if asked['kind'] == ai.SUMMARY:
             ai.save_summary(asked['ref'], asked['lang'], 'A made-up summary of the episode.\n0:40 – the main point\n1:30 – how it ends', 0.0)
-            ai.finish(asked['id'], 'done')
+        ai.finish(asked['id'], 'done')
 
 
 def main():
@@ -107,13 +112,15 @@ def main():
     conn = connect_sqlite(config.db_path)
     with conn:
         conn.execute('UPDATE user_tariff_cs SET tariff_id=3, time_left=700 WHERE uid=(SELECT id FROM users WHERE telegramId=5002)')
+        conn.execute("INSERT INTO genres (id, name) VALUES (1, 'News'), (2, 'Technology')")
         # listeners of a few shows: what "popular" is counted from
         for index, number in enumerate(POPULAR):
             conn.execute("INSERT INTO channels (id, itunes_id, name, last_date) VALUES (?,?,?,datetime('now'))",
                          (100 + index, number, 'Show %d' % number))
+            conn.execute('INSERT INTO genre_to_podcast (podcast_id, genre_id) VALUES (?,?)', (100 + index, 1 + index % 2))
             for listener in range(3 + index):
-                conn.execute('INSERT INTO user_channel_cs (user_telegram_id, channel_id, notify) VALUES (?,?,1)',
-                             (9000 + listener, 100 + index))
+                conn.execute('INSERT INTO user_channel_cs (user_telegram_id, channel_id, notify, rate) VALUES (?,?,1,?)',
+                             (9000 + listener, 100 + index, 3 + (listener + index) % 3))
         for listener in range(20):
             conn.execute("INSERT INTO users (telegramId, lang) VALUES (?, 'en')", (9000 + listener,))
     conn.close()

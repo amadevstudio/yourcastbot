@@ -59,6 +59,15 @@ export function translator(language: Language) {
         year: sameYear ? undefined : "numeric",
       }).format(date);
     },
+    /** 52428800 -> "50 MB" */
+    size(bytes: number) {
+      const gigabytes = bytes >= 1e9;
+      return new Intl.NumberFormat(locale, {
+        style: "unit",
+        unit: gigabytes ? "gigabyte" : "megabyte",
+        maximumFractionDigits: gigabytes ? 1 : 0,
+      }).format(gigabytes ? bytes / 1e9 : Math.max(bytes / 1e6, bytes ? 1 : 0));
+    },
     /** "1 hr 5 min": a length or a wait, at least a minute */
     length(seconds: number) {
       const minutes = Math.max(1, Math.round(seconds / 60));

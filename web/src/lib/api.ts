@@ -15,6 +15,9 @@ export type LatestEpisode = Schemas["LatestEpisode"];
 export type Listening = Schemas["Listening"];
 export type SendResult = Schemas["SendResult"];
 export type AiState = Schemas["AiState"];
+export type Top = Schemas["Top"];
+export type Genre = Schemas["Genre"];
+export type AiKind = "summary" | "transcript";
 export type Language = Schemas["LanguageChoice"]["lang"];
 export type Line = Schemas["Span"][];
 export type ProviderName = "telegram" | "google";
@@ -79,7 +82,13 @@ export const api = {
     call<void>("PUT", `/progress/${show}/${episode}`, body, true),
   send: (show: string, episode: string) => call<SendResult>("POST", episodePath(show, episode) + "/send"),
   ai: (show: string, episode: string) => call<AiState>("GET", episodePath(show, episode) + "/ai"),
-  askSummary: (show: string, episode: string) => call<AiState>("POST", episodePath(show, episode) + "/ai"),
+  askAi: (show: string, episode: string, kind: AiKind) =>
+    call<AiState>("POST", `${episodePath(show, episode)}/ai?kind=${kind}`),
+  fileAddress: (show: string, episode: string) =>
+    call<Schemas["FileAddress"]>("GET", episodePath(show, episode) + "/file"),
+  genres: (lang: Language, own: boolean) => call<Genre[]>("GET", `/top/genres?lang=${lang}&own=${own}`),
+  top: (lang: Language, own: boolean, genre: number, page: number) =>
+    call<Top>("GET", `/top?lang=${lang}&own=${own}&genre=${genre}&page=${page}`),
   transcript: (show: string, episode: string) =>
     call<Schemas["Transcript"]>("GET", episodePath(show, episode) + "/transcript"),
 };

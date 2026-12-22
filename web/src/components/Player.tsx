@@ -1,6 +1,6 @@
 import { ChevronDown, FastForward, LoaderCircle, Moon, Pause, Play, Rewind } from "lucide-react";
 import { Dialog as Radix } from "radix-ui";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link, useLocation } from "react-router-dom";
 import { useText } from "@/i18n";
 import { player, SLEEP_MINUTES, SPEEDS, usePlayer } from "@/lib/player";
@@ -87,6 +87,7 @@ function SleepTimer() {
     <Choice
       label={t("sleepTimer")}
       icon={<Moon />}
+      shown={sleep ? undefined : t("sleepTimer")}
       value={sleep ? chosen : "off"}
       options={[
         { value: "off", text: t("sleepOff") },
@@ -115,47 +116,71 @@ function Failed() {
   );
 }
 
-/** Over the whole screen: on a phone the bar opens it. */
+const FOLD = 90; // so many pixels down fold the player away
+
+/** Over the whole screen: on a phone the bar opens it. What plays is always in reach: on a low screen (a browser's own
+    bars, a phone on its side) the cover gives way, never the buttons. */
 function FullPlayer() {
   const { t } = useText();
   const track = usePlayer((state) => state.track);
   const expanded = usePlayer((state) => state.expanded);
   const { pathname } = useLocation();
+  const from = useRef<number | null>(null);
+  const [pulled, setPulled] = useState(0);
   useEffect(() => player.expand(false), [pathname]);
   if (!track) return null;
+  const drop = () => {
+    if (pulled > FOLD) player.expand(false);
+    from.current = null;
+    setPulled(0);
+  };
   return (
     <Radix.Root open={expanded} onOpenChange={player.expand}>
       <Radix.Portal>
         <Radix.Content
           aria-describedby=""
-          className="fixed inset-0 z-40 flex flex-col overflow-y-auto bg-paper px-6 pt-[calc(var(--tg-viewport-content-safe-area-inset-top,0px)+max(0.75rem,env(safe-area-inset-top)))] pb-[max(1.5rem,env(safe-area-inset-bottom))]"
+          style={pulled ? { transform: `translateY(${pulled}px)` } : undefined}
+          className="fixed inset-x-0 top-0 z-40 flex h-dvh flex-col overflow-hidden bg-paper px-6 pt-[calc(var(--tg-viewport-content-safe-area-inset-top,0px)+max(0.5rem,env(safe-area-inset-top)))] pb-[max(1rem,env(safe-area-inset-bottom))]"
         >
           <Radix.Title className="sr-only">{t("player")}</Radix.Title>
           <Radix.Close asChild>
-            <Button look="ghost" size="icon" aria-label={t("close")} className="-ms-2">
+            <Button look="ghost" size="icon" aria-label={t("close")} className="-ms-2 low:absolute low:z-10">
               <ChevronDown />
             </Button>
           </Radix.Close>
-          <div className="mx-auto flex w-full max-w-md flex-1 flex-col justify-center gap-6">
-            <Cover src={track.image} className="mx-auto w-full max-w-[min(20rem,45dvh)] rounded-lg" />
-            <div className="text-center">
-              <Link to={`/show/${track.showKey}/${track.episode}`} dir="auto" className="line-clamp-3 text-xl font-semibold hover:underline">
-                {track.title}
-              </Link>
-              <Link to={`/show/${track.showKey}`} dir="auto" className="mt-1 block truncate text-ink-soft hover:underline">
-                {track.showTitle}
-              </Link>
+          <div className="mx-auto flex min-h-0 w-full max-w-md flex-1 flex-col justify-center gap-[clamp(0.5rem,2.5dvh,1.5rem)] low:max-w-3xl low:flex-row low:items-center low:gap-10">
+            <div
+              className="@container-size flex max-h-80 min-h-16 flex-1 touch-none items-center justify-center low:h-full low:max-h-none low:flex-none low:basis-2/5"
+              onPointerDown={(event) => {
+                from.current = event.clientY;
+                event.currentTarget.setPointerCapture(event.pointerId);
+              }}
+              onPointerMove={(event) => from.current !== null && setPulled(Math.max(0, event.clientY - from.current))}
+              onPointerUp={drop}
+              onPointerCancel={drop}
+            >
+              <Cover src={track.image} className="pointer-events-none w-[min(100cqw,100cqh)] rounded-lg" />
             </div>
-            <Seek wide />
-            <div dir="ltr" className="flex items-center justify-center gap-6">
-              <Skip seconds={-15} />
-              <Toggle size="big" />
-              <Skip seconds={30} />
-            </div>
-            <Failed />
-            <div className="flex justify-center gap-3">
-              <Speed />
-              <SleepTimer />
+            <div className="flex flex-col gap-[clamp(0.5rem,2.5dvh,1.5rem)] low:min-w-0 low:flex-1">
+              <div className="text-center">
+                <Link to={`/show/${track.showKey}/${track.episode}`} dir="auto" className="line-clamp-2 text-xl font-semibold hover:underline low:line-clamp-1">
+                  {track.title}
+                </Link>
+                <Link to={`/show/${track.showKey}`} dir="auto" className="mt-1 block truncate text-ink-soft hover:underline">
+                  {track.showTitle}
+                </Link>
+              </div>
+              <Seek wide />
+              <div dir="ltr" className="flex items-center justify-center gap-6">
+                <Skip seconds={-15} />
+                <Toggle size="big" />
+                <Skip seconds={30} />
+              </div>
+              <Failed />
+              <div className="flex justify-center gap-3">
+                <Speed />
+                <SleepTimer />
+              </div>
             </div>
           </div>
         </Radix.Content>

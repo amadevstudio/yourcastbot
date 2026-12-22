@@ -20,6 +20,7 @@ from lib.telegram.general.errors import media_fetch_failed
 from lib.telegram.general.message_master import message_master, render_messages, MessageStructuresInterface, \
     keyboard_editor, InlineButtonData, outer_sender
 from app.service.record.free_limit import plans_offer
+from app.service import web_link
 from app.service.podcast import cover as cover_service, episode_subscribe
 from lib.markup import telegram_html
 from lib.tools.logger import logger
@@ -421,6 +422,12 @@ def construct_channel_message(chat_id, language_code, channel_data=None) -> list
         else ""
     button2 = {'text': new_eps + get_message("listen", language_code), 'callback_data': back_data}
     channel_actions.append([button1, button2])
+
+    # the show's page in the web app (app/web): its player, every episode, what was heard
+    path = web_link.show_path(channel_data.get('id'), channel_data.get('service_name'), channel_data.get('service_id'))
+    in_app = web_link.button(chat_id, 'openInApp', language_code, path) if path else None
+    if in_app:
+        channel_actions.append([in_app])
 
     # Questions about the whole show (app/service/ai/show_ask.py), while AI summaries are on
     from app.service.ai import summary as ai_summary
