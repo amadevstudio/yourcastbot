@@ -34,9 +34,10 @@ def episode(item, episode_id) -> str:
     return _bot('%s_%s_1_%s' % (kind, episode_id, SHARE_MARK))
 
 
-def resolve(url, origin) -> dict | None:
+def resolve(url, origin, agent='') -> dict | None:
     """{'url', 'size', 'readable'} of the file behind its redirects: two bytes are asked for and not read. Public
-    addresses only, as every address a feed names (lib/net/public_only.py)."""
+    addresses only, as every address a feed names (lib/net/public_only.py). `agent`: the listener's browser, for whom
+    it is asked: some hosts (Acast) answer nobody else."""
     if not _asking.acquire(timeout=TIMEOUT[1]):
         return None
     until = time.monotonic() + SECONDS
@@ -46,7 +47,8 @@ def resolve(url, origin) -> dict | None:
                 if time.monotonic() > until:
                     return None
                 with session.get(url, stream=True, allow_redirects=False, timeout=TIMEOUT,
-                                 headers={'Origin': origin, 'Range': 'bytes=0-1'}) as answer:
+                                 headers={'Origin': origin, 'Range': 'bytes=0-1',
+                                          'User-Agent': agent[:300] or 'Mozilla/5.0'}) as answer:
                     if answer.is_redirect:
                         url = urljoin(url, answer.headers['Location'])
                         continue

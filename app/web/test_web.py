@@ -683,7 +683,8 @@ def test_file_address():
         links.public_only.session = real
     guest = Browser()
     first = guest.get('/shows/i500/episodes').json()['episodes'][0]['id']
-    resolve, links.resolve = links.resolve, lambda url, origin: {'url': url, 'size': 1, 'readable': origin == 'https://listen.example'}
+    resolve, links.resolve = links.resolve, lambda url, origin, agent: {
+        'url': url, 'size': 1, 'readable': origin == 'https://listen.example' and bool(agent)}
     try:
         _assert(guest.get('/shows/i500/episodes/%s/file' % first).json() == {
             'url': 'https://cdn.example/one/65.mp3', 'size': 1, 'readable': True}, "an episode's own file, never an address from the request")
