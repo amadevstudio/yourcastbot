@@ -92,7 +92,7 @@ def main():
 
     # Every podcast_info that reaches Sender says where the podcast came from.
     # Without the key a listed podcast silently falls back to RSS-only rules.
-    for rel in ("app/jobs/podcastsUpdater.py", "app/controller/builders/recsModule.py"):
+    for rel in ("app/jobs/podcastsUpdater.py", "app/service/record/request.py"):
         tree = ast.parse(open(os.path.join(_ROOT, rel), encoding="utf-8").read())
         literals = [node for node in ast.walk(tree) if isinstance(node, ast.Dict)
                     and any(isinstance(k, ast.Constant) and k.value == 'recordUniqId' for k in node.keys)
