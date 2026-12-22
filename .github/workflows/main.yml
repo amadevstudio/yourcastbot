@@ -170,6 +170,9 @@ jobs:
           python3 app/service/payment/test_patreon_credit.py
           python3 app/admin_web/test_admin_web.py
           python3 app/admin_web/test_mailer.py
+          python3 app/web/test_web.py
+          # the page's types are made from the API's answers (npm run api in web/)
+          python3 app/web/schema.py | diff web/openapi.json -
           python3 deploy/test_install_nginx.py
           python3 deploy/test_workflow.py
           python3 app/service/studio/test_studio_pipeline.py
@@ -218,8 +221,27 @@ jobs:
       - run: npm run lint
       - run: npm run build
 
+  # The web app's page (web/): off on the server until its address is set, checked here always
+  web-app:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - run: npm ci
+      - run: npx openapi-typescript openapi.json -o src/lib/api-schema.d.ts && git diff --exit-code src/lib/api-schema.d.ts
+      - run: npm run lint
+      - run: npm test
+      - run: npm run build
+
   deploy-build-restart:
-    needs: [storefront-guards, admin-web]
+    needs: [storefront-guards, admin-web, web-app]
     if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
     # The type of runner that the job will run on
     runs-on: ubuntu-latest
@@ -264,6 +286,16 @@ jobs:
             npm ci
             npm run build
             cd "$PROJECT_PATH"
+
+            # the web app's page, once its address is set (docs/web-app.md); its packages go after the build:
+            # the disk is small and nothing needs them to serve it
+            if python -c 'import sys, config; sys.exit(not config.web_base_url)'; then
+              cd "$PROJECT_PATH/web"
+              npm ci
+              npm run build
+              rm -rf node_modules
+              cd "$PROJECT_PATH"
+            fi
 
             # every file whole, and all of them back as they were when nginx -t refuses the result
             python3 deploy/install_nginx.py

@@ -126,7 +126,7 @@ Shell-часть этих шагов — `install.sh` (по шагам, не о�
 
 1. `git fetch` + `git reset --hard origin/main`
 2. `pip install -r requirements.txt`
-3. сборка `admin/web`
+3. сборка `admin/web`, а также `web`, если задан `webBaseUrl` ([web-app.md](web-app.md))
 4. nginx-сниппеты админки и вебхуков (`ensure_nginx_admin.py`, `ensure_nginx_php.py`), `nginx -t`, `systemctl reload nginx`
 5. `supervisor.conf` → `/etc/supervisor/conf.d/yourcast.conf`, `supervisorctl reread && update`
 6. `supervisorctl restart yourcast`

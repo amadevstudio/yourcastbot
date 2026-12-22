@@ -257,6 +257,8 @@ def test_browser_sign_in():
     asked = browser.start('google')
     _assert('signin=failed' in browser.finish('google', asked, 'not.a.token').headers['location'], "a token that is none")
 
+    _assert('Max-Age=%d' % storage.SESSION_SECONDS in browser.get('/me').headers.get('set-cookie', '')
+            and 'set-cookie' not in Browser().get('/me').headers, "a visit renews the cookie, a guest has none")
     copy = browser.http.cookies.get('__Secure-yc_session')
     _assert(copy and not sql('SELECT 1 FROM web_sessions WHERE token_hash=?', copy), "the database keeps no token, its hash only")
     browser.ask('POST', '/auth/sign-out')
@@ -338,6 +340,8 @@ def test_shows():
     show = guest.get('/shows/i500').json()
     _assert(show['title'] == 'One & Only' and show['author'] == 'Ann & Bob' and show['count'] == 65
             and show['genres'] == ['Comedy'] and show['followed'] is False, "a show's page for a guest")
+    _assert(shows._image('http://img.example/a b.jpg') == 'https://img.example/a%20b.jpg' and shows._image('data:x') == '',
+            "a cover is asked over https")
     _assert(show['description'] == [[{'text': 'About ', 'href': None}, {'text': 'us', 'href': 'https://show.example/x'}]],
             "its text and links, no script")
     listed = guest.get('/shows/i500/episodes').json()
@@ -480,6 +484,19 @@ def test_progress():
     _assert(browser.get('/progress').json() == [], "a finished episode is not to go on with")
     _assert(browser.ask('PUT', path, {'position': -1}).status_code == 422
             and browser.ask('PUT', '/progress/i501/' + '0' * 15, {'position': 1}).status_code == 404, "no made-up positions")
+
+
+def test_latest():
+    from app.service.podcast import listening
+    fixture.person(config, 7650)
+    browser = Browser()
+    browser.sign_in('telegram', sub='f', id=7650)
+    browser.ask('PUT', '/library/i501')
+    row = sql("SELECT id FROM channels WHERE itunes_id=501")[0]
+    listening.remember_latest(safe_xml.feed(FEEDS['https://feeds.example/two.xml']).find('channel'), {'id': row[0], 'name': 'Two'})
+    latest = browser.get('/library').json()['latest']
+    _assert([(item['show_key'], item['title']) for item in latest] == [('i501', 'Episode 3')], "what the updater saw is new here")
+    _assert(browser.get('/shows/i501/episodes/' + latest[0]['episode']).json()['title'] == 'Episode 3', "and it opens")
 
 
 def test_leaving():

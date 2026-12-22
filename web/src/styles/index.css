@@ -1,0 +1,40 @@
+@import "tailwindcss";
+@import "@fontsource-variable/onest";
+@import "./tokens.css";
+
+/* a name in its own script, standing at the page's side: an English title in a Hebrew list is on the right */
+@utility name {
+  text-align: left;
+  [dir="rtl"] & {
+    text-align: right;
+  }
+}
+
+@layer base {
+  html {
+    background: var(--color-paper);
+    color: var(--color-ink);
+    font-family: var(--font-sans);
+    -webkit-text-size-adjust: 100%;
+  }
+  body {
+    margin: 0;
+    overflow-wrap: anywhere;
+  }
+  button:not(:disabled),
+  [role="button"] {
+    cursor: pointer;
+  }
+  :focus-visible {
+    outline: 2px solid var(--color-ink);
+    outline-offset: 2px;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    ::before,
+    ::after {
+      animation-duration: 0.01ms !important;
+      transition-duration: 0.01ms !important;
+    }
+  }
+}

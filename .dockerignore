@@ -42,4 +42,5 @@ tmp/
 feed_cache/
 .service/
 admin/web/dist
+web/dist
 **/*.bak

@@ -1,0 +1,10 @@
+{
+  "name": "Yourcast",
+  "short_name": "Yourcast",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#ffb02e",
+  "theme_color": "#ffb02e",
+  "icons": [{ "src": "icon.png", "sizes": "320x320", "type": "image/png" }]
+}

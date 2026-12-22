@@ -89,7 +89,9 @@ def _date(value) -> str:
 
 
 def _image(url) -> str:
-    return normalize_url(url) if is_web_url(url) else ''
+    """A cover's address, over https: an https page shows no other, and almost every host has it."""
+    url = normalize_url(url) if is_web_url(url) else ''
+    return 'https://' + url[7:] if url.startswith('http://') else url
 
 
 def _episode(item, show_site, with_description) -> Episode | None:

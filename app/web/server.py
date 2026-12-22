@@ -399,8 +399,7 @@ def sign_in_finish(name: Literal['telegram', 'google'], who: Anyone, request: Re
     if who.token and not who.bearer:
         storage.close_session(who.token)  # a new session with every sign-in
     answer = back(started['return_to'])
-    answer.set_cookie(site.cookie('session'), _open_session(account_id), max_age=storage.SESSION_SECONDS, httponly=True,
-                      secure=site.secure, samesite='lax', path=site.path + '/')
+    _keep_cookie(site, answer, _open_session(account_id))
     _track(storage.account(account_id), 'web_sign_in', {'provider': name})
     return answer
 
@@ -416,8 +415,15 @@ def sign_out(who: Anyone, request: Request, everywhere: bool = False):
     return answer
 
 
+def _keep_cookie(site, response, token):
+    response.set_cookie(site.cookie('session'), token, max_age=storage.SESSION_SECONDS, httponly=True,
+                        secure=site.secure, samesite='lax', path=site.path + '/')
+
+
 @api.get('/me')
-def me(who: Anyone) -> Me:
+def me(who: Anyone, request: Request, response: Response) -> Me:
+    if who.account and not who.bearer:
+        _keep_cookie(_site(request), response, who.token)  # its month starts again with a visit, as the session's
     return _me(who.account)
 
 
