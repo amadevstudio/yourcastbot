@@ -115,6 +115,9 @@ export type MailResolution = {
 };
 
 export type MailJob = {
+  languages?: string[];
+  button?: { url: string; texts: Record<string, string> } | null;
+  private_only?: boolean;
   id: number;
   status: string;
   message: string;
