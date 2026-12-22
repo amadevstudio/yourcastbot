@@ -33,8 +33,11 @@ def main():
     _assert("python3 deploy/install_nginx.py" in script and not re.search(r"^\s*nginx -t", script, re.M),
             "nginx is installed whole, tested and put back by one script")
     _assert("needs: [storefront-guards, admin-web, web-app]" in text, "a page that does not build is not deployed")
-    _assert(re.search(r"if python -c '[^']*config\.web_base_url[^']*'; then\n\s+cd \"\$PROJECT_PATH/web\"", script),
+    _assert(re.search(r"if python -c '[^']*config\.web_base_url[^']*'; then\n(?:[^\n]*\n){0,4}\s+cd \"\$PROJECT_PATH/web\"", script),
             "the web app is built on the server only when its address is set")
+    _assert("useradd --system" in script and "/usr/sbin/nologin yourcast-web" in script
+            and re.search(r"sudo env [^\n]*python3 app/web/test_sandbox\.py", text),
+            "the web process has a user of its own, and what it may not do is checked as root")
     print("all workflow checks passed")
 
 

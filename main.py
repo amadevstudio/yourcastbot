@@ -153,8 +153,9 @@ def run_admin():
 def run_web():
     _install_shutdown()
     _announce_restart_if_needed()
-    from app.web.server import serve
-    serve()
+    from app.web import sandbox, server
+    sandbox.enter()  # everything is imported, the secrets are read: from here on it is a user of its own
+    server.serve()
 
 
 def run_jobs():
@@ -298,9 +299,11 @@ def main(argv=None):
             logger.err("Hot path indexes skipped:", e)
         # the keys and the bot's sessions are the owner's only
         try:
-            from config import work_dir
-            from lib.tools.private_files import secure
-            secure(work_dir)
+            import config
+            from lib.tools.private_files import close, secure
+            secure(config.work_dir)
+            if config.server:
+                close(config.work_dir, config.db_path)
         except Exception as e:
             logger.err("Secret file modes skipped:", e)
         # Every user has a tariff row ("no tariff" when never given one)

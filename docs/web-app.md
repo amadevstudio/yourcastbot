@@ -29,7 +29,8 @@ Off until `webBaseUrl` is set: no process, no button in the bot's menu, no build
 5. **Google sign-in.** Cloud Console, Google Auth Platform, a client of type Web application; redirect URI
    `https://listen.example.com/api/auth/google/callback`; publish the app. Its values go to `webGoogleClientId`,
    `webGoogleClientSecret`.
-6. **Deploy** (Actions, Run workflow, or the next push): it builds the page and restarts the bot. The bot's menu gets
+6. **Deploy** (Actions, Run workflow, or the next push): it makes the user `yourcast-web`, builds the page and
+   restarts the bot. The bot's menu gets
    "Open the player".
 
 ## Move it to another address
@@ -37,6 +38,15 @@ Off until `webBaseUrl` is set: no process, no button in the bot's menu, no build
 Change `webBaseUrl`, nginx's `server_name` and the two providers' addresses (steps 1-5), restart. Nothing is rebuilt
 or renamed: the page takes its address from the server (`<base>`), and accounts are not tied to it. People sign in once
 more: a cookie belongs to its host. A path works too: `https://example.com/listen`.
+
+## Safe to show
+
+- The web process starts as root with the others and becomes `yourcast-web` before it answers (`app/web/sandbox.py`):
+  it cannot read `constants.py` or write code; it does write the bot's database.
+- nginx limits how often one address asks and how many connections it keeps, on top of the app's own limits.
+- A host nginx does not know must open nothing, not the admin: `deploy/nginx-yourcast-default.conf.example`. Do this
+  before a new name points at the server.
+- Its log lines are in the supervisor's `out.log`, not in `log/`.
 
 ## The look
 

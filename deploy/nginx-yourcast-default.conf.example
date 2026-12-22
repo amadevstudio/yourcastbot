@@ -1,0 +1,17 @@
+# A host nginx does not know opens nothing. Without this the first site answers for every name that points at the
+# server, and that site is the admin's. By hand, once (docs/web-app.md): put a certificate this server has (any: the
+# browser warns and nothing is behind it), copy to /etc/nginx/conf.d/yourcast-default.conf, nginx -t, reload.
+
+server {
+    listen 80 default_server;
+    listen [::]:80 default_server;
+    listen 443 ssl default_server;
+    listen [::]:443 ssl default_server;
+    server_name _;
+    server_tokens off;
+
+    ssl_certificate /etc/letsencrypt/live/example.com/fullchain.pem;
+    ssl_certificate_key /etc/letsencrypt/live/example.com/privkey.pem;
+
+    return 444;
+}

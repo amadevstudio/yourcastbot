@@ -44,3 +44,4 @@ feed_cache/
 admin/web/dist
 web/dist
 **/*.bak
+web_data/
