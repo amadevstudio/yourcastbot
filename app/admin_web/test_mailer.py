@@ -71,6 +71,7 @@ class AdminMailerTests(unittest.TestCase):
             for tgid, lang in ((101, "ru"), (102, "pt-br"), (103, "uz"), (104, None)):
                 con.execute("UPDATE users SET lang=? WHERE telegramId=?", (lang, tgid))
             con.execute("INSERT INTO users (telegramId, lang) VALUES (-500, 'ru')")
+            con.execute("INSERT INTO users (telegramId, lang) VALUES ('@old_channel', 'ru')")  # there is such a row
             con.execute("DELETE FROM users WHERE telegramId BETWEEN 105 AND 109")
         written = mail_variants.read(json.dumps({
             "texts": {"ru": "Привет", "pt-BR": "Olá", "es": " "}, "private_only": True, "silent": True,
@@ -108,6 +109,7 @@ class AdminMailerTests(unittest.TestCase):
             mailer.telegram_send(1, "x", "html", [], "", silent=True)
             mailer.telegram_send(1, "x", "", [], "")
         self.assertEqual(options, [{"parse_mode": "HTML", "disable_notification": True}, {}])
+        self.assertEqual((shown["status"], shown["total"]), ("done", 4))
         _, sent = broadcast(to_creator_only=True)
         self.assertEqual([message for _, message, _ in sent], ["Hello", "Привет", "Olá"])  # the test: every language
         group = json.loads(mail_variants.markup(written, "ru", -500).to_json())["inline_keyboard"][0][0]

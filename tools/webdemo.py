@@ -96,7 +96,7 @@ def main():
     config.web_base_url = base
 
     import uvicorn
-    from app.service.ai import summary
+    from app.service.ai import show_ask, summary
     from app.web import server, signin
     from db.connection import connect_sqlite
 
@@ -126,6 +126,8 @@ def main():
     conn.close()
 
     summary.enabled = lambda: True
+    summary.answer = lambda text, title, show, question, model=None: ('A made-up answer. See 0:40 for more.', 0.0)
+    show_ask.answer = lambda context, show, question, model=None: ('A made-up answer [E2], and one more [E1].', 0.0)
     threading.Thread(target=made_up_ai, daemon=True).start()
     threading.Thread(target=lambda: uvicorn.run(provider_app(keys), host='127.0.0.1', port=port + 100, log_level='error'),
                      daemon=True).start()

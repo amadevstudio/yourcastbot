@@ -87,7 +87,8 @@ export interface paths {
         delete: operations["unfollow_api_library__key__delete"];
         options?: never;
         head?: never;
-        patch?: never;
+        /** Choose */
+        patch: operations["choose_api_library__key__patch"];
         trace?: never;
     };
     "/api/me": {
@@ -160,6 +161,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/questions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Questions */
+        get: operations["questions_api_questions_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/search": {
         parameters: {
             query?: never;
@@ -205,6 +223,23 @@ export interface paths {
         get: operations["show_page_api_shows__key__get"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/shows/{key}/ask": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Ask Show */
+        post: operations["ask_show_api_shows__key__ask_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -263,6 +298,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/shows/{key}/episodes/{episode_id}/ask": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Ask Episode */
+        post: operations["ask_episode_api_shows__key__episodes__episode_id__ask_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/shows/{key}/episodes/{episode_id}/file": {
         parameters: {
             query?: never;
@@ -312,6 +364,40 @@ export interface paths {
         get: operations["transcript_api_shows__key__episodes__episode_id__transcript_get"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/shows/{key}/episodes/{episode_id}/transcript.txt": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Transcript File */
+        get: operations["transcript_file_api_shows__key__episodes__episode_id__transcript_txt_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/shows/{key}/episodes/{episode_id}/transcript/send": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Send Transcript */
+        post: operations["send_transcript_api_shows__key__episodes__episode_id__transcript_send_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -392,6 +478,53 @@ export interface components {
              * @enum {string}
              */
             transcript_state: "off" | "none" | "working" | "ready" | "no_chat" | "no_plan" | "no_hours";
+        };
+        /** Answer */
+        Answer: {
+            /**
+             * Cited
+             * @default []
+             */
+            cited: components["schemas"]["Cited"][];
+            /**
+             * Descriptions
+             * @default 0
+             */
+            descriptions: number;
+            /**
+             * Left
+             * @default 0
+             */
+            left: number;
+            /**
+             * Limit
+             * @default 0
+             */
+            limit: number;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "ok" | "off" | "no_chat" | "no_plan" | "limit" | "month" | "failed" | "no_transcript";
+            /**
+             * Text
+             * @default
+             */
+            text: string;
+            /**
+             * Transcripts
+             * @default 0
+             */
+            transcripts: number;
+        };
+        /** Cited */
+        Cited: {
+            /** Id */
+            id: string;
+            /** Published */
+            published: string;
+            /** Title */
+            title: string;
         };
         /** EpisodeCard */
         EpisodeCard: {
@@ -510,6 +643,13 @@ export interface components {
             /** Detail */
             detail?: components["schemas"]["ValidationError"][];
         };
+        /** InChat */
+        InChat: {
+            /** Files */
+            files: boolean;
+            /** Mark */
+            mark?: number | null;
+        };
         /** InitData */
         InitData: {
             /** Init Data */
@@ -615,6 +755,29 @@ export interface components {
             /** Position */
             position: number;
         };
+        /** Question */
+        Question: {
+            /** Question */
+            question: string;
+        };
+        /** Questions */
+        Questions: {
+            /**
+             * Left
+             * @default 0
+             */
+            left: number;
+            /**
+             * Limit
+             * @default 0
+             */
+            limit: number;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "ok" | "off" | "no_chat" | "no_plan" | "limit" | "month" | "failed" | "no_transcript";
+        };
         /** RatedShow */
         RatedShow: {
             /**
@@ -673,6 +836,11 @@ export interface components {
             /** Wait Seconds */
             wait_seconds?: number | null;
         };
+        /** Sent */
+        Sent: {
+            /** Sent */
+            sent: boolean;
+        };
         /** Session */
         Session: {
             me: components["schemas"]["Me"];
@@ -709,6 +877,13 @@ export interface components {
             /** Title */
             title: string;
         };
+        /** ShowChoice */
+        ShowChoice: {
+            /** Files */
+            files?: boolean | null;
+            /** Mark */
+            mark?: number | null;
+        };
         /** ShowPage */
         ShowPage: {
             /**
@@ -729,6 +904,7 @@ export interface components {
              * @default
              */
             image: string;
+            in_chat?: components["schemas"]["InChat"] | null;
             /** Share */
             share: string;
             /** Show Key */
@@ -969,6 +1145,41 @@ export interface operations {
             };
         };
     };
+    choose_api_library__key__patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                key: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ShowChoice"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InChat"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     me_api_me_get: {
         parameters: {
             query?: never;
@@ -1125,6 +1336,26 @@ export interface operations {
             };
         };
     };
+    questions_api_questions_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Questions"];
+                };
+            };
+        };
+    };
     search_api_search_get: {
         parameters: {
             query?: {
@@ -1194,6 +1425,41 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ShowPage"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    ask_show_api_shows__key__ask_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                key: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Question"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Answer"];
                 };
             };
             /** @description Validation Error */
@@ -1340,6 +1606,42 @@ export interface operations {
             };
         };
     };
+    ask_episode_api_shows__key__episodes__episode_id__ask_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                key: string;
+                episode_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Question"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Answer"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     file_address_api_shows__key__episodes__episode_id__file_get: {
         parameters: {
             query?: never;
@@ -1423,6 +1725,68 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Transcript"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    transcript_file_api_shows__key__episodes__episode_id__transcript_txt_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                key: string;
+                episode_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    send_transcript_api_shows__key__episodes__episode_id__transcript_send_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                key: string;
+                episode_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Sent"];
                 };
             };
             /** @description Validation Error */

@@ -15,6 +15,9 @@ export type LatestEpisode = Schemas["LatestEpisode"];
 export type Listening = Schemas["Listening"];
 export type SendResult = Schemas["SendResult"];
 export type AiState = Schemas["AiState"];
+export type Answer = Schemas["Answer"];
+export type Questions = Schemas["Questions"];
+export type InChat = Schemas["InChat"];
 export type Top = Schemas["Top"];
 export type Genre = Schemas["Genre"];
 export type AiKind = "summary" | "transcript";
@@ -91,4 +94,13 @@ export const api = {
     call<Top>("GET", `/top?lang=${lang}&own=${own}&genre=${genre}&page=${page}`),
   transcript: (show: string, episode: string) =>
     call<Schemas["Transcript"]>("GET", episodePath(show, episode) + "/transcript"),
+  /** An address for a link: the browser's cookie opens it. */
+  transcriptFile: (show: string, episode: string) =>
+    new URL(`api${episodePath(show, episode)}/transcript.txt`, document.baseURI).href,
+  sendTranscript: (show: string, episode: string) =>
+    call<Schemas["Sent"]>("POST", episodePath(show, episode) + "/transcript/send"),
+  questions: () => call<Questions>("GET", "/questions"),
+  ask: (show: string, episode: string | undefined, question: string) =>
+    call<Answer>("POST", (episode ? episodePath(show, episode) : `/shows/${show}`) + "/ask", { question }),
+  choose: (key: string, choice: Schemas["ShowChoice"]) => call<InChat>("PATCH", `/library/${key}`, choice),
 };

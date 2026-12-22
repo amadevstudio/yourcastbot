@@ -229,7 +229,15 @@ def _recipients(job: dict, database=None) -> list:
         users = db.get_all_users(language=language)
     finally:
         db.close()
-    return [u["telegramId"] for u in users if not variants["private_only"] or int(u["telegramId"]) > 0]
+    return [u["telegramId"] for u in users if not variants["private_only"] or is_private(u["telegramId"])]
+
+
+def is_private(tgid) -> bool:
+    """A person's chat. An old row holds a channel's @name in place of an id (2026-12-22: it stopped a broadcast)."""
+    try:
+        return int(tgid) > 0
+    except (TypeError, ValueError):
+        return False
 
 
 def _languages(recipients, database=None) -> dict:
@@ -239,7 +247,8 @@ def _languages(recipients, database=None) -> dict:
         known = {str(user["telegramId"]): user["lang"] for user in db.get_all_users(include_deleted=True)}
     finally:
         db.close()
-    return {int(tgid): mail_variants.language(known.get(str(tgid))) for tgid in recipients if str(tgid) in known}
+    return {int(tgid): mail_variants.language(known.get(str(tgid))) for tgid in recipients
+            if str(tgid) in known and str(tgid).lstrip("-").isdigit()}
 
 
 def _cache_file_ids(attachments: list, attachment_type: str) -> list:

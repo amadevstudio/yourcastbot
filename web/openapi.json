@@ -110,6 +110,85 @@
     "title": "AiState",
     "type": "object"
    },
+   "Answer": {
+    "properties": {
+     "cited": {
+      "default": [],
+      "items": {
+       "$ref": "#/components/schemas/Cited"
+      },
+      "title": "Cited",
+      "type": "array"
+     },
+     "descriptions": {
+      "default": 0,
+      "title": "Descriptions",
+      "type": "integer"
+     },
+     "left": {
+      "default": 0,
+      "title": "Left",
+      "type": "integer"
+     },
+     "limit": {
+      "default": 0,
+      "title": "Limit",
+      "type": "integer"
+     },
+     "state": {
+      "enum": [
+       "ok",
+       "off",
+       "no_chat",
+       "no_plan",
+       "limit",
+       "month",
+       "failed",
+       "no_transcript"
+      ],
+      "title": "State",
+      "type": "string"
+     },
+     "text": {
+      "default": "",
+      "title": "Text",
+      "type": "string"
+     },
+     "transcripts": {
+      "default": 0,
+      "title": "Transcripts",
+      "type": "integer"
+     }
+    },
+    "required": [
+     "state"
+    ],
+    "title": "Answer",
+    "type": "object"
+   },
+   "Cited": {
+    "properties": {
+     "id": {
+      "title": "Id",
+      "type": "string"
+     },
+     "published": {
+      "title": "Published",
+      "type": "string"
+     },
+     "title": {
+      "title": "Title",
+      "type": "string"
+     }
+    },
+    "required": [
+     "id",
+     "title",
+     "published"
+    ],
+    "title": "Cited",
+    "type": "object"
+   },
    "EpisodeCard": {
     "properties": {
      "audio": {
@@ -406,6 +485,30 @@
     "title": "HTTPValidationError",
     "type": "object"
    },
+   "InChat": {
+    "properties": {
+     "files": {
+      "title": "Files",
+      "type": "boolean"
+     },
+     "mark": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Mark"
+     }
+    },
+    "required": [
+     "files"
+    ],
+    "title": "InChat",
+    "type": "object"
+   },
    "InitData": {
     "properties": {
      "init_data": {
@@ -656,6 +759,54 @@
     "title": "Position",
     "type": "object"
    },
+   "Question": {
+    "properties": {
+     "question": {
+      "maxLength": 1000,
+      "minLength": 1,
+      "title": "Question",
+      "type": "string"
+     }
+    },
+    "required": [
+     "question"
+    ],
+    "title": "Question",
+    "type": "object"
+   },
+   "Questions": {
+    "properties": {
+     "left": {
+      "default": 0,
+      "title": "Left",
+      "type": "integer"
+     },
+     "limit": {
+      "default": 0,
+      "title": "Limit",
+      "type": "integer"
+     },
+     "state": {
+      "enum": [
+       "ok",
+       "off",
+       "no_chat",
+       "no_plan",
+       "limit",
+       "month",
+       "failed",
+       "no_transcript"
+      ],
+      "title": "State",
+      "type": "string"
+     }
+    },
+    "required": [
+     "state"
+    ],
+    "title": "Questions",
+    "type": "object"
+   },
    "RatedShow": {
     "properties": {
      "author": {
@@ -813,6 +964,19 @@
     "title": "SendResult",
     "type": "object"
    },
+   "Sent": {
+    "properties": {
+     "sent": {
+      "title": "Sent",
+      "type": "boolean"
+     }
+    },
+    "required": [
+     "sent"
+    ],
+    "title": "Sent",
+    "type": "object"
+   },
    "Session": {
     "properties": {
      "me": {
@@ -898,6 +1062,36 @@
     "title": "ShowCard",
     "type": "object"
    },
+   "ShowChoice": {
+    "properties": {
+     "files": {
+      "anyOf": [
+       {
+        "type": "boolean"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Files"
+     },
+     "mark": {
+      "anyOf": [
+       {
+        "maximum": 5.0,
+        "minimum": 0.0,
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Mark"
+     }
+    },
+    "title": "ShowChoice",
+    "type": "object"
+   },
    "ShowPage": {
     "properties": {
      "author": {
@@ -934,6 +1128,16 @@
       "default": "",
       "title": "Image",
       "type": "string"
+     },
+     "in_chat": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/InChat"
+       },
+       {
+        "type": "null"
+       }
+      ]
      },
      "share": {
       "title": "Share",
@@ -1262,6 +1466,54 @@
     },
     "summary": "Unfollow"
    },
+   "patch": {
+    "operationId": "choose_api_library__key__patch",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "key",
+      "required": true,
+      "schema": {
+       "pattern": "^[ic][1-9][0-9]{0,14}$",
+       "title": "Key",
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/ShowChoice"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/InChat"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Choose"
+   },
    "put": {
     "operationId": "follow_api_library__key__put",
     "parameters": [
@@ -1492,6 +1744,24 @@
     "summary": "Save Progress"
    }
   },
+  "/api/questions": {
+   "get": {
+    "operationId": "questions_api_questions_get",
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Questions"
+        }
+       }
+      },
+      "description": "Successful Response"
+     }
+    },
+    "summary": "Questions"
+   }
+  },
   "/api/search": {
    "get": {
     "operationId": "search_api_search_get",
@@ -1589,6 +1859,56 @@
      }
     },
     "summary": "Show Page"
+   }
+  },
+  "/api/shows/{key}/ask": {
+   "post": {
+    "operationId": "ask_show_api_shows__key__ask_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "key",
+      "required": true,
+      "schema": {
+       "pattern": "^[ic][1-9][0-9]{0,14}$",
+       "title": "Key",
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/Question"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Answer"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Ask Show"
    }
   },
   "/api/shows/{key}/episodes": {
@@ -1826,6 +2146,66 @@
     "summary": "Ask Ai"
    }
   },
+  "/api/shows/{key}/episodes/{episode_id}/ask": {
+   "post": {
+    "operationId": "ask_episode_api_shows__key__episodes__episode_id__ask_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "key",
+      "required": true,
+      "schema": {
+       "pattern": "^[ic][1-9][0-9]{0,14}$",
+       "title": "Key",
+       "type": "string"
+      }
+     },
+     {
+      "in": "path",
+      "name": "episode_id",
+      "required": true,
+      "schema": {
+       "pattern": "^[0-9a-z-]{1,24}$",
+       "title": "Episode Id",
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/Question"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Answer"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Ask Episode"
+   }
+  },
   "/api/shows/{key}/episodes/{episode_id}/file": {
    "get": {
     "description": "Where the file really is, for a browser that keeps it: trackers in front of it often forbid a page to read\ntheir redirect. Headers only, the audio never comes here.",
@@ -1975,6 +2355,99 @@
      }
     },
     "summary": "Transcript"
+   }
+  },
+  "/api/shows/{key}/episodes/{episode_id}/transcript.txt": {
+   "get": {
+    "operationId": "transcript_file_api_shows__key__episodes__episode_id__transcript_txt_get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "key",
+      "required": true,
+      "schema": {
+       "pattern": "^[ic][1-9][0-9]{0,14}$",
+       "title": "Key",
+       "type": "string"
+      }
+     },
+     {
+      "in": "path",
+      "name": "episode_id",
+      "required": true,
+      "schema": {
+       "pattern": "^[0-9a-z-]{1,24}$",
+       "title": "Episode Id",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Transcript File"
+   }
+  },
+  "/api/shows/{key}/episodes/{episode_id}/transcript/send": {
+   "post": {
+    "operationId": "send_transcript_api_shows__key__episodes__episode_id__transcript_send_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "key",
+      "required": true,
+      "schema": {
+       "pattern": "^[ic][1-9][0-9]{0,14}$",
+       "title": "Key",
+       "type": "string"
+      }
+     },
+     {
+      "in": "path",
+      "name": "episode_id",
+      "required": true,
+      "schema": {
+       "pattern": "^[0-9a-z-]{1,24}$",
+       "title": "Episode Id",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Sent"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Send Transcript"
    }
   },
   "/api/top": {

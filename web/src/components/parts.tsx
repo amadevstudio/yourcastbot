@@ -71,7 +71,11 @@ export const Bone = ({ className }: { className?: string }) => (
 export function GridBones() {
   const { t } = useText();
   return (
-    <div role="status" aria-label={t("loading")} className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-6">
+    <div
+      role="status"
+      aria-label={t("loading")}
+      className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-6"
+    >
       {Array.from({ length: 6 }, (_, index) => (
         <Bone key={index} className="aspect-square" />
       ))}
@@ -132,14 +136,28 @@ export function Problem({ error, retry }: { error: unknown; retry: () => void })
 }
 
 /** A show's text: plain spans and links, a time in it plays from there. */
-export function RichText({ lines, length = 0, onTime }: { lines: Line[]; length?: number; onTime?: (at: number) => void }) {
+export function RichText({
+  lines,
+  length = 0,
+  onTime,
+}: {
+  lines: Line[];
+  length?: number;
+  onTime?: (at: number) => void;
+}) {
   return (
     <div dir="auto" className="space-y-3 leading-relaxed">
       {lines.map((line, index) => (
         <p key={index} dir="auto">
           {line.map((span, at) =>
             span.href ? (
-              <a key={at} href={span.href} target="_blank" rel="noopener noreferrer nofollow" className="text-link underline">
+              <a
+                key={at}
+                href={span.href}
+                target="_blank"
+                rel="noopener noreferrer nofollow"
+                className="text-link underline"
+              >
                 {span.text}
               </a>
             ) : (
@@ -158,7 +176,12 @@ export function Timed({ text, length, onTime }: { text: string; length: number; 
     piece.at === undefined ? (
       piece.text
     ) : (
-      <button key={index} type="button" onClick={() => onTime(piece.at!)} className="font-medium text-link tabular-nums underline">
+      <button
+        key={index}
+        type="button"
+        onClick={() => onTime(piece.at!)}
+        className="font-medium text-link tabular-nums underline"
+      >
         {piece.text}
       </button>
     ),
@@ -173,9 +196,22 @@ export function Folded({ children, long }: { children: ReactNode; long: boolean 
   return (
     <div>
       <div className={open ? "" : "max-h-36 overflow-hidden mask-b-from-60%"}>{children}</div>
-      <button type="button" aria-expanded={open} onClick={() => setOpen(!open)} className="mt-2 min-h-11 font-medium text-link">
+      <button
+        type="button"
+        aria-expanded={open}
+        onClick={() => setOpen(!open)}
+        className="mt-2 min-h-11 font-medium text-link"
+      >
         {open ? t("readLess") : t("readMore")}
       </button>
     </div>
   );
 }
+
+/** What is missing here, and the button that gets it. */
+export const Offer = ({ text, children }: { text: ReactNode; children: ReactNode }) => (
+  <div className="flex flex-col items-start gap-4 rounded-lg bg-surface p-6">
+    <p>{text}</p>
+    {children}
+  </div>
+);

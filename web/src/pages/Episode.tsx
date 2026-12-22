@@ -1,17 +1,20 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Pause, Play, Sparkles } from "lucide-react";
+import { Copy, Download, Pause, Play, Send, Sparkles } from "lucide-react";
 import { Tabs } from "radix-ui";
 import { useEffect, useRef, useState } from "react";
 import { Link, Navigate, useParams } from "react-router-dom";
+import { toast } from "sonner";
 import { FollowButton, SendButton, ShareButton } from "@/components/actions";
+import { Ask } from "@/components/Ask";
 import { DownloadButton } from "@/components/Download";
-import { Bone, Cover, Problem, RichText, RowBones, Timed, useProblem } from "@/components/parts";
+import { Bone, Cover, Offer, Problem, RichText, RowBones, Timed, useProblem } from "@/components/parts";
 import { ConnectChat, OpenBot, useNoTelegram } from "@/components/SignIn";
 import { Button } from "@/components/ui/button";
 import { useText } from "@/i18n";
 import { api, type AiKind, type AiState, type EpisodePage } from "@/lib/api";
 import { guestPlace, player, trackOf, usePlayer } from "@/lib/player";
 import { askSignIn, useMe, useSettings } from "@/lib/session";
+import { closeTelegram, inTelegram } from "@/lib/telegram";
 import { clock, cues } from "@/lib/time";
 
 const useCurrent = (page: EpisodePage) =>
@@ -35,7 +38,13 @@ function PlayLine({ page }: { page: EpisodePage }) {
 }
 
 const WORDS = {
-  summary: { make: "makeSummary", intro: "summaryIntro", working: "summaryWorking", failed: "summaryFailed", noPlan: "summaryNoPlan" },
+  summary: {
+    make: "makeSummary",
+    intro: "summaryIntro",
+    working: "summaryWorking",
+    failed: "summaryFailed",
+    noPlan: "summaryNoPlan",
+  },
   transcript: {
     make: "makeTranscript",
     intro: "transcriptIntro",
@@ -57,7 +66,9 @@ function Progress({ progress, text }: { progress: AiState["summary_progress"]; t
     write: t("stageWrite"),
   }[stage];
   // the parts of the audio are most of the work; a part being made is not a part done
-  const part = { queued: 0.02, download: 0.08, transcribe: 0.1 + 0.8 * (total ? (done - 1) / total : 0), write: 0.93 }[stage];
+  const part = { queued: 0.02, download: 0.08, transcribe: 0.1 + 0.8 * (total ? (done - 1) / total : 0), write: 0.93 }[
+    stage
+  ];
   return (
     <div className="rounded-lg bg-surface p-6">
       <p role="status" className="font-medium">
@@ -72,7 +83,17 @@ function Progress({ progress, text }: { progress: AiState["summary_progress"]; t
 }
 
 /** A summary or a transcript: shown when made, asked for when not, said why when it cannot be. */
-function AiTab({ page, kind, children }: { page: EpisodePage; kind: AiKind; children: (state: AiState) => React.ReactNode }) {
+function AiTab({
+  page,
+  kind,
+  intro,
+  children,
+}: {
+  page: EpisodePage;
+  kind: AiKind;
+  intro?: string; // why it is needed, when it is not what the tab is for
+  children: (state: AiState) => React.ReactNode;
+}) {
   const { t } = useText();
   const { data: me } = useMe();
   const noTelegram = useNoTelegram();
@@ -105,7 +126,7 @@ function AiTab({ page, kind, children }: { page: EpisodePage; kind: AiKind; chil
 
   if (!me?.signed_in)
     return (
-      <Offer text={t(words.intro)}>
+      <Offer text={intro ?? t(words.intro)}>
         <Button look="brand" onClick={() => askSignIn()}>
           {t("signIn")}
         </Button>
@@ -128,11 +149,60 @@ function AiTab({ page, kind, children }: { page: EpisodePage; kind: AiKind; chil
       </Offer>
     );
   return (
-    <Offer text={failed ? t(words.failed) : ask.isError ? problem(ask.error) : t(words.intro)}>
+    <Offer text={failed ? t(words.failed) : ask.isError ? problem(ask.error) : (intro ?? t(words.intro))}>
       <Button look="brand" disabled={ask.isPending} aria-busy={ask.isPending} onClick={() => ask.mutate()}>
         <Sparkles /> {t(words.make)}
       </Button>
     </Offer>
+  );
+}
+
+function CopyButton({ text }: { text: string }) {
+  const { t } = useText();
+  return (
+    <Button
+      size="sm"
+      onClick={() =>
+        navigator.clipboard.writeText(text).then(
+          () => toast.success(t("textCopied")),
+          () => toast.error(t("errorServer")),
+        )
+      }
+    >
+      <Copy /> {t("copyText")}
+    </Button>
+  );
+}
+
+/** The transcript to keep: a file in a browser; a Mini App has nowhere to save one, so the bot sends it to the chat. */
+function TranscriptFile({ page }: { page: EpisodePage }) {
+  const { t } = useText();
+  const { data: me } = useMe();
+  const problem = useProblem();
+  const send = useMutation({
+    mutationFn: () => api.sendTranscript(page.show.show_key, page.id),
+    onSuccess: ({ sent }) => {
+      if (!sent) return void toast.error(t("sendFailed"));
+      toast.success(t("transcriptSent"));
+      if (inTelegram) setTimeout(closeTelegram, 1000);
+    },
+    onError: (error) => toast.error(problem(error)),
+  });
+  return (
+    <>
+      {inTelegram ? null : (
+        <Button asChild size="sm">
+          <a href={api.transcriptFile(page.show.show_key, page.id)} download>
+            <Download /> {t("downloadTranscript")}
+          </a>
+        </Button>
+      )}
+      {me?.chat ? (
+        <Button size="sm" disabled={send.isPending} aria-busy={send.isPending} onClick={() => send.mutate()}>
+          <Send /> {t("transcriptToChat")}
+        </Button>
+      ) : null}
+    </>
   );
 }
 
@@ -147,16 +217,10 @@ function Summary({ text, length, onTime }: { text: string; length: number; onTim
             <Timed text={line} length={length} onTime={onTime} />
           </p>
         ))}
+      <CopyButton text={text} />
     </div>
   );
 }
-
-const Offer = ({ text, children }: { text: React.ReactNode; children: React.ReactNode }) => (
-  <div className="flex flex-col items-start gap-4 rounded-lg bg-surface p-6">
-    <p>{text}</p>
-    {children}
-  </div>
-);
 
 function Transcript({ page, onTime }: { page: EpisodePage; onTime: (at: number) => void }) {
   const text = useQuery({
@@ -167,25 +231,31 @@ function Transcript({ page, onTime }: { page: EpisodePage; onTime: (at: number) 
   if (text.isPending) return <RowBones />;
   if (text.isError) return <Problem error={text.error} retry={() => void text.refetch()} />;
   return (
-    <ol className="space-y-3">
-      {cues(text.data.text).map((cue, index) => (
-        <li key={index} className="flex gap-4 [contain-intrinsic-size:auto_4rem] [content-visibility:auto]">
-          {cue.at !== null ? (
-            <button
-              type="button"
-              dir="ltr"
-              onClick={() => onTime(cue.at!)}
-              className="h-fit w-16 shrink-0 text-start font-medium text-link tabular-nums underline"
-            >
-              {clock(cue.at)}
-            </button>
-          ) : null}
-          <p dir="auto" className="min-w-0 flex-1 leading-relaxed">
-            {cue.text}
-          </p>
-        </li>
-      ))}
-    </ol>
+    <>
+      <div className="mb-6 flex flex-wrap gap-2">
+        <TranscriptFile page={page} />
+        <CopyButton text={text.data.text} />
+      </div>
+      <ol className="space-y-3">
+        {cues(text.data.text).map((cue, index) => (
+          <li key={index} className="flex gap-4 [contain-intrinsic-size:auto_4rem] [content-visibility:auto]">
+            {cue.at !== null ? (
+              <button
+                type="button"
+                dir="ltr"
+                onClick={() => onTime(cue.at!)}
+                className="h-fit w-16 shrink-0 text-start font-medium text-link tabular-nums underline"
+              >
+                {clock(cue.at)}
+              </button>
+            ) : null}
+            <p dir="auto" className="min-w-0 flex-1 leading-relaxed">
+              {cue.text}
+            </p>
+          </li>
+        ))}
+      </ol>
+    </>
   );
 }
 
@@ -213,6 +283,7 @@ export function Episode() {
       ? [
           { value: "summary", text: t("summary") },
           { value: "transcript", text: t("transcript") },
+          { value: "ask", text: t("ask") },
         ]
       : []),
   ];
@@ -222,7 +293,11 @@ export function Episode() {
       <header className="flex flex-col gap-6 sm:flex-row">
         <Cover src={page.image} className="w-32 rounded-lg sm:w-44" />
         <div className="min-w-0 flex-1">
-          <Link to={`/show/${show}`} dir="auto" className="name block w-fit max-w-full truncate font-medium text-link hover:underline">
+          <Link
+            to={`/show/${show}`}
+            dir="auto"
+            className="name block w-fit max-w-full truncate font-medium text-link hover:underline"
+          >
             {page.show.title}
           </Link>
           <h1 dir="auto" className="name mt-1 text-2xl leading-tight font-bold text-balance sm:text-3xl">
@@ -265,6 +340,11 @@ export function Episode() {
         <Tabs.Content value="transcript">
           <AiTab page={page} kind="transcript">
             {() => <Transcript page={page} onTime={onTime} />}
+          </AiTab>
+        </Tabs.Content>
+        <Tabs.Content value="ask">
+          <AiTab page={page} kind="transcript" intro={t("askNeeds")}>
+            {() => <Ask show={page.show.show_key} episode={page.id} length={page.seconds} onTime={onTime} />}
           </AiTab>
         </Tabs.Content>
       </Tabs.Root>

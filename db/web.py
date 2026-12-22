@@ -249,8 +249,8 @@ def remove_sub(account_id, show_key, database=None):
 
 
 def chat_shows(chat_id, database=None) -> list[dict]:
-    """The chat's subscriptions in the bot: [{show_key, name, channel_id, itunes_id}], newest first."""
-    rows = _rows('SELECT ch.id channel_id, ch.itunes_id, ch.name FROM user_channel_cs s '
+    """The chat's subscriptions in the bot: [{show_key, name, channel_id, itunes_id, notify, rate}], newest first."""
+    rows = _rows('SELECT ch.id channel_id, ch.itunes_id, ch.name, s.notify, s.rate FROM user_channel_cs s '
                  'JOIN channels ch ON ch.id = s.channel_id WHERE s.user_telegram_id=? ORDER BY s.id DESC',
                  (chat_id,), database)
     for row in rows:

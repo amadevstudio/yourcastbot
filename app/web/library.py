@@ -43,6 +43,29 @@ def follows(account, key) -> bool:
     return any(row['show_key'] == key for row in followed(account))
 
 
+def in_chat(account, key) -> dict | None:
+    """The chat's own choices for a show it follows, {'files', 'mark'}: whether new episodes come to it, its mark."""
+    rows = storage.chat_shows(account['chat_id']) if account['chat_id'] else []
+    row = next((row for row in rows if row['show_key'] == key), None)
+    return None if row is None else {'files': bool(row['notify']), 'mark': row['rate'], 'channel_id': row['channel_id']}
+
+
+def choose(account, key, files=None, mark=None) -> dict | None:
+    """As the buttons of the podcast's page in the bot; `mark` 0 takes it back. None: the chat does not follow it."""
+    row = in_chat(account, key)
+    if row is None:
+        return None
+    db = SQLighter(db_path)
+    try:
+        if files is not None:
+            db.turn_notify_tg(account['chat_id'], row['channel_id'], files)
+        if mark is not None:
+            db.rate_podcast(account['chat_id'], row['channel_id'], mark)
+    finally:
+        db.close()
+    return in_chat(account, key)
+
+
 def follow(account, show) -> str:
     chat_id = account['chat_id']
     if not chat_id:
@@ -151,6 +174,22 @@ def ask_ai(account, show, episode, kind) -> str:
         return NO_HOURS if quota.limit else NO_PLAN
     ai.enqueue(chat_id, ref, _summary_language(account) if kind == ai.SUMMARY else '', quota.needed, kind=kind)
     return WORKING
+
+
+def transcript_file(show, episode) -> tuple[str, bytes] | None:
+    """(name, text) of the .txt the bot sends."""
+    text = transcript(episode)
+    return None if text is None else summaryModule.transcript_file(
+        {'title': episode.title, 'show': show.title, 'link': episode.audio}, text)
+
+
+def send_transcript(account, show, episode) -> bool:
+    """The same file to the chat: a Mini App has nowhere to save one."""
+    ref = usage.episode_ref(episode.audio)
+    found = ai.transcript(ref) if summary.enabled() else None
+    return found is not None and summaryModule.send_transcript_file(
+        account['chat_id'], {'ref': ref, 'title': episode.title, 'show': show.title, 'link': episode.audio},
+        found['text'], found['source'], _chat_language(account['chat_id']))
 
 
 def transcript(episode) -> str | None:
