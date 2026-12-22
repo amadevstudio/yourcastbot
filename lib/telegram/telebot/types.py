@@ -18,6 +18,8 @@ InlineKeyboardMarkup = telebot.types.InlineKeyboardMarkup
 
 InlineKeyboardButton = telebot.types.InlineKeyboardButton
 
+WebAppInfo = telebot.types.WebAppInfo
+
 ReplyKeyboardMarkup = telebot.types.ReplyKeyboardMarkup
 
 InputMedia = telebot.types.InputMedia

@@ -1,0 +1,24 @@
+# The web app (app/web, role `web`) on a host of its own. Not installed by CD: the host is the owner's choice.
+# docs/web-app.md says the order. Replace listen.example.com, then:
+#   cp deploy/nginx-yourcast-web.conf.example /etc/nginx/sites-available/yourcast-web   (edit the name in it)
+#   ln -s /etc/nginx/sites-available/yourcast-web /etc/nginx/sites-enabled/
+#   nginx -t && systemctl reload nginx && certbot --nginx -d listen.example.com
+#
+# Never under the admin's host: a page of one origin may read the other's answers with the owner's cookie.
+
+server {
+    listen 80;
+    listen [::]:80;
+    server_name listen.example.com;
+
+    client_max_body_size 64k;
+
+    location / {
+        proxy_pass http://127.0.0.1:8766;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_read_timeout 60s;
+    }
+}

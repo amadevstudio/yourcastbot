@@ -32,6 +32,9 @@ def main():
     _assert(not re.search(r"curl[^\n]*\|\s*(sudo\s+)?(ba)?sh", text), "no installer piped into a shell")
     _assert("python3 deploy/install_nginx.py" in script and not re.search(r"^\s*nginx -t", script, re.M),
             "nginx is installed whole, tested and put back by one script")
+    _assert("needs: [storefront-guards, admin-web, web-app]" in text, "a page that does not build is not deployed")
+    _assert(re.search(r"if python -c '[^']*config\.web_base_url[^']*'; then\n\s+cd \"\$PROJECT_PATH/web\"", script),
+            "the web app is built on the server only when its address is set")
     print("all workflow checks passed")
 
 

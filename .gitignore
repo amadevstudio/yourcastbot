@@ -29,6 +29,8 @@ telethon_sessions/*
 tmp/
 admin/web/node_modules
 admin/web/dist
+web/node_modules
+web/dist
 
 
 .idea

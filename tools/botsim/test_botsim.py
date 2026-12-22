@@ -250,6 +250,7 @@ def test_inline_media_evidence():
     from lxml import etree
     from app.controller.builders import recsModule, searchModule
     from app.core.sender import send_record_helper
+    from app.service.record import request
     channel = etree.fromstring(b"""<channel xmlns:m="http://search.yahoo.com/mrss/">
         <title>Show</title><link>https://show.example/</link>
         <item><title>First</title><guid>first</guid><pubDate>Tue, 29 Sep 2026 23:00:00 +0000</pubDate>
@@ -261,7 +262,7 @@ def test_inline_media_evidence():
         </channel>""")
     records = recsModule.load_records_data(channel, take_file_links=True)
     for i, item in enumerate(channel.findall('item')):
-        direct = recsModule.collect_record_info(item.getchildren(), 'https://show.example/')
+        direct = request.collect_record_info(item.getchildren(), 'https://show.example/')
         assert direct['media'] == records['media'][i]
 
     def head(link, **options):

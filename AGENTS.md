@@ -1321,6 +1321,37 @@ not the lever. Share: 10+ newcomers with `share` in four weeks, move it higher; 
 Locks: `python app/core/test_bot_profile.py`, `python app/service/record/test_share.py`,
 `python app/controller/builders/test_onboarding.py`, `python tools/botsim/test_share_link.py` (bot requirements).
 
+## Web app
+
+A browser and a Telegram Mini App (`app/web`, the role `web`, port 8766; the page `web/`; docs/web-app.md; the owner's
+call, 2026-12-22). Off until config `web_base_url`, the one place its address is set: no process
+(`process_supervisor.roles_to_run`), no menu button, no build at a deploy. The page's links are relative to `<base>`,
+which the server writes, so one build serves any host and path. A host of its own, never the admin's.
+
+- Python, not Node: the click limit, the catalog, subscriptions, the trial and the outbox are Python, and a second copy
+  of them would drift. The web process never imports a Telegram client: `recsModule` and `send_record_helper` log the
+  uploader in on import, so queueing an episode is `app/service/record/request.py` (`queue_record`: a status and the
+  limit met, nothing said), which the bot's `send_record_direct` tells the chat and the web tells the page.
+- Who a person is (`signin.py`): a Mini App's `initData` (the bot token's HMAC, an hour old at most, used once), or
+  OpenID Connect with PKCE for Telegram (its `id` claim, never `sub`) and Google. State, nonce and verifier are used
+  once, in the browser that asked. A cookie session's writes need the app's own Origin; a Mini App has no cookie and
+  sends its token as Bearer. The database keeps hashes of tokens and a masked Google address.
+- One person, one account (`db/web.py`): a provider added to the account signed in merges the two accounts in one
+  transaction (the newer listening position wins). Never by an e-mail address. Two Telegram identities never merge.
+- A person without a chat is a `web_accounts` row, never a `users` row: the jobs write to every row there. With a chat
+  the library is the bot's subscriptions; the ones made before move into it, as many as the free limit takes.
+- Limits are the bot's: following (`subscription.over_free_limit`), sending (`free_limit`, packs), a new summary (the
+  plan's hours; it comes to the chat too). Listening has none: the browser plays and downloads the file from the
+  show's own host, our server never fetches audio for the web.
+- A show is `i<Apple id>` or `c<channel id>`; a `c` show (added by a bare RSS link) opens only for a chat that follows
+  it, checked at every request: such a feed may be private, and ids can be walked. An episode is the bot's own hash.
+- Feed HTML never reaches the page as HTML: `rich.paragraphs` gives text and http(s) links. The CSP allows our own
+  scripts only.
+- The page's types are made from the API (`npm run api`; CI compares). Its texts are in seven languages
+  (`web/src/i18n`), its colours, fonts and corners in `web/src/styles/tokens.css` alone (a test looks).
+- `python tools/webdemo.py`: the whole app on this machine with made-up people. Walk it in a browser before a merge.
+Locks: `python app/web/test_web.py` (bot requirements), `npm test` in `web/`, `python deploy/test_workflow.py`.
+
 ## Welcome screen
 
 `/start` is a new message (`resending` for a command): a newcomer's welcome

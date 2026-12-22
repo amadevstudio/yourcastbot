@@ -100,6 +100,7 @@ def subscription_limit(podcast, promo=False):
             'callback': _call({'tp': 'subscription'}),
             'united_data': {'id': 7, 'service_id': '77', 'service_name': 'itunes'}}
     with patch.object(podcast, 'SQLighter', _FreeUserDB), \
+            patch.object(podcast.app.service.podcast.subscription, 'SQLighter', _FreeUserDB), \
             patch.object(podcast, 'notify', lambda _c, _m, text, **kw: toasts.append((text, kw))), \
             patch.object(podcast, 'outer_sender', lambda chat, msgs, **kw: sent.append((chat, msgs))), \
             patch.object(podcast.app.service.podcast.subscription, 'add_sub',

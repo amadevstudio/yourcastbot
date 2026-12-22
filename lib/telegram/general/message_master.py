@@ -38,6 +38,7 @@ class InlineButtonData(TypedDict, total=False):
     text: Required[str]
     callback_data: str | (dict[str, str | int | float | None] | InlineButtonCallbackData)  # So it's useless
     url: str
+    web_app: str  # an https address opened as a Mini App (private chats only)
 
 
 PARSE_MODES = Literal['MarkdownV2', 'HTML']
@@ -170,7 +171,8 @@ def build_markup(message_structure: TextStructureInterface):
                 row_buttons.append(telegram_types.InlineKeyboardButton(
                     text=button_data['text'],
                     callback_data=callback_data,
-                    url=button_data.get('url', None)
+                    url=button_data.get('url', None),
+                    web_app=(telegram_types.WebAppInfo(button_data['web_app']) if button_data.get('web_app') else None)
                 ))
 
             keyboard_builder.row(*row_buttons)

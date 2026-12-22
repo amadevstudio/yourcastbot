@@ -1,3 +1,4 @@
+import copy
 from typing import Tuple
 
 from app.repository.storage import storage
@@ -5,7 +6,7 @@ from app.service.podcast import catalog
 from app.service.podcast.podcast import set_last_date
 from app.service.podcast.rss import get_rss_root
 from app.service.record.helpers import get_record_uniq_id
-from config import db_path
+from config import db_path, max_subscriptions_without_tariff
 from db.sqliteAdapter import SQLighter
 from lib.tools.logger import logger
 
@@ -52,6 +53,30 @@ def add_sub(u_tg_id, podcast_id, service_id, service_name='itunes',
     return add_sub_rss(
         u_tg_id, podcast_id, service_id, service_name, rss_link,
         additional_info={"lastDate": last_date, "pcName": pc_name}, start_trial=start_trial)
+
+
+def over_free_limit(chat_id) -> bool:
+    """One more subscription is over the free limit (any running plan lifts it)."""
+    db_users = SQLighter(db_path)
+    try:
+        subs_count = db_users.get_uccs_count_by_tg(chat_id)
+        plan = db_users.getUserSubscriptionByTg(chat_id)
+    finally:
+        db_users.close()
+    return not (subs_count <= max_subscriptions_without_tariff
+                or plan is not None and plan['tariff_id'] > 0 and plan['time_left'] > 0)
+
+
+def add_sub_off_page(chat_id, podcast_id, service_id, service_name='itunes') -> Tuple[str | None, int | None]:
+    """add_sub from outside the podcast's page (under an episode, on the web). It writes the page's state, and
+    the page open in the chat now may be another show's: that one keeps its own."""
+    page = copy.deepcopy(storage.get_user_state_data(chat_id, 'podcast'))
+    pc_name, new_id = add_sub(chat_id, podcast_id, service_id, service_name)
+    if page is None:
+        storage.del_user_state_data(chat_id, 'podcast')
+    elif pc_name is None or page.get('id') != new_id and str(page.get('service_id')) != str(service_id):
+        storage.set_user_state_data(chat_id, 'podcast', page)
+    return pc_name, new_id
 
 
 def add_sub_rss(

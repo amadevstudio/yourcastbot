@@ -465,13 +465,7 @@ def construct_channel_message(chat_id, language_code, channel_data=None) -> list
 
 def _over_subscription_limit(data: ControllerParams) -> bool:
     """One more subscription is over the free limit: said so, with every plan (any plan lifts it)."""
-    db_users = SQLighter(db_path)
-    subs_count = db_users.get_uccs_count_by_tg(data['chat_id'])
-    subscription = db_users.getUserSubscriptionByTg(data['chat_id'])
-    db_users.close()
-
-    if subs_count <= max_subscriptions_without_tariff or (
-            subscription is not None and subscription['tariff_id'] > 0 and subscription['time_left'] > 0):
+    if not app.service.podcast.subscription.over_free_limit(data['chat_id']):
         return False
     # An alert cannot carry a button: a short toast, then the limit as a
     # message with every plan's invoice one tap away (any plan lifts it).
@@ -507,13 +501,7 @@ def subscribe_from_episode(data: ControllerParams):
     else:
         asked = (show['id'], show['itunes_id'] or show['rss_link'], 'itunes' if show['itunes_id'] else 'rss')
 
-    # add_sub writes the podcast page's state: the page open now may be another show's
-    page = copy.deepcopy(storage.get_user_state_data(chat_id, 'podcast'))
-    pc_name, podcast_id = app.service.podcast.subscription.add_sub(chat_id, *asked)
-    if page is None:
-        storage.del_user_state_data(chat_id, 'podcast')
-    elif pc_name is None or page.get('id') != podcast_id and str(page.get('service_id')) != str(asked[1]):
-        storage.set_user_state_data(chat_id, 'podcast', page)
+    pc_name, _ = app.service.podcast.subscription.add_sub_off_page(chat_id, *asked)
     if pc_name is None:
         notify(data['callback'], data['message'], get_message("parsingError", language_code))
         return

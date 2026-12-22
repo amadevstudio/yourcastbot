@@ -50,14 +50,15 @@ class FakeDB:
 
 
 def test_behaviour(recs):
+    from app.service.record import request
     from lxml import etree
     root = etree.fromstring(FEED).find('channel')
     state = {'root': root, 'allowed': True, 'open': set()}
     queued, renders = [], []
-    recs.SQLighter = FakeDB
+    recs.SQLighter = request.SQLighter = FakeDB
     recs.app.service.podcast.podcast.podcast_info_query = lambda *a, **k: (state['root'], {'itunesLink': None})
-    recs.outbox.open_user_rec_links = lambda chat_id: state['open']
-    recs.outbox.enqueue_user_rec = lambda job: queued.append(job)
+    request.outbox.open_user_rec_links = lambda chat_id: state['open']
+    request.outbox.enqueue_user_rec = lambda job: queued.append(job)
     hits, packs = [], []
 
     def limit_hit(chat_id, link, open_links, use_pack=True):
@@ -65,7 +66,7 @@ def test_behaviour(recs):
         return None if state['allowed'] else recs.free_limit.Hit('week', 3600, 0)
     recs.free_limit.limit_hit = limit_hit
     recs.free_limit.hit_message = lambda hit, lang: {'type': 'text', 'text': 'limit'}
-    recs.analytics_events.free_limit_hit = lambda chat_id, limit, quiet, wait: hits.append((chat_id, limit, quiet))
+    request.analytics_events.free_limit_hit = lambda chat_id, limit, quiet, wait: hits.append((chat_id, limit, quiet))
     recs.render_messages = lambda chat_id, structures, *a, **k: renders.append(structures)
 
     _assert(recs.send_latest_episode(7, 1001, 'en') is True, "a subscription queues an episode")
@@ -86,7 +87,7 @@ def test_behaviour(recs):
     _assert(recs.send_latest_episode(8, 1001, 'en') is False, "a channel gone: nothing")
     recs.SQLighter = None  # a database error
     _assert(recs.send_latest_episode(7, 1001, 'en') is False, "an error never reaches the subscription")
-    recs.SQLighter = FakeDB
+    recs.SQLighter = request.SQLighter = FakeDB
 
     state['root'], state['allowed'] = root, True
     older = sha256('g1_Wed, 21 Oct 2026 10:00:00 GMT_Older'.encode()).hexdigest()[:recs.maxPodcastDateCallDataHexLen]

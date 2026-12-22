@@ -88,3 +88,11 @@ crypto_bot_api_key = ''
 crypto_bot_api_key_test = ''
 
 amplitude_analytics_api_key = ''
+
+# the web app and Mini App (app/web, docs/web-app.md), optional: its address, the one place it is set; empty = off
+webBaseUrl = ''
+# sign-in from any browser, each optional: BotFather's Login Widget (OpenID Connect), Google's OAuth client
+webTelegramClientId = ''
+webTelegramClientSecret = ''
+webGoogleClientId = ''
+webGoogleClientSecret = ''

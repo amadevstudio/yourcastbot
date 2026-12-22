@@ -10,7 +10,8 @@ and restarts a crashed role without taking the others down.
 
 Production deploy is still one command: supervisorctl restart yourcast
 
-Debug a single role: python main.py --role bot|updater|jobs|admin
+Debug a single role: python main.py --role bot|updater|jobs|admin|web
+(web: the web app, app/web; started only when config.web_base_url is set)
 """
 
 import argparse
@@ -22,7 +23,7 @@ import threading
 import time
 
 from app.core.process_supervisor import (
-    ROLES, consume_updater_crash_flag, run_supervisor)
+    ROLES, WEB_ROLE, consume_updater_crash_flag, roles_to_run, run_supervisor)
 from lib.tools.logger import logger
 
 
@@ -30,7 +31,7 @@ def _parse_args(argv=None):
     parser = argparse.ArgumentParser(
         description="Yourcast bot (one command starts everything)")
     parser.add_argument(
-        "--role", choices=ROLES, default=None,
+        "--role", choices=ROLES + (WEB_ROLE,), default=None,
         help="Run a single role. Default: supervise all roles.")
     return parser.parse_args(argv)
 
@@ -146,6 +147,13 @@ def run_admin():
     _install_shutdown()
     _announce_restart_if_needed()
     from app.admin_web.server import serve
+    serve()
+
+
+def run_web():
+    _install_shutdown()
+    _announce_restart_if_needed()
+    from app.web.server import serve
     serve()
 
 
@@ -303,13 +311,13 @@ def main(argv=None):
             logger.err("Tariff rows skipped:", e)
         # the creator sees every start: which commit, and whether the last run stopped cleanly
         from app.core.start_notice import announce_start
-        announce_start(ROLES)
+        announce_start(roles_to_run())
         # the bot's page in Telegram (name, descriptions, commands) in its users' languages
         from app.core.bot_profile import start_sync
         start_sync()
         # after an outage the creator hears how long Telegram was gone (the lost #problem lines)
         from app.core.telegram_link import start_watch
-        run_supervisor(on_child_exit=start_watch())
+        run_supervisor(roles=roles_to_run(), on_child_exit=start_watch())
         return
     os.environ.setdefault("YOURCAST_ROLE", args.role)
     logger.log("The bot is starting", args.role, '---\n\n')
@@ -321,6 +329,8 @@ def main(argv=None):
         run_jobs()
     elif args.role == "admin":
         run_admin()
+    elif args.role == WEB_ROLE:
+        run_web()
     else:
         raise SystemExit("unknown role %s" % args.role)
 

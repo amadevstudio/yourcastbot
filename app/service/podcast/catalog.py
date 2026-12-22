@@ -100,6 +100,11 @@ def search(term, get=None, grace=INDEX_GRACE_SECONDS) -> dict:
     return {'resultCount': len(results), 'results': results}
 
 
+def lookup_many(itunes_ids, get=None) -> list[dict]:
+    """The shows with these ids in one request to Apple (names and covers for a list); ids it lacks are missing."""
+    return _results(APPLE_LOOKUP, {'entity': 'podcast', 'id': ','.join(str(int(item)) for item in itunes_ids)}, get)
+
+
 def _has_feed(results, itunes_id) -> bool:
     return any(str(item.get('collectionId')) == str(itunes_id) and item.get('feedUrl') for item in results)
 

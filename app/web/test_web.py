@@ -1,0 +1,593 @@
+# -*- coding: utf-8 -*-
+"""The web app: sign-in, accounts and their merging, the library over two stores, the bot's limits, the page.
+
+Run from the repo root (the bot's requirements): python app/web/test_web.py
+"""
+import hashlib
+import hmac
+import json
+import os
+import sys
+import tempfile
+import time
+from urllib.parse import parse_qs, urlencode, urlsplit
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
+from app.web import fixture  # noqa: E402
+
+FOLDER = tempfile.mkdtemp(prefix='yc-web-test-')
+config = fixture.prepare(FOLDER)
+
+from fastapi.testclient import TestClient  # noqa: E402
+
+from app.repository.storage import storage as bot_state  # noqa: E402
+from app.service.ai import summary  # noqa: E402
+from app.service.podcast import catalog, subscription  # noqa: E402
+from app.service.record import request as record_request  # noqa: E402
+from app.web import library, rich, server, shows, signin, site, throttle  # noqa: E402
+from db import ai, usage  # noqa: E402
+from db import web as storage  # noqa: E402
+from db.connection import connect_sqlite  # noqa: E402
+from lib.markup import safe_xml  # noqa: E402
+
+GOOGLE, TELEGRAM = 'https://accounts.google.com', 'https://oauth.telegram.org'
+PROVIDER = fixture.Provider()
+FEEDS = {'https://feeds.example/one.xml': fixture.feed('one', 'One &amp;amp; Only'),
+         'https://feeds.example/two.xml': fixture.feed('two', 'Two', 3),
+         'https://feeds.example/private.xml': fixture.feed('private', 'Private', 2)}
+SHOWS = {500: ('One & Only', 'https://feeds.example/one.xml'), 501: ('Two', 'https://feeds.example/two.xml')}
+down = set()
+sent = []
+
+
+def _assert(cond, label):
+    if not cond:
+        raise AssertionError(label)
+    print('ok  %s' % label)
+
+
+def sql(query, *params):
+    conn = connect_sqlite(config.db_path)
+    try:
+        with conn:
+            return conn.execute(query, params).fetchall()
+    finally:
+        conn.close()
+
+
+def apple(number):
+    name, feed_url = SHOWS.get(number, ('Show %d' % number, 'https://feeds.example/two.xml'))
+    return {'collectionId': number, 'collectionName': name, 'artistName': 'Ann & Bob', 'feedUrl': feed_url,
+            'collectionViewUrl': 'https://podcasts.apple.com/podcast/id%d' % number, 'trackCount': 3,
+            'releaseDate': '2026-12-01T00:00:00Z', 'artworkUrl600': 'https://img.example/%d.jpg' % number,
+            'genres': ['Podcasts', 'Comedy'], 'primaryGenreName': 'Comedy'}
+
+
+def fake_network():
+    def results(url, params, get=None):
+        if 'catalog' in down:
+            raise ConnectionError('made up')
+        if params.get('entity') == 'podcastEpisode':
+            return [{'trackId': 9001, 'trackName': 'Episode 64', 'episodeGuid': 'one-64', 'collectionId': 500,
+                     'collectionName': 'One & Only'}]
+        if 'term' in params:
+            return [apple(500), apple(501)] if url == catalog.APPLE_SEARCH else []
+        return [apple(int(number)) for number in str(params['id']).split(',')]
+
+    from app.service.podcast import podcast
+
+    def feed(url, *args, **kwargs):
+        body = None if url in down else FEEDS.get(url if '://' in url else 'https://' + url)
+        if body is None:
+            return False, podcast.FEED_STATUS_UNAVAILABLE, {}
+        return safe_xml.feed(body).find('channel'), 'ok', {}
+
+    catalog._results = results
+    podcast.get_rss_root_with_status = feed
+    subscription.get_rss_root = lambda url: feed(url)[0]
+    record_request.outbox.enqueue_user_rec = lambda job: sent.append(job)
+
+
+def init_data(user_id, at=None, token=fixture.TOKEN, **changes):
+    fields = {'auth_date': str(int(time.time() if at is None else at)), 'query_id': 'q%s' % time.time_ns(),
+              'user': json.dumps({'id': user_id, 'first_name': 'Ann', 'username': 'ann', 'language_code': 'ru'}), **changes}
+    secret = hmac.new(b'WebAppData', token.encode(), hashlib.sha256).digest()
+    check = '\n'.join('%s=%s' % item for item in sorted(fields.items()))
+    return urlencode({**fields, 'hash': hmac.new(secret, check.encode(), hashlib.sha256).hexdigest()})
+
+
+class Browser:
+    """A browser at the app: its cookies, its Origin."""
+
+    def __init__(self, base='https://listen.example', dist=None):
+        self.base, self.site = base, site.parse(base)
+        self.http = TestClient(server.create(base, dist or os.path.join(FOLDER, 'dist')), base_url=self.site.origin,
+                               follow_redirects=False)
+
+    def ask(self, method, path, body=None, origin=True, token=None):
+        headers = {'Origin': self.site.origin} if origin is True else {'Origin': origin} if origin else {}
+        if token:
+            headers['Authorization'] = 'Bearer ' + token
+        return self.http.request(method, self.site.path + '/api' + path, json=body, headers=headers)
+
+    def get(self, path, **kwargs):
+        return self.ask('GET', path, **kwargs)
+
+    def start(self, provider, add=False, return_to='/library'):
+        answer = self.ask('POST', '/auth/%s/start' % provider, {'add': add, 'return_to': return_to})
+        assert answer.status_code == 200, answer.text
+        return {key: value[0] for key, value in parse_qs(urlsplit(answer.json()['url']).query).items()}
+
+    def finish(self, provider, asked, claims, code='code', state=None):
+        """The provider's redirect back, its token endpoint answering with these claims."""
+        issuer = GOOGLE if provider == 'google' else TELEGRAM
+
+        class Answer:
+            status_code = 200
+
+            @staticmethod
+            def json():
+                return {'id_token': claims if isinstance(claims, str) else PROVIDER.token(
+                    issuer, **{'nonce': asked['nonce'], **claims})}
+
+        posted = {}
+
+        def post(url, timeout, auth, data):
+            posted.update(data)
+            return Answer
+        finish = signin.finish
+        server.signin.finish = lambda *args: finish(*args, post=post, get=keys)
+        try:
+            answer = self.http.get('%s/api/auth/%s/callback' % (self.site.path, provider),
+                                   params={'state': state or asked['state'], 'code': code})
+        finally:
+            server.signin.finish = finish
+        self.posted = posted
+        return answer
+
+    def sign_in(self, provider, add=False, **claims):
+        return self.finish(provider, self.start(provider, add), claims)
+
+
+def keys(url, timeout):
+    class Answer:
+        @staticmethod
+        def raise_for_status():
+            pass
+
+        @staticmethod
+        def json():
+            return PROVIDER.keys
+    return Answer
+
+
+def refused(call) -> bool:
+    try:
+        call()
+    except signin.SignInError:
+        return True
+    return False
+
+
+def test_address():
+    _assert(site.parse('https://a.example/listen/').base == 'https://a.example/listen/'
+            and site.parse('https://a.example').base == 'https://a.example/', "an address with a path and without")
+    for bad in ('listen.example', 'http://a.example', 'https://a.example/?x=1', 'https://u:p@a.example', ''):
+        try:
+            site.parse(bad)
+        except ValueError:
+            continue
+        raise AssertionError(bad)
+    print("ok  a wrong address does not start the app, http is for localhost")
+    _assert([site.local_path(path) for path in ('/show/i5', '//evil.example', 'https://evil.example', '/\\evil.example',
+                                                '/a\nb', '')] == ['/show/i5', '/', '/', '/', '/', '/'],
+            "after a sign-in only a path of the app is opened")
+
+
+def test_mini_app_proof():
+    now = time.time()
+    person = signin.mini_app_person(init_data(7001), fixture.TOKEN)
+    _assert(person == signin.Person('7001', 'Ann', '@ann', 'ru'), "the person Telegram signed")
+    good = init_data(7001)
+    _assert(refused(lambda: signin.mini_app_person(good.replace('7001', '7002'), fixture.TOKEN))
+            and refused(lambda: signin.mini_app_person(init_data(7001, token='2:other'), fixture.TOKEN))
+            and refused(lambda: signin.mini_app_person(good.split('&hash=')[0], fixture.TOKEN))
+            and refused(lambda: signin.mini_app_person(good, '')), "forged: another id, another bot, no signature, no token")
+    _assert(refused(lambda: signin.mini_app_person(good + '&user=%7B%22id%22%3A1%7D', fixture.TOKEN)), "a field given twice")
+    _assert(refused(lambda: signin.mini_app_person(init_data(7001, at=now - signin.INIT_DATA_SECONDS - 5), fixture.TOKEN))
+            and refused(lambda: signin.mini_app_person(init_data(7001, at=now + 600), fixture.TOKEN)), "too old, from the future")
+
+
+def test_id_token():
+    google = signin.providers(config)['google']
+    telegram = signin.providers(config)['telegram']
+
+    def read(provider=google, issuer=GOOGLE, **claims):
+        return signin.read_id_token(provider, PROVIDER.token(issuer, **{'sub': 's', 'nonce': 'n', **claims}), 'n', get=keys)
+
+    now = int(time.time())
+    _assert(read()['sub'] == 's', "a token of the provider's key for us")
+    _assert(refused(lambda: read(aud='other')) and refused(lambda: read(issuer='https://evil.example'))
+            and refused(lambda: read(nonce='x')) and refused(lambda: read(nonce=None))
+            and refused(lambda: read(exp=now - 120, iat=now - 900)) and refused(lambda: read(azp='other')),
+            "refused: for another app, by another issuer, another attempt's, without a nonce, expired")
+    other = fixture.Provider()
+    _assert(refused(lambda: signin.read_id_token(google, other.token(GOOGLE, sub='s', nonce='n'), 'n', get=keys)),
+            "refused: signed by another key")
+    shared = PROVIDER.token(GOOGLE, key='a' * 40, algorithm='HS256', sub='s', nonce='n')
+    _assert(refused(lambda: signin.read_id_token(google, shared, 'n', get=keys)), "refused: a shared secret for a key")
+    _assert(read(telegram, TELEGRAM, nonce=None, id=7)['id'] == 7
+            and refused(lambda: read(telegram, TELEGRAM, nonce='x', id=7)), "Telegram without a nonce, never with another's")
+    _assert(signin.person_of(telegram, {'sub': '999', 'id': 7001, 'name': 'Ann'}).subject == '7001'
+            and refused(lambda: signin.person_of(telegram, {'sub': '999'})), "Telegram's `id` is the chat, never its `sub`")
+    _assert(signin.person_of(google, {'sub': '1', 'email': 'ann@mail.example'}).label == 'a***@mail.example',
+            "an address is kept masked")
+
+
+def test_browser_sign_in():
+    browser = Browser()
+    asked = browser.start('google')
+    _assert(asked['redirect_uri'] == 'https://listen.example/api/auth/google/callback' and asked['code_challenge_method'] == 'S256'
+            and asked['response_type'] == 'code', "the provider is asked for a code, with PKCE")
+    answer = browser.finish('google', asked, {'sub': 'g1', 'name': 'Ann', 'email': 'ann@mail.example'})
+    _assert(answer.status_code == 303 and answer.headers['location'] == 'https://listen.example/library', "back where it began")
+    challenge = signin._b64(hashlib.sha256(browser.posted['code_verifier'].encode()).digest())
+    _assert(challenge == asked['code_challenge'], "the verifier matches the challenge")
+    cookie = next(value for value in answer.headers.get_list('set-cookie') if 'yc_session' in value)
+    _assert(all(part in cookie for part in ('__Secure-', 'HttpOnly', 'Secure', 'SameSite=lax', 'Path=/')), "the cookie's rules")
+    me = browser.get('/me').json()
+    _assert(me['signed_in'] and me['identities'] == {'google': 'a***@mail.example'} and not me['chat'], "signed in, no chat")
+    _assert(sql("SELECT COUNT(*) FROM users WHERE telegramId NOT IN (SELECT 0)")[0][0] == 0,
+            "a person from Google is no user of the bot: its jobs never write to them")
+
+    again = browser.finish('google', asked, {'sub': 'g1'})
+    _assert('signin=expired' in again.headers['location'], "the same answer a second time signs nobody in")
+    asked = browser.start('google')
+    stranger = Browser()
+    _assert('signin=expired' in stranger.finish('google', asked, {'sub': 'g1'}).headers['location']
+            and not stranger.get('/me').json()['signed_in'], "an answer opened in another browser signs nobody in")
+    _assert('signin=expired' in browser.finish('google', asked, {'sub': 'g1'}).headers['location'], "and is spent by that")
+    asked = browser.start('google')
+    sql('UPDATE web_logins SET created_at=created_at-?', storage.LOGIN_SECONDS + 5)
+    _assert('signin=expired' in browser.finish('google', asked, {'sub': 'g1'}).headers['location'], "an answer too late")
+    asked = browser.start('google')
+    _assert('signin=expired' in browser.finish('telegram', asked, {'sub': 'g1'}).headers['location'], "another provider's answer")
+    asked = browser.start('google')
+    _assert('signin=cancelled' in browser.finish('google', asked, {}, code='').headers['location'], "refused at the provider")
+    asked = browser.start('google')
+    _assert('signin=failed' in browser.finish('google', asked, 'not.a.token').headers['location'], "a token that is none")
+
+    _assert('Max-Age=%d' % storage.SESSION_SECONDS in browser.get('/me').headers.get('set-cookie', '')
+            and 'set-cookie' not in Browser().get('/me').headers, "a visit renews the cookie, a guest has none")
+    copy = browser.http.cookies.get('__Secure-yc_session')
+    _assert(copy and not sql('SELECT 1 FROM web_sessions WHERE token_hash=?', copy), "the database keeps no token, its hash only")
+    browser.ask('POST', '/auth/sign-out')
+    browser.http.cookies.set('__Secure-yc_session', copy, domain='listen.example')
+    _assert(not browser.get('/me').json()['signed_in'], "signed out: a copy of the cookie is dead too")
+
+
+def test_mini_app_sign_in():
+    browser = Browser()
+    data = init_data(7100)
+    answer = browser.ask('POST', '/auth/miniapp', {'init_data': data})
+    token = answer.json()['token']
+    _assert(answer.status_code == 200 and answer.json()['me']['identities'] == {'telegram': '@ann'}, "a Mini App signs in")
+    _assert(browser.get('/me', token=token).json()['signed_in'] and not browser.get('/me').json()['signed_in'],
+            "by its token, no cookie")
+    _assert(browser.ask('POST', '/auth/miniapp', {'init_data': data}).status_code == 200, "an answer lost on the way: once more")
+    sql('UPDATE web_init_data SET at=at-?', server.INIT_DATA_GRACE + 5)
+    _assert(browser.ask('POST', '/auth/miniapp', {'init_data': data}).status_code == 401, "replayed later: refused")
+    _assert(browser.ask('POST', '/auth/miniapp', {'init_data': data.replace('7100', '7101')}).status_code == 401, "forged: refused")
+    sql('UPDATE web_sessions SET expires_at=1 WHERE token_hash=?', storage.digest(token))
+    _assert(not browser.get('/me', token=token).json()['signed_in'], "a session past its time is none")
+
+
+def test_origin():
+    browser = Browser()
+    browser.sign_in('google', sub='origin')
+    body = {'lang': 'ru'}
+    _assert(browser.ask('PATCH', '/me', body, origin='https://evil.example').status_code == 403
+            and browser.ask('PATCH', '/me', body, origin=None).status_code == 403
+            and browser.ask('PATCH', '/me', body).json()['lang'] == 'ru', "a write comes from the app's own origin only")
+    _assert(Browser().ask('PUT', '/library/i500').status_code == 401, "a guest follows nothing")
+
+
+def test_one_person_one_account():
+    fixture.person(config, 7200, 'ru')
+    browser = Browser()
+    browser.sign_in('google', sub='both', name='Ann')
+    for key in ('i500', 'i501'):
+        _assert(browser.ask('PUT', '/library/' + key).json() == {'result': 'added'}, "followed on the web: %s" % key)
+    first = browser.get('/shows/i500/episodes').json()['episodes'][0]['id']
+    browser.ask('PUT', '/progress/i500/' + first, {'position': 10, 'duration': 600})
+    phone = Browser()
+    token = phone.ask('POST', '/auth/miniapp', {'init_data': init_data(7200)}).json()['token']
+    phone.ask('PUT', '/progress/i500/' + first, {'position': 90, 'duration': 600}, token=token)
+    _assert(phone.get('/library', token=token).json()['shows'] == [], "two accounts so far")
+
+    moved = library.move_to_chat_later
+    library.move_to_chat_later = lambda account_id: None
+    answer = browser.sign_in('telegram', add=True, sub='x', id=7200, name='Ann', preferred_username='ann')
+    library.move_to_chat_later = moved
+    _assert('signin' not in answer.headers['location'], "Telegram added to the account signed in")
+    me = browser.get('/me').json()
+    _assert(set(me['identities']) == {'google', 'telegram'} and me['chat'], "one account, both ways in, the chat known")
+    _assert(phone.get('/me', token=token).json() == me, "the phone stays signed in, to the same account")
+    _assert(len(sql("SELECT DISTINCT account_id FROM web_identities WHERE subject IN ('both','7200')")) == 1
+            and browser.get('/progress').json()[0]['position'] == 90, "merged: the newer listening position stays")
+    account_id = sql("SELECT account_id FROM web_identities WHERE subject='both'")[0][0]
+    _assert(library.move_to_chat(account_id) == 2 and storage.subs(account_id) == [], "its shows move into the chat")
+    _assert(sorted(row['show_key'] for row in storage.chat_shows(7200)) == ['i500', 'i501']
+            and len(browser.get('/library').json()['shows']) == 2, "they are the bot's subscriptions now, none twice")
+    _assert(library.move_to_chat(account_id) == 0, "a second time moves nothing")
+
+    other = Browser()
+    other.sign_in('google', sub='both')
+    _assert(other.get('/me').json() == me, "Google alone opens the same account")
+    stranger = Browser()
+    stranger.ask('POST', '/auth/miniapp', {'init_data': init_data(7201)})
+    third = Browser()
+    third.sign_in('telegram', sub='y', id=7201)
+    _assert('signin=conflict' in third.sign_in('google', add=True, sub='both').headers['location']
+            and third.get('/me').json()['identities'].keys() == {'telegram'}, "two Telegram accounts are never made one")
+    same = Browser()
+    same.sign_in('google', sub='same-mail', email='ann@mail.example')
+    _assert(same.get('/me').json()['identities'].keys() == {'google'}, "an address in common merges nothing")
+
+
+def test_shows():
+    guest = Browser()
+    show = guest.get('/shows/i500').json()
+    _assert(show['title'] == 'One & Only' and show['author'] == 'Ann & Bob' and show['count'] == 65
+            and show['genres'] == ['Comedy'] and show['followed'] is False, "a show's page for a guest")
+    _assert(shows._image('http://img.example/a b.jpg') == 'https://img.example/a%20b.jpg' and shows._image('data:x') == '',
+            "a cover is asked over https")
+    _assert(show['description'] == [[{'text': 'About ', 'href': None}, {'text': 'us', 'href': 'https://show.example/x'}]],
+            "its text and links, no script")
+    listed = guest.get('/shows/i500/episodes').json()
+    _assert(len(listed['episodes']) == shows.PAGE and listed['pages'] == 3 and listed['episodes'][0]['title'] == 'Episode 65'
+            and listed['episodes'][0]['seconds'] == 605, "episodes, newest first, a page at a time")
+    _assert(guest.get('/shows/i500/episodes?oldest_first=true').json()['episodes'][0]['title'] == 'Episode 1'
+            and guest.get('/shows/i500/episodes?q=episode%2064').json()['count'] == 1, "oldest first, found by a word")
+    episode = guest.get('/shows/i500/episodes/' + listed['episodes'][1]['id']).json()
+    _assert(episode['title'] == 'Episode 64' and episode['next'] == listed['episodes'][0]['id']
+            and all('javascript' not in str(span.get('href')) for line in episode['description'] for span in line),
+            "an episode, the one after it, no javascript: link")
+    from hashlib import sha256
+    from app.service.record.helpers import get_record_uniq_id
+    raw = safe_xml.feed(FEEDS['https://feeds.example/one.xml']).find('channel').find('item')
+    _assert(listed['episodes'][0]['id'] == sha256(get_record_uniq_id(
+        raw.findtext('guid'), raw.findtext('pubDate'), raw.findtext('title')).encode()).hexdigest()[
+        :config.maxPodcastDateCallDataHexLen], "an episode is named as the bot's buttons name it")
+    shows.DESCRIBED, described = 1, shows.DESCRIBED
+    shows._shows.clear()
+    try:
+        _assert(guest.get('/shows/i500/episodes/' + listed['episodes'][1]['id']).json()['description'] == episode['description'],
+                "an old episode's notes are read again")
+    finally:
+        shows.DESCRIBED = described
+    found = guest.get('/search?q=one').json()
+    _assert([item['show_key'] for item in found['shows']] == ['i500', 'i501']
+            and found['episodes'][0]['episode'] == 'apple-9001', "search: shows and episodes")
+    _assert(guest.get('/shows/i500/episodes/apple-9001').json()['title'] == 'Episode 64', "a found episode opens")
+    _assert(guest.get('/search?q=https://podcasts.apple.com/us/podcast/x/id500').json()['open']
+            == {'show': 'i500', 'episode': None}, "a link opens its show")
+    _assert(guest.get('/shows/i500/episodes/' + '0' * 15).status_code == 404 and guest.get('/shows/x9').status_code == 422
+            and guest.get('/nothing').status_code == 404, "what is not there")
+    down.update({'catalog', 'https://feeds.example/two.xml'})
+    _assert(guest.get('/shows/i777').status_code == 503, "a show that does not answer says so")
+    down.clear()
+
+
+def test_private_show():
+    sql("INSERT INTO channels (id, name, rss_link) VALUES (77, 'Private', 'https://feeds.example/private.xml')")
+    fixture.person(config, 7300)
+    sql('INSERT INTO user_channel_cs (user_telegram_id, channel_id, notify) VALUES (7300, 77, 1)')
+    guest, owner, other = Browser(), Browser(), Browser()
+    owner.sign_in('telegram', sub='a', id=7300)
+    other.sign_in('google', sub='curious')
+    _assert(owner.get('/shows/c77').json()['title'] == 'Private', "a show added by its feed opens for who follows it")
+    _assert(guest.get('/shows/c77').status_code == 404 and other.get('/shows/c77').status_code == 404
+            and other.ask('PUT', '/library/c77').status_code == 404, "and for nobody else, read already or not")
+    _assert(not sql("SELECT 1 FROM web_shows WHERE show_key='c77'"), "its name is in no shared list")
+    _assert(owner.get('/library').json()['shows'][0]['title'] == 'Private', "its owner sees it")
+
+
+def test_limits():
+    limit = config.max_subscriptions_without_tariff
+    web = Browser()
+    web.sign_in('google', sub='many')
+    account_id = sql("SELECT account_id FROM web_identities WHERE subject='many'")[0][0]
+    for number in range(limit):
+        storage.add_sub(account_id, 'i%d' % (6000 + number), limit)
+    _assert(web.ask('PUT', '/library/i500').json() == {'result': 'limit'}, "the free number of shows, on the web too")
+
+    fixture.person(config, 7400)
+    chat = Browser()
+    chat.sign_in('telegram', sub='b', id=7400)
+    for number in range(limit + 1):
+        sql('INSERT INTO user_channel_cs (user_telegram_id, channel_id, notify) VALUES (7400, ?, 1)', 8000 + number)
+        sql('INSERT INTO channels (id, itunes_id, name) VALUES (?, ?, ?)', 8000 + number, 8000 + number, 'S%d' % number)
+    _assert(chat.ask('PUT', '/library/i500').json() == {'result': 'limit'}, "a chat's limit is the bot's")
+    sql('UPDATE user_tariff_cs SET tariff_id=3, time_left=100 WHERE uid=(SELECT id FROM users WHERE telegramId=7400)')
+    bot_state.set_user_state_data(7400, 'podcast', {'id': 1, 'title': 'open in the chat'})
+    _assert(chat.ask('PUT', '/library/i500').json() == {'result': 'added'}, "a plan lifts it, as in the bot")
+    _assert(bot_state.get_user_state_data(7400, 'podcast')['title'] == 'open in the chat', "the page open in the chat stays")
+    _assert(chat.ask('DELETE', '/library/i500').status_code == 204
+            and 'i500' not in [row['show_key'] for row in storage.chat_shows(7400)], "and unfollowed")
+
+
+def test_send():
+    fixture.person(config, 7500, 'ru')
+    web, chat = Browser(), Browser()
+    web.sign_in('google', sub='no-chat')
+    chat.sign_in('telegram', sub='c', id=7500)
+    episodes = chat.get('/shows/i500/episodes').json()['episodes']
+    path = '/shows/i500/episodes/%s/send'
+    _assert(web.ask('POST', path % episodes[0]['id']).json()['result'] == 'no_chat' and not sent, "no chat: nowhere to send")
+    _assert(chat.ask('POST', path % episodes[0]['id']).json()['result'] == 'queued', "an episode goes to the chat")
+    job = sent[-1]
+    _assert(job['action'] == 'rec' and job['user_id'] == 7500 and job['func_params']['link'] == episodes[0]['audio']
+            and job['func_params']['utglangs'] == {7500: 'ru'} and job['func_params']['podcastInfo']['itunes_listed'],
+            "as a click on it in the bot")
+    for number in range(config.free_rec_per_week):
+        usage.record_deliveries([7500], 'rec', 'https://cdn.example/made-up-%d.mp3' % number, 0)
+    before = len(sent)
+    answer = chat.ask('POST', path % episodes[1]['id']).json()
+    _assert(answer['result'] == 'limit' and answer['limit'] == 'week' and answer['count'] == config.free_rec_per_week
+            and answer['wait_seconds'] > 0 and len(sent) == before, "the free week is one for the bot and the web")
+
+
+def test_ai():
+    enabled, summary.enabled = summary.enabled, lambda: True
+    try:
+        fixture.person(config, 7600)
+        guest, web, chat = Browser(), Browser(), Browser()
+        web.sign_in('google', sub='reader')
+        chat.sign_in('telegram', sub='d', id=7600)
+        episode = chat.get('/shows/i500/episodes').json()['episodes'][2]
+        path = '/shows/i500/episodes/%s/ai' % episode['id']
+        ref = usage.episode_ref(episode['audio'])
+        _assert(guest.get(path).status_code == 401 and web.ask('POST', path).json()['state'] == 'no_chat'
+                and chat.ask('POST', path).json()['state'] == 'no_plan', "a new summary: signed in, with a chat, with a plan")
+        sql('UPDATE user_tariff_cs SET tariff_id=3, time_left=100 WHERE uid=(SELECT id FROM users WHERE telegramId=7600)')
+        _assert(chat.ask('POST', path).json()['state'] == 'working' and chat.get(path).json()['state'] == 'working'
+                and chat.ask('POST', path).json()['state'] == 'working', "asked for once")
+        rows = sql('SELECT chat_id, seconds, kind FROM ai_requests WHERE ref=?', ref)
+        _assert([tuple(row) for row in rows] == [(7600, episode['seconds'], ai.SUMMARY)], "charged its length to the plan's hours")
+        sql('UPDATE ai_requests SET status="done"')
+        sql('DELETE FROM ai_requests')
+        ai.enqueue(7600, 'long', summary.ORIGINAL, 40 * 3600)
+        other = '/shows/i500/episodes/%s/ai' % chat.get('/shows/i500/episodes').json()['episodes'][3]['id']
+        _assert(chat.ask('POST', other).json()['state'] == 'no_hours', "past the plan's hours: refused")
+        ai.save_summary(ref, summary.ORIGINAL, 'It is about tea.', 0.0)
+        ai.save_transcript(ref, '[0:00] Hello. [1:05] Tea.', 'whisper', 0.0)
+        _assert(web.get(path).json() == {'state': 'ready', 'summary': 'It is about tea.', 'transcript': True}
+                and web.get(path.replace('/ai', '/transcript')).json()['text'].startswith('[0:00]'),
+                "made already: free for anyone signed in, as in the bot")
+        _assert(guest.get(path.replace('/ai', '/transcript')).status_code == 401, "not for a guest")
+    finally:
+        summary.enabled = enabled
+
+
+def test_progress():
+    browser = Browser()
+    browser.sign_in('google', sub='listener')
+    episode = browser.get('/shows/i501/episodes').json()['episodes'][0]
+    path = '/progress/i501/' + episode['id']
+    _assert(browser.ask('PUT', path, {'position': 61.5, 'duration': 600}).status_code == 204, "a position is kept")
+    kept = browser.get('/progress').json()[0]
+    _assert(kept['position'] == 61.5 and kept['title'] == episode['title'] and kept['audio'] == episode['audio']
+            and browser.get('/shows/i501/episodes').json()['episodes'][0]['progress']['position'] == 61.5,
+            "with what the player needs to go on")
+    browser.ask('PUT', path, {'position': 599, 'duration': 600, 'done': True})
+    _assert(browser.get('/progress').json() == [], "a finished episode is not to go on with")
+    _assert(browser.ask('PUT', path, {'position': -1}).status_code == 422
+            and browser.ask('PUT', '/progress/i501/' + '0' * 15, {'position': 1}).status_code == 404, "no made-up positions")
+
+
+def test_latest():
+    from app.service.podcast import listening
+    fixture.person(config, 7650)
+    browser = Browser()
+    browser.sign_in('telegram', sub='f', id=7650)
+    browser.ask('PUT', '/library/i501')
+    row = sql("SELECT id FROM channels WHERE itunes_id=501")[0]
+    listening.remember_latest(safe_xml.feed(FEEDS['https://feeds.example/two.xml']).find('channel'), {'id': row[0], 'name': 'Two'})
+    latest = browser.get('/library').json()['latest']
+    _assert([(item['show_key'], item['title']) for item in latest] == [('i501', 'Episode 3')], "what the updater saw is new here")
+    _assert(browser.get('/shows/i501/episodes/' + latest[0]['episode']).json()['title'] == 'Episode 3', "and it opens")
+
+
+def test_leaving():
+    fixture.person(config, 7700)
+    browser = Browser()
+    browser.sign_in('telegram', sub='e', id=7700)
+    browser.ask('PUT', '/library/i500')
+    _assert(browser.ask('DELETE', '/me').status_code == 204 and not browser.get('/me').json()['signed_in'], "an account deleted")
+    _assert(not sql("SELECT 1 FROM web_identities WHERE subject='7700'") and len(storage.chat_shows(7700)) == 1
+            and sql('SELECT deleted_at FROM users WHERE telegramId=7700')[0][0] is None, "the chat and its shows stay")
+
+
+def test_throttle():
+    limiter = throttle.Throttle(2, 60)
+    _assert([limiter.allow('a', 0), limiter.allow('a', 1), limiter.allow('a', 2), limiter.allow('b', 2), limiter.allow('a', 61)]
+            == [True, True, False, True, True], "so many calls in so long, each visitor apart")
+    _assert(throttle.address_key('2001:db8::1') == throttle.address_key('2001:db8::ffff'), "one home of IPv6 is one visitor")
+    guests, server.guests = server.guests, throttle.Throttle(1, 60)
+    try:
+        browser = Browser()
+        _assert([browser.get('/me').status_code, browser.get('/me').status_code] == [200, 429], "a guest is slowed down")
+    finally:
+        server.guests = guests
+
+
+def test_rich():
+    def text(source):
+        return [''.join(span['text'] for span in line) for line in rich.paragraphs(source)]
+    _assert(text('one\ntwo &amp; three') == ['one', 'two & three'] and text('<p>a<br>b</p><ul><li>c</li></ul>d') == ['a', 'b', 'c', 'd']
+            and text(None) == [] and text('None') == [], "plain lines and paragraphs")
+    _assert(rich.paragraphs('see https://a.example/x.')[0][1] == {'text': 'https://a.example/x', 'href': 'https://a.example/x'},
+            "an address in the text is a link")
+    _assert(text('<div>' * 5000 + 'deep' + '</div>' * 5000) in (['deep'], []) and text('<style>x</style><svg>y</svg>z') == ['z'],
+            "a nest as deep as it likes, hidden parts left out")
+
+
+def test_page():
+    dist = os.path.join(FOLDER, 'dist')
+    os.makedirs(os.path.join(dist, 'assets'))
+    open(os.path.join(dist, 'index.html'), 'w').write('<head><!--head--></head>')
+    open(os.path.join(dist, 'assets', 'a.js'), 'w').write('1')
+    open(os.path.join(FOLDER, 'secret.txt'), 'w').write('secret')
+    for base, path in (('https://listen.example', '/'), ('http://localhost:8766/listen', '/listen/')):
+        browser = Browser(base, dist)
+        answer = browser.http.get(path + 'show/i500')
+        _assert(answer.status_code == 200 and '<base href="%s">' % path in answer.text
+                and 'One &amp; Only' in answer.text, "one build at %s, a show's name in its link" % base)
+        _assert("script-src 'self'" in answer.headers['content-security-policy']
+                and 'https://web.telegram.org' in answer.headers['content-security-policy'], "its policy")
+        _assert('immutable' in browser.http.get(path + 'assets/a.js').headers['cache-control']
+                and browser.http.get(path + 'assets/gone.js').status_code == 404
+                and 'secret' not in browser.http.get(path + '..%2fsecret.txt').text, "its files and no others")
+        _assert(browser.start('google')['redirect_uri'] == base + '/api/auth/google/callback', "and its sign-in address")
+    _assert('Private' not in browser.http.get('/listen/show/c77').text, "a private show's link names nothing")
+
+
+def test_off_by_default():
+    from app.controller.builders import menuModule
+    from app.core.process_supervisor import ROLES, roles_to_run
+    config.web_base_url = ''
+    fixture.person(config, 7800)
+
+    def buttons(chat_id=7800):
+        rows = menuModule.construct_menu_message('en', chat_id)[0]['reply_markup']
+        return [button.get('web_app') for row in rows for button in row if button.get('web_app')]
+    _assert(roles_to_run() == ROLES and buttons() == [], "no address: no process, no button")
+    config.web_base_url = 'https://listen.example'
+    _assert(roles_to_run() == ROLES + ('web',) and buttons() == ['https://listen.example/'], "an address: both")
+    from lib.telegram.general.message_master import build_markup
+    sent_markup = json.loads(build_markup(menuModule.construct_menu_message('en', 7800)[0]).to_json())
+    _assert({'url': 'https://listen.example/'} in [button.get('web_app') for row in sent_markup['inline_keyboard'] for button in row],
+            "the button as Telegram takes it")
+    config.web_base_url = 'http://localhost:8766'
+    _assert(buttons() == [], "an address Telegram would refuse is no button")
+    config.web_base_url = ''
+
+
+def test_no_telegram_client():
+    _assert('agent.bot_telethon' not in sys.modules, "the web process never logs in to Telegram")
+
+
+def main():
+    fake_network()
+    # one machine asks for all: the throttles have their own test
+    for limiter in (server.guests, server.members, server.sign_ins, server.feeds, server.actions):
+        limiter.limit = 10_000
+    for name, test in list(globals().items()):
+        if name.startswith('test_') and callable(test):
+            test()
+    print('all web app checks passed')
+
+
+if __name__ == '__main__':
+    main()

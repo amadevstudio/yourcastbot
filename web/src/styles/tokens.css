@@ -1,0 +1,77 @@
+/* The whole look: colours, type, corners, sizes. Nothing else in the app names a colour, a font or a corner
+   (src/styles/tokens.test.ts checks). A new design is a change of this file, then a look at every screen. */
+
+:root {
+  color-scheme: light;
+  --paper: #ffffff;
+  --surface: #f5f2ec;
+  --surface-strong: #eae5da;
+  --ink: #17130a;
+  --ink-soft: #5f584a;
+  --line: #e0dacd;
+  --brand: #ffb02e;
+  --brand-strong: #f29d0c;
+  --on-brand: #17130a;
+  --link: #835000;
+  --danger: #b3261e;
+  --overlay: rgb(23 19 10 / 0.5);
+
+  --font: "Onest Variable", "Segoe UI", system-ui, -apple-system, "Noto Sans", sans-serif;
+
+  --corner-small: 0.5rem;
+  --corner: 0.75rem;
+  --corner-large: 1.25rem;
+
+  --page-gutter: 1rem;
+  --page-width: 68rem;
+  --side-width: 15rem;
+  --player-height: 4.5rem;
+  --tabs-height: 3.5rem;
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --paper: #13110d;
+  --surface: #1f1c16;
+  --surface-strong: #2d2920;
+  --ink: #f7f2e6;
+  --ink-soft: #b5ad9b;
+  --line: #353026;
+  --brand: #ffb02e;
+  --brand-strong: #ffc25c;
+  --on-brand: #17130a;
+  --link: #ffc661;
+  --danger: #ff8a80;
+  --overlay: rgb(0 0 0 / 0.65);
+}
+
+@media (min-width: 64rem) {
+  :root {
+    --page-gutter: 2rem;
+    --player-height: 5.25rem;
+    --tabs-height: 0rem;
+  }
+}
+
+@theme inline {
+  --color-*: initial;
+  --color-paper: var(--paper);
+  --color-surface: var(--surface);
+  --color-surface-strong: var(--surface-strong);
+  --color-ink: var(--ink);
+  --color-ink-soft: var(--ink-soft);
+  --color-line: var(--line);
+  --color-brand: var(--brand);
+  --color-brand-strong: var(--brand-strong);
+  --color-on-brand: var(--on-brand);
+  --color-link: var(--link);
+  --color-danger: var(--danger);
+  --color-overlay: var(--overlay);
+  --color-transparent: transparent;
+  --font-sans: var(--font);
+  --radius-*: initial;
+  --radius-sm: var(--corner-small);
+  --radius-md: var(--corner);
+  --radius-lg: var(--corner-large);
+  --radius-full: 999px;
+}

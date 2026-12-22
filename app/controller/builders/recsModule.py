@@ -19,25 +19,23 @@ from app.controller.types_helpers.recs import RecResult, RecsStateData, RecordsD
 from app.core.balancers import recordSender
 from app.core.message.navigationBuilder import determine_search_query_and_page, get_full_message_navigation, \
     FullMessageNavigation
-from app.core.sender import outbox, send_record_helper
-from app.service import analytics_events
+from app.core.sender import send_record_helper
 from app.service.record import free_limit
 from app.service.record.media import item_media
+from app.service.record.request import QUEUED, QUEUE_NO_CHANNEL, QUEUE_NOT_FOUND, queue_record
 from app.i18n.messages import get_message, standartSymbols, emojiCodes, get_message_rtd
 from app.repository.storage import storage
 from app.routes.message_tools import go_back_inline_markup
 from app.routes.screen_state import state_lost
 from app.routes.ptypes import ControllerParams
 from app.routes.routes_list import AvailableRoutes
-from config import db_path, std_bitrate, maxPodcastDateCallDataHexLen, perPage
+from config import db_path, maxPodcastDateCallDataHexLen, perPage
 from db.sqliteAdapter import SQLighter
 from lib.telegram.general.message_master import render_messages, MessageStructuresInterface, \
     InlineButtonData
 from lib.tools.logger import logger
 
 PER_PAGE = 5
-# a subscription's newest episode is not queued while this many of the chat's clicks wait
-LATEST_OPEN_LIMIT = 3
 
 recordSenderQueue = queue.Queue()
 t_podcast_sender = None
@@ -525,164 +523,22 @@ def send_record_direct(
         channel: dict | None, chat_id: int, lang_code: str, prev_hash: str | None, from_num: int | None,
         next_record: bool = False, latest: bool = False, quiet: bool = False, guid: str | None = None
 ) -> bool:
-    """Queue an episode of the channel for the chat (the one with prev_hash, the one before it
-    with next_record, the newest with latest, the one with that RSS guid). quiet: nothing is said
-    when it cannot be queued (a gift nobody asked for). True when queued."""
-    if channel is None:
-        if not quiet:
-            render_messages(chat_id, [{
-                'type': 'text', 'text': get_message('parsingError', lang_code),
-                'reply_markup': go_back_inline_markup(lang_code)}])
-        logger.warn("Channel is None for chat", chat_id)
-        return False
-
-    if channel.get('itunes_id', None) is not None:
-        payload = {'entity': 'podcast', 'id': channel['itunes_id']}
-        root, pc_info = app.service.podcast.podcast.podcast_info_query(payload, cached=True)
-        service_name = 'itunes'
-        service_id = channel['itunes_id']
-    elif channel.get('rss_link', None) is not None:
-        payload = {'rss_link': channel['rss_link']}
-        root, pc_info = app.service.podcast.podcast.podcast_info_query(payload, 'rss', cached=True)
-        service_name = 'rss'
-        service_id = channel['rss_link']
+    """queue_record, and the chat hears why when it cannot be queued (quiet: a gift nobody asked for,
+    nothing is said). True when queued."""
+    queued = queue_record(channel, chat_id, lang_code, prev_hash, from_num, next_record, latest, quiet, guid)
+    if quiet or queued.status == QUEUED:
+        return queued.status == QUEUED
+    if queued.hit is not None:
+        render_messages(chat_id, [free_limit.hit_message(queued.hit, lang_code)])
+    elif queued.status == QUEUE_NO_CHANNEL:
+        render_messages(chat_id, [{
+            'type': 'text', 'text': get_message('parsingError', lang_code),
+            'reply_markup': go_back_inline_markup(lang_code)}])
     else:
-        root = False
-        pc_info = {}
-        service_name = ""
-        service_id = ""
-
-    if root is False:
-        logger.warn("PARSING ERROR! In recsModule/sendRecord2")
-        if not quiet:
-            render_messages(chat_id, [{
-                'type': 'text', 'text': get_message("parsingError", lang_code)}])
-        return False
-
-    i = 0
-    record_info = {}
-    newer_record_info = {}
-    ch_name = ""
-    channel_link = ""
-
-    for channelDescr in root.getchildren():
-        if channelDescr.tag == "item":
-            i += 1
-
-            # пропускаем первые x, чтобы не считать их хэш
-            if from_num is not None and i < from_num:
-                continue
-
-            record_info = collect_record_info(channelDescr.getchildren(), channel_link if channel.get('itunes_id') else '')
-            date_hash = sha256(
-                record_info['recordUniqId'].encode('utf-8')
-            ).hexdigest()[0:maxPodcastDateCallDataHexLen]
-            # пока хэш отличается, пропускаем
-            if not latest and (date_hash != prev_hash if guid is None else record_info['guid'] != guid):
-                newer_record_info = record_info
-                record_info = {}
-                continue
-            else:
-                break
-        elif channelDescr.tag == "link":
-            try:
-                channel_link = normalize_url(channelDescr.text)
-            except Exception:
-                channel_link = channelDescr.text
-        elif channelDescr.tag == "title":
-            ch_name = str(channelDescr.text)
-
-    if (
-            (next_record and newer_record_info == {})  # берём следующую, но запись первая или данных нет
-            or (not next_record and record_info == {})  # берём текущую, но данных нет
-    ):
-        if not quiet:
-            render_messages(chat_id, [{
-                'type': 'text', 'text': get_message("notFoundOrFuture", lang_code)}])
-        return False
-
-    i -= 1
-    if next_record:  # следующая запись
-        record_info = newer_record_info
-
-    itunes_link = pc_info['itunesLink']
-    if itunes_link is None or itunes_link == "None":
-        itunes_link = ""
-    if channel_link is None or channel_link == "None":
-        channel_link = ""
-
-    link = record_info['link']
-
-    if record_info['descr'] is None or record_info['descr'] == "None":
-        record_info['descr'] = ""
-    if record_info['title'] is None or record_info['title'] == "None":
-        record_info['title'] = ""
-    if record_info['pubDate'] is None or record_info['pubDate'] == "None":
-        record_info['pubDate'] = ""
-
-    # Raw feed text: whoever shows it decodes it once (lib.markup.telegram_html).
-    descr = record_info['descr']
-    title = record_info['title']
-    pub_date = record_info['pubDate']
-
-    duration = record_info['duration']
-    duration_sec = send_record_helper.transform_duration(duration)
-    utglangs = {chat_id: lang_code}
-    record_uniq_id = record_info['recordUniqId']
-
-    bitratestg = {}
-    db_users = SQLighter(db_path)
-    user = db_users.get_user_by_tg(chat_id)
-    db_users.close()
-    if user['bitrate'] is not None:
-        bitratestg[chat_id] = int(user['bitrate'])
-    else:
-        bitratestg[chat_id] = std_bitrate
-
-    try:
-        podcast_id = channel['id']
-    except Exception:
-        podcast_id = None
-
-    podcast_info = {
-        'id': podcast_id,
-        'title': title,
-        'descr': descr,
-        'itunesLink': itunes_link,
-        'channelLink': channel_link,
-        'chName': ch_name,
-        'pubDate': pub_date,
-        'duration_sec': duration_sec,
-        'media': record_info['media'],
-        'service_name': service_name,
-        'service_id': service_id,
-        'itunes_listed': bool(channel.get('itunes_id')),
-        'with_next_ep_button': True,
-        'requested': not quiet,
-        'recNum': i,
-        'recordUniqId': record_uniq_id
-    }
-
-    # without a plan: free_rec_per_week episodes by click in any 7 days;
-    # a plan nobody paid for: trial_rec_per_day in any 24 hours; past them, a pack (db/click_packs.py)
-    open_links = outbox.open_user_rec_links(chat_id)
-    if quiet and len(open_links) >= LATEST_OPEN_LIMIT:
-        return False  # several podcasts ticked at once: a few episodes, not a flood
-    hit = free_limit.limit_hit(chat_id, link, open_links, use_pack=not quiet)  # a pack is spent by a tap
-    if hit is not None:
-        if not quiet:
-            render_messages(chat_id, [free_limit.hit_message(hit, lang_code)])
-        analytics_events.free_limit_hit(chat_id, hit.limit, quiet, hit.wait)
-        return False
-
-    outbox.enqueue_user_rec(
-        {
-            'action': 'rec', 'user_id': chat_id,
-            'func_params': {
-                'link': link, 'chat_ids': {chat_id: {}}, 'utglangs': utglangs,
-                'bitratestg': bitratestg, 'podcastInfo': podcast_info}
-        })
-    return True
+        render_messages(chat_id, [{
+            'type': 'text',
+            'text': get_message("notFoundOrFuture" if queued.status == QUEUE_NOT_FOUND else "parsingError", lang_code)}])
+    return False
 
 
 def send_latest_episode(channel_id, chat_id: int, lang_code: str) -> bool:
@@ -793,45 +649,3 @@ def send_record_thread(input_data, thonbot):
         outbox_attempts=input_data.get('outbox_attempts'),
         usage_kind=input_data.get('action') or 'rec')
     sender.send_record()
-
-
-def collect_record_info(channel_descr_children, show_page=''):
-    result = {
-        'link': '', 'descr': '', 'title': '',
-        'pubDate': '', 'recordUniqId': '', 'duration': 0
-    }
-    guid = ""
-    full_pub_date = ""
-    for record in channel_descr_children:
-        if record.tag == "enclosure":
-            result['link'] = normalize_url(record.attrib["url"])
-        # link = record.attrib["url"]
-        elif record.tag == "description":
-            try:
-                result['descr'] = str(record.text)
-            except Exception:
-                result['descr'] = record.text
-        elif record.tag == "title":
-            result['title'] = str(record.text)
-        elif record.tag == "pubDate":
-            try:
-                result['pubDate'] = lib.tools.time_tools.general.format_rss_last_date(str(record.text))
-            except Exception:
-                result['pubDate'] = record.text
-            full_pub_date = str(record.text)
-
-        elif record.tag == "guid":
-            guid = str(record.text)
-
-        elif record.tag == "{http://www.itunes.com/dtds/podcast-1.0.dtd}duration":
-            result['duration'] = record.text
-    # if link != "" and descr != "" and title != "":
-    # 	flag = 1
-    # needed to be set to 0. Don't know...
-
-    result['recordUniqId'] = app.service.record.helpers.get_record_uniq_id(
-        guid, full_pub_date, result['title'])
-    result['guid'] = guid.strip()
-    result['media'] = item_media(channel_descr_children, result['link'], show_page)
-
-    return result

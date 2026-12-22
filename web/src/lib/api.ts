@@ -1,0 +1,85 @@
+import type { components } from "./api-schema";
+
+type Schemas = components["schemas"];
+export type Settings = Schemas["Settings"];
+export type Me = Schemas["Me"];
+export type ShowCard = Schemas["ShowCard"];
+export type ShowPage = Schemas["ShowPage"];
+export type EpisodeCard = Schemas["EpisodeCard"];
+export type EpisodeList = Schemas["EpisodeList"];
+export type EpisodePage = Schemas["EpisodePage"];
+export type SearchResult = Schemas["SearchResult"];
+export type FoundEpisode = Schemas["FoundEpisode"];
+export type Library = Schemas["Library"];
+export type LatestEpisode = Schemas["LatestEpisode"];
+export type Listening = Schemas["Listening"];
+export type SendResult = Schemas["SendResult"];
+export type AiState = Schemas["AiState"];
+export type Language = Schemas["LanguageChoice"]["lang"];
+export type Line = Schemas["Span"][];
+export type ProviderName = "telegram" | "google";
+
+export class ApiError extends Error {
+  constructor(readonly status: number) {
+    super(`HTTP ${status}`);
+  }
+}
+
+/** A Mini App holds its session here, never in a cookie: inside web.telegram.org such a cookie is third-party. */
+let token: string | null = null;
+export const setToken = (value: string | null) => {
+  token = value;
+};
+
+async function call<T>(method: string, path: string, body?: unknown, keepalive = false): Promise<T> {
+  let answer: Response;
+  try {
+    // relative to <base>: the app's address is known to the server only
+    answer = await fetch(new URL("api" + path, document.baseURI), {
+      method,
+      keepalive,
+      headers: {
+        ...(body === undefined ? {} : { "Content-Type": "application/json" }),
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    });
+  } catch {
+    throw new ApiError(0); // no network
+  }
+  if (!answer.ok) throw new ApiError(answer.status);
+  return (answer.status === 204 ? undefined : await answer.json()) as T;
+}
+
+const episodePath = (show: string, episode: string) => `/shows/${show}/episodes/${episode}`;
+
+export const api = {
+  settings: () => call<Settings>("GET", "/settings"),
+  me: () => call<Me>("GET", "/me"),
+  setLanguage: (lang: Language) => call<Me>("PATCH", "/me", { lang }),
+  deleteAccount: () => call<void>("DELETE", "/me"),
+  signInMiniApp: (init_data: string) => call<Schemas["Session"]>("POST", "/auth/miniapp", { init_data }),
+  startSignIn: (provider: ProviderName, return_to: string, add: boolean) =>
+    call<Schemas["Address"]>("POST", `/auth/${provider}/start`, { return_to, add }),
+  signOut: (everywhere = false) => call<void>("POST", `/auth/sign-out?everywhere=${everywhere}`),
+  popular: (lang: Language) => call<ShowCard[]>("GET", `/popular?lang=${lang}`),
+  search: (q: string) => call<SearchResult>("GET", `/search?q=${encodeURIComponent(q)}`),
+  show: (key: string) => call<ShowPage>("GET", `/shows/${key}`),
+  episodes: (key: string, page: number, q: string, oldestFirst: boolean) =>
+    call<EpisodeList>(
+      "GET",
+      `/shows/${key}/episodes?page=${page}&q=${encodeURIComponent(q)}&oldest_first=${oldestFirst}`,
+    ),
+  episode: (show: string, episode: string) => call<EpisodePage>("GET", episodePath(show, episode)),
+  library: () => call<Library>("GET", "/library"),
+  follow: (key: string) => call<Schemas["FollowResult"]>("PUT", `/library/${key}`),
+  unfollow: (key: string) => call<void>("DELETE", `/library/${key}`),
+  progress: () => call<Listening[]>("GET", "/progress"),
+  saveProgress: (show: string, episode: string, body: Schemas["SaveProgress"]) =>
+    call<void>("PUT", `/progress/${show}/${episode}`, body, true),
+  send: (show: string, episode: string) => call<SendResult>("POST", episodePath(show, episode) + "/send"),
+  ai: (show: string, episode: string) => call<AiState>("GET", episodePath(show, episode) + "/ai"),
+  askSummary: (show: string, episode: string) => call<AiState>("POST", episodePath(show, episode) + "/ai"),
+  transcript: (show: string, episode: string) =>
+    call<Schemas["Transcript"]>("GET", episodePath(show, episode) + "/transcript"),
+};
