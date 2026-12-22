@@ -50,7 +50,7 @@ export function Top() {
       <p className="mt-2 text-ink-soft">{t("topText")}</p>
       <ul className="-mx-(--page-gutter) mt-4 mb-6 flex gap-2 overflow-x-auto px-(--page-gutter) pb-2">
         {[{ id: 0, name: t("topAll") }, ...(genres.data ?? [])].map((item) => (
-          <li key={item.id}>
+          <li key={item.id} className="shrink-0 whitespace-nowrap">
             <Button size="sm" look={item.id === genre ? "brand" : "plain"} aria-pressed={item.id === genre} onClick={() => choose({ genre: item.id })}>
               {item.name}
             </Button>
