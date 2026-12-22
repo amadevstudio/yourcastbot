@@ -104,7 +104,7 @@ function InChat({ show, choice }: { show: ShowPage; choice: Choice }) {
               aria-label={String(value)}
               disabled={change.isPending}
               onClick={() => change.mutate({ mark: mark === value ? 0 : value })}
-              className="flex size-11 items-center justify-center"
+              className="flex h-11 w-10 items-center justify-center"
             >
               <Star className={value <= mark ? "size-6 fill-brand text-brand" : "size-6 text-ink-soft"} />
             </button>

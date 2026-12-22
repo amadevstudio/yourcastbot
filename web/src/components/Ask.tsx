@@ -114,7 +114,21 @@ export function Ask({ show, episode, length = 0, onTime }: Props) {
             if (question && !ask.isPending) ask.mutate(question);
           }}
         >
-          {asked.length ? null : <p className="mb-3">{intro}</p>}
+          {asked.length ? null : (
+            <>
+              <p className="mb-3">{intro}</p>
+              <div className="mb-4 flex flex-wrap gap-2">
+                {(episode
+                  ? (["askTakeaways", "askAdvice", "askNames"] as const)
+                  : (["askStart", "askLately", "askThemes"] as const)
+                ).map((key) => (
+                  <Button key={key} size="sm" disabled={ask.isPending} onClick={() => ask.mutate(t(key))}>
+                    {t(key)}
+                  </Button>
+                ))}
+              </div>
+            </>
+          )}
           <div className="flex items-end gap-2">
             <textarea
               dir="auto"
