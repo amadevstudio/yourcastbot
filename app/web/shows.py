@@ -211,6 +211,11 @@ def load(key, chat_id=None) -> Show:
                 _shows.popitem(last=False)
     if key[0] == 'i':  # a private show's name stays out of the shared list of names
         storage.remember_shows([_card(key, show.title, show.author, show.image)])
+        if show.episodes:
+            newest = show.episodes[0]
+            storage.keep_latest(key, newest.id, newest.title, show.title, newest.published)
+        else:
+            storage.touch_latest(key)
     return show
 
 

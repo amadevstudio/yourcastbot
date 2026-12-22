@@ -108,6 +108,18 @@ export const en = {
   notFoundText: "The show or episode is gone, or opens only for those who follow it.",
   botChat: "Chat with the bot",
   addTelegram: "Add Telegram",
+  privacy: "Your data",
+  privacyKeepTitle: "What we keep",
+  privacyKeep: "Your name and language. Your Telegram ID and username, or Google's ID for you and your e-mail address with everything hidden but its first letter and domain. The shows you follow, the episodes you played and where you stopped.",
+  privacyNotTitle: "What we never see",
+  privacyNot: "Your password, your contacts, your card details, your phone number. Your full e-mail address is not kept.",
+  privacyOthersTitle: "Who else takes part",
+  privacyOthers: "Covers and audio come to your device straight from each podcast's host, which sees your IP address as any website does. If you use the bot, statistics of your actions go to Amplitude with your Telegram ID, without what you search for here. Summaries are made by AI services through OpenRouter: they get the episode, not who asked.",
+  privacyCookiesTitle: "Cookies",
+  privacyCookies: "One keeps you signed in, one lives for the minutes of signing in. None for advertising or tracking.",
+  privacyEndTitle: "How long, and how to delete",
+  privacyEnd: "Until you delete the web account in \"Account\": everything listed first goes at once, and from backup copies as newer ones replace them. The server's visit log with IP addresses is kept for two weeks. The bot's own data about your chat stays: write to us to delete it too.",
+  writeToUs: "Write to us",
   episodeCount: { one: "{count} episode", other: "{count} episodes" },
 };
 

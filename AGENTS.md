@@ -1351,6 +1351,9 @@ which the server writes, so one build serves any host and path. A host of its ow
   code, not the keys, and writes the database's files and `web_data/` only. The database's folder is code as well
   (`db/*.py`), so it may not write there; a connection opened as root keeps `-wal` and `-shm` in place. Root never reads
   a file whose name or folder the web could choose (the feed cache asks for its own file name, never the table's).
+- New episodes of shows no chat follows (`latest.py`, `web_latest`): kept whenever the web reads the show, read again
+  when its follower opens the library and it is over 3 hours old; nobody polls them.
+- `/privacy` says what is kept and who else gets what: a change of either is a change of that page, in seven languages.
 - The page's types are made from the API (`npm run api`; CI compares). Its texts are in seven languages
   (`web/src/i18n`), its colours, fonts and corners in `web/src/styles/tokens.css` alone (a test looks).
 - `python tools/webdemo.py`: the whole app on this machine with made-up people. Walk it in a browser before a merge.

@@ -1,16 +1,15 @@
-import { useQuery } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
 import { EpisodeCardRow } from "@/components/EpisodeRow";
 import { GridBones, Notice, Problem, Section, ShowGrid } from "@/components/parts";
 import { Button } from "@/components/ui/button";
 import { useText } from "@/i18n";
-import { api } from "@/lib/api";
+import { useLibrary } from "@/lib/library";
 import { askSignIn, useMe } from "@/lib/session";
 
 export function Library() {
   const { t, date } = useText();
   const { data: me } = useMe();
-  const library = useQuery({ queryKey: ["library"], queryFn: api.library, enabled: me?.signed_in === true });
+  const library = useLibrary();
   return (
     <>
       <title>{`${t("library")} – Yourcast`}</title>
