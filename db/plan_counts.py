@@ -100,7 +100,7 @@ def running(database, creator_id) -> dict:
         paid = []
         if _has(connection, 'payment_history'):
             paid.append("EXISTS(SELECT 1 FROM payment_history p WHERE p.user_id = u.id "
-                        "AND p.status = 'paid'" + payments.not_pack_sql(connection) + ")")
+                        "AND p.status = 'paid'" + payments.plan_payment_sql(connection) + ")")
         if _has(connection, 'payment_service_user_data'):
             paid.append("EXISTS(SELECT 1 FROM payment_service_user_data s WHERE s.user_id = u.id "
                         "AND s.last_replenishment IS NOT NULL)")

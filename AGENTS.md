@@ -1606,9 +1606,14 @@ subscription, they do not expire (`db/click_packs.py`, button `bs_pack`,
   plan's rights: `tariff_rows.ever_paid` leaves it out (`payments.not_pack_sql`,
   NULL-safe), so no paid plan's AI hours, better models, half-days refund or
   trial-offer change; no referral award and no payment effect (the inviter's
-  days for $0.65 from a second account would be a free month).
-- What is left is counted, never counted down: the packs still paid minus the
-  episodes used. A use is a row per episode written when its click is queued
+  days for $0.65 from a second account would be a free month). A pack and one
+  episode's AI are credited by one function (`payments.credit_purchase`): a new
+  thing sold that is no plan goes through it and into `NOT_PLAN_SERVICE_TYPES`.
+  The ledger's cleanup keeps the deliveries of a pack's episodes (`usage.prune`).
+- What is left is counted, never counted down: for each pack still paid, its
+  episodes minus those used of it. A use is a row per episode that names its pack
+  (the oldest with one left: a refunded pack's uses never eat the next pack,
+  2026-12-22), written when its click is queued
   (`click_packs.use`, one transaction: two taps never take the last episode
   twice) and counts while fresh (`USE_GRACE_SECONDS`), waiting in the outbox
   or delivered within a day after it. A click that failed counts for nothing:

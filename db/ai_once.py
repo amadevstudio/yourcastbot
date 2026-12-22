@@ -13,7 +13,6 @@ the payment is paid (a refund takes it away), so a request that failed (the audi
 again at no cost, and the summary and the transcript come from the same audio, as for a plan (ai.audio_paid).
 Lock: python db/test_ai_once.py
 """
-import datetime
 import threading
 import time
 
@@ -21,7 +20,7 @@ from config import db_path
 from db import payments
 from db.connection import connect_sqlite
 
-SERVICE_TYPE = 'telegramStarsAi'
+SERVICE_TYPE = payments.AI_ONCE_SERVICE_TYPE
 
 _ready = set()
 _lock = threading.Lock()
@@ -49,30 +48,11 @@ def credit(telegram_id, charge_id, ref, cents, invoice_hash='', now=None, databa
     now = time.time() if now is None else now
     connection = connect(database)
     try:
-        payments.ensure_charged_column(connection)  # outside the transaction: the ALTER commits
-        connection.execute("BEGIN IMMEDIATE")
-        user = connection.execute("SELECT id FROM users WHERE telegramId = ?", (int(telegram_id),)).fetchone()
-        if user is None:
-            connection.rollback()
-            return False
-        if connection.execute("SELECT 1 FROM payment_history WHERE service_type = ? AND invoice_id = ? LIMIT 1",
-                              (SERVICE_TYPE, str(charge_id))).fetchone() is not None:
-            connection.commit()
-            return False  # credited before: the charge id is the payment's
-        written = connection.execute(
-            "INSERT OR IGNORE INTO payment_history "
-            "(user_id, service_type, invoice_id, invoice_hash, status, amount, datetime, charged) "
-            "VALUES (?, ?, ?, ?, 'paid', ?, ?, ?)",
-            (int(user[0]), SERVICE_TYPE, str(charge_id), str(invoice_hash), int(cents),
-             str(datetime.datetime.fromtimestamp(now)), int(cents))).rowcount
-        if written:
-            connection.execute("INSERT OR IGNORE INTO ai_once (charge_id, user_id, ref, at) VALUES (?, ?, ?, ?)",
-                               (str(charge_id), int(telegram_id), str(ref), now))
-        connection.commit()
-        return bool(written)
-    except BaseException:
-        connection.rollback()
-        raise
+        return payments.credit_purchase(
+            connection, SERVICE_TYPE, telegram_id, charge_id, cents, invoice_hash, now,
+            lambda execute: execute(
+                "INSERT INTO ai_once (charge_id, user_id, ref, at) VALUES (?, ?, ?, ?)",
+                (str(charge_id), int(telegram_id), str(ref), now)))
     finally:
         connection.close()
 
