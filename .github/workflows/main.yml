@@ -46,7 +46,7 @@ jobs:
       - name: HTTP client for the loopback download tests
         run: python3 -m pip install requests
       - name: Parsers of the text a podcast is made from (app/service/studio), as requirements.txt pins them
-        run: python3 -m pip install lxml==6.1.3 pypdf==6.21.4
+        run: python3 -m pip install lxml==6.1.3 pypdf==7.4.2
       - name: Storefront and copy guards
         run: |
           python3 app/service/payment/test_storefront.py
