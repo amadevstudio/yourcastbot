@@ -8,7 +8,7 @@ from app.routes.routes_list import AvailableCommands, AvailableRoutes, Available
 from app.routes.ptypes import ControllerParams
 from app.service.ai import auto as ai_auto, once as ai_once, paid_models, show_ask as ai_show_ask, summary as ai_summary
 from app.service.record.text_format import DESCRIPTION_ACTION, EPISODE_FORMAT_ACTIONS, EPISODE_FORMAT_HINT_ACTION
-from app.service.podcast import episode_search
+from app.service.podcast import episode_search, episode_subscribe
 from app.service.payment import (
     paymentModule,
     patreonPaymentModule,
@@ -111,6 +111,11 @@ class RouteMap:
                 # an episode found by search (app/service/podcast/episode_search.py)
                 episode_search.ACTION: {
                     'method': searchModule.send_found_episode,
+                    'state_independent': True,
+                },
+                # Subscribe under a requested episode (app/service/podcast/episode_subscribe.py)
+                episode_subscribe.ACTION: {
+                    'method': podcastModule.subscribe_from_episode,
                     'state_independent': True,
                 },
                 # Summary under an episode file: the file stays in the chat

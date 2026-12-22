@@ -20,7 +20,8 @@ from lib.telegram.general.errors import media_fetch_failed
 from lib.telegram.general.message_master import message_master, render_messages, MessageStructuresInterface, \
     keyboard_editor, InlineButtonData, outer_sender
 from app.service.record.free_limit import plans_offer
-from app.service.podcast import cover as cover_service
+from app.service.podcast import cover as cover_service, episode_subscribe
+from lib.markup import telegram_html
 from lib.tools.logger import logger
 from app.i18n.messages import get_message, emojiCodes, standartSymbols
 from app.repository.storage import storage
@@ -462,6 +463,64 @@ def construct_channel_message(chat_id, language_code, channel_data=None) -> list
     }]
 
 
+def _over_subscription_limit(data: ControllerParams) -> bool:
+    """One more subscription is over the free limit: said so, with every plan (any plan lifts it)."""
+    db_users = SQLighter(db_path)
+    subs_count = db_users.get_uccs_count_by_tg(data['chat_id'])
+    subscription = db_users.getUserSubscriptionByTg(data['chat_id'])
+    db_users.close()
+
+    if subs_count <= max_subscriptions_without_tariff or (
+            subscription is not None and subscription['tariff_id'] > 0 and subscription['time_left'] > 0):
+        return False
+    # An alert cannot carry a button: a short toast, then the limit as a
+    # message with every plan's invoice one tap away (any plan lifts it).
+    notify(
+        data['callback'], data['message'],
+        get_message("freeLimitReached", data['language_code']).format(
+            limit=max_subscriptions_without_tariff))
+    outer_sender(data['chat_id'], [{
+        'type': 'text',
+        'text': get_message("withoutTariffSubscriptionsLimited", data['language_code']),
+        'reply_markup': plans_offer(data['language_code'], free_bronze=True)[1],
+    }])
+    return True
+
+
+def subscribe_from_episode(data: ControllerParams):
+    """Subscribe under a requested episode (app/service/podcast/episode_subscribe.py): the page's own
+    subscription, without the page. The show's newest episode is not sent: one has just come."""
+    chat_id, language_code = data['chat_id'], data['language_code']
+    tapped = json.loads(data['callback'].data)
+    show = episode_subscribe.channel(channel_id=tapped.get('id'), itunes_id=tapped.get('i'))
+    if show is None and tapped.get('i') is None:  # deleted since
+        notify(data['callback'], data['message'], get_message("parsingError", language_code))
+        return
+    if show is not None and episode_subscribe.follows(chat_id, show['id']):
+        notify(data['callback'], data['message'],
+               get_message("alreadySubscribed", language_code).format(show=telegram_html.plain_text(show['name'])))
+        return
+    if _over_subscription_limit(data):
+        return
+    if show is None:
+        asked = (None, tapped['i'], 'itunes')
+    else:
+        asked = (show['id'], show['itunes_id'] or show['rss_link'], 'itunes' if show['itunes_id'] else 'rss')
+
+    # add_sub writes the podcast page's state: the page open now may be another show's
+    page = copy.deepcopy(storage.get_user_state_data(chat_id, 'podcast'))
+    pc_name, podcast_id = app.service.podcast.subscription.add_sub(chat_id, *asked)
+    if page is None:
+        storage.del_user_state_data(chat_id, 'podcast')
+    elif pc_name is None or page.get('id') != podcast_id and str(page.get('service_id')) != str(asked[1]):
+        storage.set_user_state_data(chat_id, 'podcast', page)
+    if pc_name is None:
+        notify(data['callback'], data['message'], get_message("parsingError", language_code))
+        return
+    notify(data['callback'], data['message'],
+           get_message("yousubscribedto", language_code) % telegram_html.plain_text(pc_name), alert=True)
+
+
 def switch_subscription(data: ControllerParams):
     if data['united_data'] is None or data['callback'] is None:
         notify(
@@ -484,29 +543,8 @@ def switch_subscription(data: ControllerParams):
     updated_state_data: PodcastStateData = (copy.deepcopy(data['united_data'])
                                             | {'subscribed': action})
 
-    # ограничение подписок
-    db_users = SQLighter(db_path)
-    subs_count = db_users.get_uccs_count_by_tg(data['chat_id'])
-    subscription = db_users.getUserSubscriptionByTg(data['chat_id'])
-    db_users.close()
-
-    # если больше максимального, нет тарифа и одновременно действие подписки
-    if subs_count > max_subscriptions_without_tariff \
-            and (
-            subscription is None
-            or not (subscription['tariff_id'] > 0 and subscription['time_left'] > 0)) \
-            and updated_state_data['subscribed']:
-        # An alert cannot carry a button: a short toast, then the limit as a
-        # message with every plan's invoice one tap away (any plan lifts it).
-        notify(
-            data['callback'], data['message'],
-            get_message("freeLimitReached", data['language_code']).format(
-                limit=max_subscriptions_without_tariff))
-        outer_sender(data['chat_id'], [{
-            'type': 'text',
-            'text': get_message("withoutTariffSubscriptionsLimited", data['language_code']),
-            'reply_markup': plans_offer(data['language_code'], free_bronze=True)[1],
-        }])
+    # ограничение подписок: больше максимального, нет тарифа и одновременно действие подписки
+    if updated_state_data['subscribed'] and _over_subscription_limit(data):
         return False
 
     # основная логика

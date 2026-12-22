@@ -670,6 +670,21 @@ screen; under 30%, search was not what stopped them.
 Locks: `python app/service/podcast/test_episode_search.py` (CD gate),
 `python tools/botsim/test_search_episodes.py` (bot requirements).
 
+## Subscribe under an episode
+
+Of 359 newcomers of 21.10-23.11.2026 5% used the bot after a week and 2% after three. Half of the episodes
+requested in 30 days (685 of 1443) were of shows the chat did not follow, and only the show's page subscribed: an
+episode found by search or sent by a friend never shows that page. So under a requested episode "Subscribe" stands
+beside "Next episode" (`app/service/podcast/episode_subscribe.py`, `podcastModule.subscribe_from_episode`,
+2026-12-22) for a show the chat does not follow; user chats, never an automatic delivery. The subscription is the
+page's: the free subscription limit, the trial it starts. It does not send the newest episode (one has just come),
+leaves the podcast page open in the chat as it was, and a second tap says the show is followed already.
+Read it by `recs` taps with action `esub` and `trial_started`. Rule, set before the launch: among the first 100
+chats that requested an episode of a show they do not follow, 10+ subscribe there: keep it and offer more at that
+moment; 0-3: it goes, the row is Next's alone.
+Locks: `python app/service/podcast/test_episode_subscribe.py` (CD gate),
+`python tools/botsim/test_share_link.py` (bot requirements).
+
 ## Adding by link
 
 The menu's long button (`add_by_rss`, route `addChByRss`) opens the link

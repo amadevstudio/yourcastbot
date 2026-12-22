@@ -70,6 +70,7 @@ jobs:
           python3 app/service/podcast/test_cover.py
           python3 app/service/podcast/test_catalog.py
           python3 app/service/podcast/test_episode_search.py
+          python3 app/service/podcast/test_episode_subscribe.py
           python3 app/service/podcast/test_spotify.py
           python3 app/service/podcast/test_apple_episode.py
           python3 app/service/podcast/test_ivoox.py
