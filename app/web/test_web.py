@@ -24,7 +24,7 @@ from app.repository.storage import storage as bot_state  # noqa: E402
 from app.service.ai import summary  # noqa: E402
 from app.service.podcast import catalog, subscription  # noqa: E402
 from app.service.record import request as record_request  # noqa: E402
-from app.web import latest, library, links, rich, server, shows, signin, site, throttle, top  # noqa: E402
+from app.web import ask, latest, library, links, rich, server, shows, signin, site, throttle, top  # noqa: E402
 from db import ai, usage  # noqa: E402
 from db import web as storage  # noqa: E402
 from db.connection import connect_sqlite  # noqa: E402
@@ -438,6 +438,65 @@ def test_send():
             and answer['wait_seconds'] > 0 and len(sent) == before, "the free week is one for the bot and the web")
 
 
+def questions_of(guest, web, chat, path, ref):
+    asked, body = [], {'question': 'What about tea?'}
+    answers = summary.answer, ask.show_ask.answer
+    summary.answer = lambda text, title, show, question, model=None: asked.append(question) or ('Hot, 1:05.', 0.01)
+    ask.show_ask.answer = lambda context, show, question, model=None: ('Tea [E3], more [E1].', 0.02)
+    try:
+        limit = config.ai_questions_per_day[3]
+        sql("INSERT INTO payment_history (user_id, amount, status, service_type, invoice_id) "
+            "SELECT id, 500, 'paid', 'telegramStars', 'web-ask' FROM users WHERE telegramId=7600")
+        _assert(guest.ask('POST', path, body).status_code == 401 and web.ask('POST', path, body).json()['state'] == 'no_chat'
+                and not asked and chat.ask('POST', path, {'question': ''}).status_code == 422, "a question: signed in, with a chat")
+        may = chat.get('/questions').json()
+        _assert(may['state'] == 'ok' and may['left'] == may['limit'] == limit, "as many a day as in the bot")
+        answer = chat.ask('POST', path, body).json()
+        _assert(answer['text'] == 'Hot, 1:05.' and answer['left'] == limit - 1 and asked == ['What about tea?']
+                and usage.count_since(7600, 'ask', 0) == 1, "answered from the transcript and counted once, the bot's count")
+        about = chat.ask('POST', '/shows/i500/ask', body).json()
+        listed = [item['id'] for item in chat.get('/shows/i500/episodes').json()['episodes']]
+        _assert(about['text'] == 'Tea [1], more [2].' and [item['id'] for item in about['cited']] == [listed[2], listed[0]]
+                and about['transcripts'] == 2 and about['descriptions'] > 0, "about the whole show: the episodes it is from")
+        other = path.replace(path.split('/')[4], listed[5])
+        _assert(chat.ask('POST', other, body).json()['state'] == 'no_transcript', "an episode without a transcript: made first")
+
+        def broken(*args, **kwargs):
+            raise ConnectionError('made up')
+        summary.answer = broken
+        _assert(chat.ask('POST', path, body).json()['state'] == 'failed' and usage.count_since(7600, 'ask', 0) == 2
+                and not ask._asking, "no answer: not counted, and the next one can be asked")
+        ask._asking.add(7600)
+        _assert(chat.ask('POST', path, body).json()['state'] == 'failed', "one question of a chat at a time")
+        ask._asking.clear()
+        for _ in range(limit):
+            usage.record_ask(7600, ref, 0)
+        _assert(chat.ask('POST', path, body).json()['state'] == 'limit' and chat.get('/questions').json() == {
+            'state': 'limit', 'left': 0, 'limit': limit}, "past the day's questions: refused")
+        _assert(web.ask('POST', '/shows/c1/ask', body).status_code == 404, "a show that is not theirs: no questions either")
+    finally:
+        summary.answer, ask.show_ask.answer = answers
+
+
+def test_choices():
+    fixture.person(config, 7990)
+    web, chat = Browser(), Browser()
+    web.sign_in('google', sub='chooser')
+    chat.sign_in('telegram', sub='e', id=7990)
+    _assert(chat.get('/shows/i500').json()['in_chat'] is None and chat.ask('PATCH', '/library/i500', {'mark': 5}).status_code == 404,
+            "no mark for a show that is not followed")
+    chat.ask('PUT', '/library/i500')
+    web.ask('PUT', '/library/i500')
+    _assert(chat.get('/shows/i500').json()['in_chat'] == {'files': True, 'mark': None} and web.get('/shows/i500').json()['in_chat'] is None,
+            "followed in the chat: its choices are here")
+    _assert(chat.ask('PATCH', '/library/i500', {'mark': 5}).json() == {'files': True, 'mark': 5}
+            and chat.ask('PATCH', '/library/i500', {'files': False}).json() == {'files': False, 'mark': 5}
+            and [tuple(row) for row in sql('SELECT notify, rate FROM user_channel_cs WHERE user_telegram_id=7990')] == [(0, 5)],
+            "the bot's own mark and switch, each by itself")
+    _assert(chat.ask('PATCH', '/library/i500', {'mark': 0}).json()['mark'] is None
+            and chat.ask('PATCH', '/library/i500', {'mark': 6}).status_code == 422, "a mark taken back; six is none")
+
+
 def test_ai():
     enabled, summary.enabled = summary.enabled, lambda: True
     try:
@@ -486,6 +545,17 @@ def test_ai():
                 and web.get(path.replace('/ai', '/transcript')).json()['text'].startswith('[0:00]'),
                 "made already: free for anyone signed in, as in the bot")
         _assert(guest.get(path.replace('/ai', '/transcript')).status_code == 401, "not for a guest")
+        named = web.get(path.replace('/ai', '/transcript.txt'))
+        _assert(named.headers['content-disposition'].startswith('attachment;') and '[1:05] Tea.' in named.text.split('\n')
+                and episode['audio'] in named.text and guest.get(path.replace('/ai', '/transcript.txt')).status_code == 401,
+                "the transcript as the bot's file")
+        files, real_send = [], library.summaryModule.send_document
+        library.summaryModule.send_document = lambda chat_id, name, body, *args: files.append((chat_id, name)) or True
+        to_chat = path.replace('/ai', '/transcript/send')
+        _assert(chat.ask('POST', to_chat).json()['sent'] and not web.ask('POST', to_chat).json()['sent']
+                and [chat_id for chat_id, _ in files] == [7600], "the same file to the chat")
+        library.summaryModule.send_document = real_send
+        questions_of(guest, web, chat, path.replace('/ai', '/ask'), ref)
     finally:
         summary.enabled = enabled
 
@@ -508,9 +578,9 @@ def test_progress():
 
 def test_latest():
     from app.service.podcast import listening
-    fixture.person(config, 7650)
+    fixture.person(config, 7661)
     browser = Browser()
-    browser.sign_in('telegram', sub='f', id=7650)
+    browser.sign_in('telegram', sub='f', id=7661)
     browser.ask('PUT', '/library/i501')
     row = sql("SELECT id FROM channels WHERE itunes_id=501")[0]
     listening.remember_latest(safe_xml.feed(FEEDS['https://feeds.example/two.xml']).find('channel'), {'id': row[0], 'name': 'Two'})

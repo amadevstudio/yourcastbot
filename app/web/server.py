@@ -12,6 +12,7 @@ import html
 import os
 import secrets
 from typing import Annotated, Literal, Optional
+from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, FastAPI, HTTPException, Path, Query, Request, Response
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse
@@ -21,7 +22,7 @@ from starlette.middleware.gzip import GZipMiddleware
 import config
 from app.i18n.messages import get_language
 from app.service import analytics_events
-from app.web import latest, library, links, rich, shows, signin, top
+from app.web import ask, latest, library, links, rich, shows, signin, top
 from app.web.site import Site, local_path, parse
 from app.web.throttle import Throttle, address_key
 from db import web as storage
@@ -100,6 +101,16 @@ class Span(BaseModel):
     href: Optional[str] = None
 
 
+class InChat(BaseModel):
+    files: bool  # new episodes come to the chat
+    mark: Optional[int] = None
+
+
+class ShowChoice(BaseModel):
+    files: Optional[bool] = None
+    mark: Optional[int] = Field(None, ge=0, le=5)  # 0 takes it back
+
+
 class ShowPage(ShowCard):
     site: str
     genres: list[str]
@@ -107,6 +118,7 @@ class ShowPage(ShowCard):
     count: int
     followed: bool
     share: str  # the link to give a friend: the bot opens it
+    in_chat: Optional[InChat] = None  # followed in the chat with the bot
 
 
 class Position(BaseModel):
@@ -216,6 +228,33 @@ class FileAddress(BaseModel):
 
 class Transcript(BaseModel):
     text: str
+
+
+class Question(BaseModel):
+    question: str = Field(min_length=1, max_length=1000)
+
+
+class Questions(BaseModel):
+    state: Literal['ok', 'off', 'no_chat', 'no_plan', 'limit', 'month', 'failed', 'no_transcript']
+    left: int = 0
+    limit: int = 0
+
+
+class Cited(BaseModel):
+    id: str
+    title: str
+    published: str
+
+
+class Answer(Questions):
+    text: str = ''
+    cited: list[Cited] = []  # [1] in the text is the first
+    transcripts: int = 0
+    descriptions: int = 0
+
+
+class Sent(BaseModel):
+    sent: bool
 
 
 class InitData(BaseModel):
@@ -523,7 +562,11 @@ def show_page(key: ShowKey, who: Anyone) -> ShowPage:
     show = _load(who, key)
     return ShowPage(**_show_card(show), site=show.site, genres=show.genres, count=len(show.episodes),
                     description=rich.paragraphs(show.description), followed=_followed(who, key),
-                    share=links.show(show))
+                    share=links.show(show), in_chat=_in_chat(library.in_chat(who.account, key) if who.account else None))
+
+
+def _in_chat(row) -> Optional[InChat]:
+    return InChat(files=row['files'], mark=row['mark']) if row else None
 
 
 def _episode_card(show, episode, progress) -> dict:
@@ -647,6 +690,53 @@ def transcript(key: ShowKey, episode_id: EpisodeId, who: Member) -> Transcript:
     if text is None:
         raise HTTPException(404, 'not found')
     return Transcript(text=text)
+
+
+@api.get('/shows/{key}/episodes/{episode_id}/transcript.txt', response_class=Response)
+def transcript_file(key: ShowKey, episode_id: EpisodeId, who: Member) -> Response:
+    found = library.transcript_file(*_episode(who, key, episode_id))
+    if found is None:
+        raise HTTPException(404, 'not found')
+    return Response(found[1], media_type='text/plain; charset=utf-8', headers={
+        'Content-Disposition': "attachment; filename=\"transcript.txt\"; filename*=UTF-8''" + quote(found[0], safe='')})
+
+
+@api.post('/shows/{key}/episodes/{episode_id}/transcript/send')
+def send_transcript(key: ShowKey, episode_id: EpisodeId, who: Member) -> Sent:
+    _act(who)
+    return Sent(sent=bool(who.chat_id) and library.send_transcript(who.account, *_episode(who, key, episode_id)))
+
+
+@api.get('/questions')
+def questions(who: Member) -> Questions:
+    return Questions(**ask.left(who.account))
+
+
+def _answered(who, scope, answer) -> Answer:
+    if answer.get('text'):
+        _track(who.account, 'question_answered', {'scope': scope, 'left': answer['left'], 'where': 'web'})
+    return Answer(**answer)
+
+
+@api.post('/shows/{key}/episodes/{episode_id}/ask')
+def ask_episode(key: ShowKey, episode_id: EpisodeId, body: Question, who: Member) -> Answer:
+    _act(who)
+    return _answered(who, 'episode', ask.about_episode(who.account, *_episode(who, key, episode_id), body.question))
+
+
+@api.post('/shows/{key}/ask')
+def ask_show(key: ShowKey, body: Question, who: Member) -> Answer:
+    _act(who)
+    return _answered(who, 'show', ask.about_show(who.account, _load(who, key), body.question))
+
+
+@api.patch('/library/{key}')
+def choose(key: ShowKey, body: ShowChoice, who: Member) -> InChat:
+    _act(who)
+    found = _in_chat(library.choose(who.account, key, body.files, body.mark))
+    if found is None:
+        raise HTTPException(404, 'not found')
+    return found
 
 
 @api.api_route('/{rest:path}', methods=['GET', 'POST', 'PUT', 'PATCH', 'DELETE'], include_in_schema=False)

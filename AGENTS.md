@@ -1360,8 +1360,14 @@ which the server writes, so one build serves any host and path. A host of its ow
   (`public/sw.js` keeps the page). The browser reads the file from the show's host, which must allow it (CORS: 81% of
   135 shows asked on 2026-12-22); our server only says where a file is behind its trackers (`links.resolve`, headers).
 - Share gives the bot's link (`links.py`), as the bot's own Share. The podcast's page in the bot has "Open in the app"
-  (`app/service/web_link.py`: private chats, https only). A sent episode folds the Mini App away: it comes to the chat.
+  (`app/service/web_link.py`: private chats, https only). A sent episode folds the Mini App away: it comes to the chat. So does Share and every button that opens a
+  chat, 300 ms after it asked Telegram (`telegram.ts` `fold`): a newer Telegram leaves the app on top of them.
 - A summary and a transcript are asked for apart; the worker writes its stage (`ai.set_stage`) and the page shows it.
+- Questions (`ask.py`: the tab "Ask" of an episode, "Ask about the podcast" of a show) are the bot's answers under the
+  bot's count (`quota.questions`); one of a chat at a time, one that failed is not counted, no question is kept. An
+  episode's need its transcript. The transcript is a file in a browser (`transcript.txt`); a Mini App has nowhere to
+  save one, so the bot sends it to the chat. A show followed in the chat has the bot's mark and delivery switch
+  (`PATCH /library/<show>`).
 - `/top` is the bot's charts, the same queries (`top.py`). Answers the same for everyone are kept in memory
   (`shows.kept_for`); a cover is asked for again after a month.
 - `/privacy` says what is kept and who else gets what: a change of either is a change of that page, in seven languages.

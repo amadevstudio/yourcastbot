@@ -89,10 +89,16 @@ export function telegramBack(shown: boolean, onBack: () => void): () => void {
   return off;
 }
 
+/** A chat in Telegram; the Mini App folds away before it. */
 export function openTelegram(url: string) {
-  if (sdk) quietly(() => sdk!.openTelegramLink(url));
-  else window.open(url, "_blank", "noopener");
+  if (sdk) {
+    quietly(() => sdk!.openTelegramLink(url));
+    fold();
+  } else window.open(url, "_blank", "noopener");
 }
+
+/** Newer Telegrams open their own screen under the Mini App and leave it on top: it goes, a moment after it asked. */
+const fold = () => setTimeout(closeTelegram, 300);
 
 /** Folds the Mini App away: what comes next is in the chat under it. In a browser nothing happens. */
 export function closeTelegram() {
@@ -109,6 +115,7 @@ export function openBrowser(url: string) {
 export async function share(title: string, url: string): Promise<boolean> {
   if (sdk) {
     quietly(() => sdk!.shareURL(url, title));
+    fold();
     return false;
   }
   if (typeof navigator.share === "function") {

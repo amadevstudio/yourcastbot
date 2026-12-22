@@ -1,14 +1,17 @@
-import { keepPreviousData, useInfiniteQuery, useQuery } from "@tanstack/react-query";
-import { ArrowDownUp, ExternalLink } from "lucide-react";
+import { keepPreviousData, useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { ArrowDownUp, ChevronDown, ExternalLink, MessageCircleQuestion, Star } from "lucide-react";
 import { useDeferredValue, useState } from "react";
 import { useParams } from "react-router-dom";
+import { toast } from "sonner";
 import { FollowButton, ShareButton } from "@/components/actions";
+import { Ask } from "@/components/Ask";
 import { EpisodeRow } from "@/components/EpisodeRow";
 import { More } from "@/components/More";
-import { Bone, Cover, Folded, Problem, RichText, RowBones } from "@/components/parts";
+import { Bone, Cover, Folded, Problem, RichText, RowBones, useProblem } from "@/components/parts";
 import { Button } from "@/components/ui/button";
 import { useText } from "@/i18n";
-import { api, type ShowPage } from "@/lib/api";
+import { api, type InChat as Choice, type ShowPage } from "@/lib/api";
+import { useSettings } from "@/lib/session";
 
 function Episodes({ show }: { show: ShowPage }) {
   const { t, count } = useText();
@@ -26,7 +29,9 @@ function Episodes({ show }: { show: ShowPage }) {
   return (
     <section className="mt-10">
       <div className="mb-2 flex flex-wrap items-center gap-3">
-        <h2 className="me-auto text-xl font-semibold">{count("episodeCount", list.data?.pages[0].count ?? show.count)}</h2>
+        <h2 className="me-auto text-xl font-semibold">
+          {count("episodeCount", list.data?.pages[0].count ?? show.count)}
+        </h2>
         <input
           type="search"
           dir="auto"
@@ -35,7 +40,7 @@ function Episodes({ show }: { show: ShowPage }) {
           onChange={(event) => setTyped(event.target.value)}
           placeholder={t("findEpisode")}
           aria-label={t("findEpisode")}
-          className="h-11 min-w-0 flex-1 rounded-full bg-surface px-5 placeholder:text-ink-soft sm:max-w-64"
+          className="order-last h-11 min-w-0 flex-[1_0_100%] rounded-full bg-surface px-5 placeholder:text-ink-soft sm:order-none sm:max-w-64 sm:flex-1"
         />
         <Button size="sm" onClick={() => setOldestFirst(!oldestFirst)}>
           <ArrowDownUp /> {oldestFirst ? t("oldestFirst") : t("newestFirst")}
@@ -54,9 +59,58 @@ function Episodes({ show }: { show: ShowPage }) {
       ) : (
         <p className="py-10 text-center text-ink-soft">{t("noEpisodes")}</p>
       )}
-      {list.hasNextPage ? (
-        <More busy={list.isFetchingNextPage} onMore={() => void list.fetchNextPage()} />
-      ) : null}
+      {list.hasNextPage ? <More busy={list.isFetchingNextPage} onMore={() => void list.fetchNextPage()} /> : null}
+    </section>
+  );
+}
+
+/** The same choices as on the podcast's page in the bot: a mark, and whether new episodes come to the chat. */
+function InChat({ show, choice }: { show: ShowPage; choice: Choice }) {
+  const { t } = useText();
+  const problem = useProblem();
+  const queries = useQueryClient();
+  const change = useMutation({
+    mutationFn: (next: { files?: boolean; mark?: number }) => api.choose(show.show_key, next),
+    onSuccess: (in_chat) =>
+      queries.setQueryData<ShowPage>(["show", show.show_key], (page) => page && { ...page, in_chat }),
+    onError: (error) => toast.error(problem(error)),
+  });
+  const mark = choice.mark ?? 0;
+  return (
+    <section className="mt-8 flex max-w-3xl flex-col gap-4 rounded-lg bg-surface p-6">
+      <label className="flex min-h-11 items-center justify-between gap-4">
+        <span>
+          <span className="block font-medium">{t("filesToChat")}</span>
+          <span className="block text-sm text-ink-soft">{t("filesToChatNote")}</span>
+        </span>
+        <input
+          type="checkbox"
+          role="switch"
+          checked={choice.files}
+          disabled={change.isPending}
+          onChange={(event) => change.mutate({ files: event.target.checked })}
+          className="relative h-7 w-12 shrink-0 cursor-pointer appearance-none rounded-full bg-ink-soft transition-colors before:absolute before:start-1 before:top-1 before:size-5 before:rounded-full before:bg-paper before:transition-[inset-inline-start] checked:bg-brand checked:before:start-6 disabled:opacity-50"
+        />
+      </label>
+      <div role="radiogroup" aria-label={t("yourMark")} className="flex flex-wrap items-center justify-between gap-x-4">
+        <span className="font-medium">{t("yourMark")}</span>
+        <span dir="ltr" className="-me-2 flex">
+          {[1, 2, 3, 4, 5].map((value) => (
+            <button
+              key={value}
+              type="button"
+              role="radio"
+              aria-checked={mark === value}
+              aria-label={String(value)}
+              disabled={change.isPending}
+              onClick={() => change.mutate({ mark: mark === value ? 0 : value })}
+              className="flex size-11 items-center justify-center"
+            >
+              <Star className={value <= mark ? "size-6 fill-brand text-brand" : "size-6 text-ink-soft"} />
+            </button>
+          ))}
+        </span>
+      </div>
     </section>
   );
 }
@@ -64,6 +118,8 @@ function Episodes({ show }: { show: ShowPage }) {
 export function Show() {
   const { t } = useText();
   const { show: key = "" } = useParams();
+  const { data: settings } = useSettings();
+  const [asking, setAsking] = useState(false);
   const page = useQuery({ queryKey: ["show", key], queryFn: () => api.show(key) });
   if (page.isPending)
     return (
@@ -112,6 +168,25 @@ export function Show() {
             <RichText lines={show.description} />
           </Folded>
         </div>
+      ) : null}
+      {show.in_chat ? <InChat key={"chat" + key} show={show} choice={show.in_chat} /> : null}
+      {settings?.ai ? (
+        <section className="mt-8 max-w-3xl">
+          <button
+            type="button"
+            aria-expanded={asking}
+            onClick={() => setAsking(!asking)}
+            className="flex min-h-11 items-center gap-2 text-xl font-semibold"
+          >
+            <MessageCircleQuestion className="size-5 text-link" /> {t("askShow")}
+            <ChevronDown className={asking ? "size-5 rotate-180" : "size-5"} />
+          </button>
+          {asking ? (
+            <div className="mt-4">
+              <Ask key={key} show={key} />
+            </div>
+          ) : null}
+        </section>
       ) : null}
       <Episodes key={key} show={show} />
     </>
