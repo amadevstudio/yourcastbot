@@ -28,6 +28,61 @@ const STATUS: Record<
   cancel_requested: { label: "останавливаем…", tone: "mute" },
 };
 
+/** The bot's languages (app/i18n), and Telegram's codes of each. */
+const LANGUAGES = [
+  ["ru", "Русский"],
+  ["es", "Español"],
+  ["pt-BR", "Português"],
+  ["he", "עברית"],
+  ["fa", "فارسی"],
+  ["de", "Deutsch"],
+  ["en", "English"],
+] as const;
+const ofLanguage = (lang: string, code: string) => code.toLowerCase().split("-")[0] === lang.toLowerCase().split("-")[0];
+
+type Texts = Record<string, string>;
+
+/** Texts of one thing in the languages; "" is for everyone else. */
+function ByLanguage({ label, hint, values, onChange, counts, short }: {
+  label: string;
+  hint: string;
+  values: Texts;
+  onChange: (values: Texts) => void;
+  counts?: Texts;
+  short?: boolean;
+}) {
+  const [open, setOpen] = useState("");
+  const tabs = [["", "Все остальные"], ...LANGUAGES] as const;
+  const Box = short ? Input : Textarea;
+  return (
+    <Field label={label} hint={hint}>
+      <div className="mb-2 flex flex-wrap gap-1.5">
+        {tabs.map(([lang, name]) => (
+          <button
+            key={lang}
+            type="button"
+            aria-pressed={open === lang}
+            onClick={() => setOpen(lang)}
+            className={`rounded-md border px-2.5 py-1 text-xs ${
+              open === lang ? "border-zinc-300 text-zinc-100" : "border-zinc-700 text-zinc-400"
+            }`}
+          >
+            {values[lang]?.trim() ? "● " : ""}
+            {name}
+            {counts?.[lang] ? ` ${counts[lang]}` : ""}
+          </button>
+        ))}
+      </div>
+      <Box
+        dir="auto"
+        value={values[open] ?? ""}
+        placeholder={open ? "Пусто: уйдёт текст для всех остальных" : ""}
+        onChange={(e) => onChange({ ...values, [open]: e.target.value })}
+      />
+    </Field>
+  );
+}
+
 function statusOf(value: string) {
   return STATUS[value] || { label: value, tone: "default" as const };
 }
@@ -76,6 +131,9 @@ function JobCard({ job }: { job: MailJob }) {
             ? `Список: ${job.recipients_text}`
             : "Всем, кого набрала очередь"}
         {job.language ? ` · язык ${job.language}` : ""}
+        {job.languages?.length ? ` · тексты: ${job.languages.join(", ")} и общий` : ""}
+        {job.button ? ` · кнопка "${job.button.texts[""]}"` : ""}
+        {job.private_only ? " · только личные чаты" : ""}
         {job.created_by ? ` · ${job.created_by}` : ""}
         {job.created_at ? ` · ${formatWhen(job.created_at)}` : ""}
       </Hint>
@@ -189,6 +247,24 @@ export default function Send() {
   const [language, setLanguage] = useState("");
   const [recipients, setRecipients] = useState("");
   const [error, setError] = useState("");
+  const [texts, setTexts] = useState<Texts>({});
+  const [buttonUrl, setButtonUrl] = useState("");
+  const [buttonTexts, setButtonTexts] = useState<Texts>({});
+  const [privateOnly, setPrivateOnly] = useState(true);
+  const counts = useMemo(
+    () =>
+      Object.fromEntries(
+        LANGUAGES.map(([lang]) => [
+          lang,
+          String(
+            (stats.data?.by_lang ?? [])
+              .filter((item) => ofLanguage(lang, item.lang ?? ""))
+              .reduce((sum, item) => sum + item.count, 0) || "",
+          ),
+        ]),
+      ),
+    [stats.data],
+  );
 
   const allCount = useMemo(() => {
     if (!stats.data) return null;
@@ -215,6 +291,20 @@ export default function Send() {
     e.preventDefault();
     setError("");
     const form = new FormData(e.currentTarget);
+    const { "": message = "", ...own } = texts;
+    if (!message.trim()) {
+      setError("Нужен текст для всех остальных");
+      return;
+    }
+    form.set("message", message);
+    form.set(
+      "variants",
+      JSON.stringify({
+        texts: own,
+        private_only: privateOnly,
+        ...(buttonUrl.trim() ? { button: { url: buttonUrl.trim(), texts: buttonTexts } } : {}),
+      }),
+    );
     if (!toCreator && !String(form.get("recipients_identifiers") || "").trim()) {
       const n = allCount != null ? String(allCount) : "всем живым";
       const ok = window.confirm(
@@ -261,12 +351,19 @@ export default function Send() {
         </div>
         <Card>
           <form className="space-y-4" onSubmit={onSubmit}>
-            <Field
+            <ByLanguage
               label="Сообщение"
-              hint="Текст, который уйдёт в Telegram. Если есть файл — это подпись к первому вложению."
-            >
-              <Textarea name="message" required />
+              hint="Каждый получит текст на языке, на котором с ним говорит бот. Нет текста на его языке: придёт текст для всех остальных. Если есть файл, это подпись к первому вложению."
+              values={texts}
+              onChange={setTexts}
+              counts={counts}
+            />
+            <Field label="Кнопка" hint="Адрес https под сообщением. Пусто: без кнопки. Адрес веб-приложения откроется прямо в Telegram.">
+              <Input value={buttonUrl} onChange={(e) => setButtonUrl(e.target.value)} placeholder="https://" />
             </Field>
+            {buttonUrl.trim() ? (
+              <ByLanguage label="Текст кнопки" hint="До 64 знаков." values={buttonTexts} onChange={setButtonTexts} short />
+            ) : null}
             <Field
               label="Разметка"
               hint="HTML: <b>, <i>, <a href>, <code>, <pre>. Markdown: *жирный*, _курсив_, `код`. Сломанные теги Telegram не отправит."
@@ -305,9 +402,21 @@ export default function Send() {
               <span>
                 Только создателю
                 <Hint>
-                  Безопасный тест: сообщение уйдёт вам, очередь и вложения
-                  проверятся, рассылки по базе не будет.
+                  Безопасный тест: вам придёт каждый язык отдельным сообщением,
+                  рассылки по базе не будет.
                 </Hint>
+              </span>
+            </label>
+            <label className="flex items-start gap-2 text-sm">
+              <input
+                className="mt-1"
+                type="checkbox"
+                checked={privateOnly}
+                onChange={(e) => setPrivateOnly(e.target.checked)}
+              />
+              <span>
+                Только личные чаты
+                <Hint>Без групп. Каналы и супергруппы не получают рассылку никогда.</Hint>
               </span>
             </label>
             <Field

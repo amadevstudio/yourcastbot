@@ -19,7 +19,7 @@ from pydantic import BaseModel, Field
 from starlette.middleware.base import BaseHTTPMiddleware
 
 import config
-from app.admin_web import auth, diag, economics, mail_jobs, plan_table, product, queries, webhooks
+from app.admin_web import auth, diag, economics, mail_jobs, mail_variants, plan_table, product, queries, webhooks
 from app.service.plan import channels as channel_plan, features as plan_features, rates as ai_rates
 from db import plan_grants
 from lib.tools.logger import logger, redact
@@ -438,6 +438,7 @@ def mail_create(
         to_creator_only: str = Form("true"),
         recipients_identifiers: str = Form(""),
         language: str = Form(""),
+        variants: str = Form(""),
         attachments: list[UploadFile] = File(default=[]),
         admin: dict = Depends(current_admin)):
     if not message.strip():
@@ -448,9 +449,14 @@ def mail_create(
         raise HTTPException(status_code=400, detail="too many files")
     if files and attachment_type not in ("image", "audio"):
         raise HTTPException(status_code=400, detail="attachment type required")
-    refused = mail_jobs.too_long(message, parse_mode, with_files=bool(files))
-    if refused:
-        raise HTTPException(status_code=400, detail=refused)
+    try:
+        written = mail_variants.read(variants)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    for lang, text in [("", message), *written["texts"].items()]:
+        refused = mail_jobs.too_long(text, parse_mode, with_files=bool(files))
+        if refused:
+            raise HTTPException(status_code=400, detail="%s: %s" % (lang, refused) if lang else refused)
 
     # Stage in a private folder, with no SQLite writer lock or runnable job
     # while the upload is incomplete. Only the INSERT publishes the files.
@@ -487,6 +493,7 @@ def mail_create(
             recipients_text=recipients_identifiers,
             language=language.strip() or None,
             created_by=admin["mail"],
+            variants=written,
         )
         cleanup.pop_all()
     logger.log(

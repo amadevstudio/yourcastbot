@@ -64,6 +64,50 @@ class AdminMailerTests(unittest.TestCase):
             mailer.mailer_loop(database=self.database, stop_after=1)
         return calls, mail_jobs.get_job(job["id"], database=self.database)
 
+    def test_texts_by_language_with_a_button(self):
+        from app.admin_web import mail_variants
+        with closing(sqlite3.connect(self.database)) as con, con:
+            con.execute("ALTER TABLE users ADD COLUMN lang TEXT")
+            for tgid, lang in ((101, "ru"), (102, "pt-br"), (103, "uz"), (104, None)):
+                con.execute("UPDATE users SET lang=? WHERE telegramId=?", (lang, tgid))
+            con.execute("INSERT INTO users (telegramId, lang) VALUES (-500, 'ru')")
+            con.execute("DELETE FROM users WHERE telegramId BETWEEN 105 AND 109")
+        written = mail_variants.read(json.dumps({
+            "texts": {"ru": "Привет", "pt-BR": "Olá", "es": " "}, "private_only": True,
+            "button": {"url": "https://listen.example/top", "texts": {"": "Open", "ru": "Открыть"}}}))
+        self.assertEqual(set(written["texts"]), {"ru", "pt-BR"})  # a blank text is no text
+        got = []
+
+        def send(tgid, message, *_, markup=None):
+            button = json.loads(markup.to_json())["inline_keyboard"][0][0] if markup else None
+            got.append((tgid, message, button))
+            return True, None
+
+        def broadcast(**kwargs):
+            got.clear()
+            job = mail_jobs.enqueue(message="Hello", variants=written, database=self.database, **kwargs)
+            with patch.object(mailer.config, "web_base_url", "https://listen.example"), \
+                    patch.object(mailer.config, "creatorId", 101):
+                mailer.mailer_loop(database=self.database, send_fn=send, stop_after=1)
+            return job["id"], [item for item in got if item[2]]
+
+        job_id, sent = broadcast(to_creator_only=False)
+        self.assertEqual([(tgid, message, button["text"]) for tgid, message, button in sent], [
+            (101, "Привет", "Открыть"), (102, "Olá", "Open"), (103, "Hello", "Open"), (104, "Hello", "Open")])
+        self.assertEqual(sent[0][2]["web_app"], {"url": "https://listen.example/top"})  # never the group -500
+        shown = mail_jobs.public(mail_jobs.get_job(job_id, self.database))
+        self.assertEqual((shown["languages"], shown["button"]["texts"][""], shown["private_only"]), (["pt-BR", "ru"], "Open", True))
+        self.assertNotIn("recipients_json", shown)
+        _, sent = broadcast(to_creator_only=True)
+        self.assertEqual([message for _, message, _ in sent], ["Hello", "Привет", "Olá"])  # the test: every language
+        group = json.loads(mail_variants.markup(written, "ru", -500).to_json())["inline_keyboard"][0][0]
+        self.assertEqual((group.get("url"), group.get("web_app")), ("https://listen.example/top", None))
+        for wrong in ({"texts": {"xx": "a"}}, {"button": {"url": "http://a.example", "texts": {"": "a"}}},
+                      {"button": {"url": "https://a.example", "texts": {"ru": "a"}}},
+                      {"button": {"url": "https://a.example", "texts": {"": "a" * 65}}}, [], "x"):
+            with self.assertRaises(ValueError):
+                mail_variants.read(json.dumps(wrong))
+
     def test_bad_recipient_does_not_stop_broadcast_and_channel_is_skipped(self):
         calls, done = self.run_broadcast("101,@channel_handle,-100999,102")
         self.assertEqual(calls, [101, 102])

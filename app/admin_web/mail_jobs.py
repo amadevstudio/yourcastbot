@@ -13,6 +13,7 @@ from datetime import datetime, timezone
 from typing import Any, Optional
 
 import config
+from app.admin_web import mail_variants
 from app.admin_web.dbutil import connect, row_to_dict
 from db.user_status import mark_user_deleted
 from lib.telegram.general.delivery_errors import DeliveryReason
@@ -112,6 +113,8 @@ def _migrate_columns(conn) -> None:
         conn.execute(
             "ALTER TABLE admin_mail_jobs "
             "ADD COLUMN recipients_json TEXT NOT NULL DEFAULT '[]'")
+    if "variants_json" not in cols:  # app/admin_web/mail_variants.py
+        conn.execute("ALTER TABLE admin_mail_jobs ADD COLUMN variants_json TEXT NOT NULL DEFAULT '{}'")
     if "pending_delivery" not in cols:
         conn.execute("ALTER TABLE admin_mail_jobs ADD COLUMN pending_delivery TEXT")
     if "reason_code" not in {row[1] for row in conn.execute("PRAGMA table_info(admin_mail_events)")}:
@@ -152,15 +155,16 @@ def enqueue(
         recipients_text: str = "",
         language: Optional[str] = None,
         created_by: Optional[str] = None,
-        database: Optional[str] = None) -> dict[str, Any]:
+        database: Optional[str] = None,
+        variants: Optional[dict] = None) -> dict[str, Any]:
     ensure_table(database)
     conn = connect(database)
     try:
         cur = conn.execute(
             "INSERT INTO admin_mail_jobs ("
             "status, message, parse_mode, attachment_type, attachments_json, "
-            "to_creator_only, recipients_text, language, created_by"
-            ") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            "to_creator_only, recipients_text, language, created_by, variants_json"
+            ") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             (
                 STATUS_QUEUED,
                 message,
@@ -171,6 +175,7 @@ def enqueue(
                 recipients_text or "",
                 language or None,
                 created_by,
+                json.dumps(variants or {}, ensure_ascii=False),
             ),
         )
         # Prepare the response before publishing. The caller still owns (and
@@ -526,6 +531,10 @@ def public(job: Optional[dict[str, Any]]) -> Optional[dict[str, Any]]:
         return None
     shown = dict(job)
     shown.pop("attachments_json", None)
+    shown.pop("recipients_json", None)  # thousands of chat ids nobody reads there
+    variants = mail_variants.read(shown.pop("variants_json", None))
+    shown["languages"], shown["button"] = sorted(variants["texts"]), variants.get("button")
+    shown["private_only"] = variants["private_only"]
     shown["attachments"] = [{"filename": item.get("filename")} if isinstance(item, dict) else {"filename": None}
                             for item in job.get("attachments") or []]
     return shown

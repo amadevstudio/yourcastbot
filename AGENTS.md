@@ -1143,6 +1143,9 @@ Rules:
   lock asks; channels and supergroups are skipped. The API shows a job's
   files by name, never their path, and a done or failed job removes its
   folder under `tmp/admin_mail` (a paused one may resume).
+  A job may hold a text per language and a button (`mail_variants.py`, `variants_json`): each chat reads the text of
+  the language the bot speaks to it, the plain `message` is everyone else's; a test to the creator is every language,
+  one message each; `private_only` leaves groups out; a button to the web app opens as a Mini App.
   Lock: `python app/admin_web/test_mailer.py`.
 
 ## /usersCount

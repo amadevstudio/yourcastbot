@@ -8,7 +8,7 @@ import time
 from typing import Callable, Optional
 
 import config
-from app.admin_web import mail_jobs
+from app.admin_web import mail_jobs, mail_variants
 from db.sqliteAdapter import SQLighter
 from lib.telegram.general.delivery_errors import (
     DeliveryReason, PRIVATE_USER_UNAVAILABLE, api_retry_after, confirmed_delivery_reason,
@@ -101,6 +101,9 @@ def process_job(job: dict, database=None, send_fn: Optional[SendFn] = None):
     attachment_type = job.get("attachment_type") or ""
     attachments = job.get("attachments") or []
     message = job.get("message") or ""
+    variants = mail_variants.of(job)
+    tests = mail_variants.tests(variants) if job.get("to_creator_only") else []
+    languages = _languages(recipients, database) if len(mail_variants.tests(variants)) > 1 and not tests else {}
     cursor = int(job.get("cursor_index") or 0)
     sent = int(job.get("sent") or 0)
     failed = int(job.get("failed") or 0)
@@ -140,16 +143,20 @@ def process_job(job: dict, database=None, send_fn: Optional[SendFn] = None):
             if not recipient:
                 ok, error = False, "Invalid Telegram recipient ID (expected a nonzero integer)"
             else:
+                lang = tests[i] if i < len(tests) else languages.get(recipient, "")
+                body = mail_variants.text(message, variants, lang)
+                markup = mail_variants.markup(variants, lang, recipient)
+                extra = {"markup": markup} if markup else {}
                 pending = mail_jobs.begin_delivery(job_id, tgid, i, database)
                 if pending is None:
                     if mail_jobs.is_cancel_requested(job_id, database=database):
                         mail_jobs.finish(job_id, mail_jobs.STATUS_PAUSED, "paused", database=database)
                     return
                 if send_fn is None and file_ids:
-                    ok, error = telegram_send(recipient, message, parse_mode, attachments,
-                                              attachment_type, file_ids=file_ids)
+                    ok, error = telegram_send(recipient, body, parse_mode, attachments,
+                                              attachment_type, file_ids=file_ids, **extra)
                 else:
-                    ok, error = send(recipient, message, parse_mode, attachments, attachment_type)
+                    ok, error = send(recipient, body, parse_mode, attachments, attachment_type, **extra)
             if ok:
                 sent += 1
                 refused = 0
@@ -203,8 +210,9 @@ def _frozen_recipients(job: dict, database=None) -> list:
 
 
 def _recipients(job: dict, database=None) -> list:
+    variants = mail_variants.of(job)
     if job.get("to_creator_only"):
-        return [config.creatorId]
+        return [config.creatorId] * len(mail_variants.tests(variants))
     raw = (job.get("recipients_text") or "").strip()
     if raw:
         items = []
@@ -221,7 +229,17 @@ def _recipients(job: dict, database=None) -> list:
         users = db.get_all_users(language=language)
     finally:
         db.close()
-    return [u["telegramId"] for u in users]
+    return [u["telegramId"] for u in users if not variants["private_only"] or int(u["telegramId"]) > 0]
+
+
+def _languages(recipients, database=None) -> dict:
+    """{chat: the language the bot speaks to it}, read when the sending starts or goes on."""
+    db = SQLighter(_db_path(database))
+    try:
+        known = {str(user["telegramId"]): user["lang"] for user in db.get_all_users(include_deleted=True)}
+    finally:
+        db.close()
+    return {int(tgid): mail_variants.language(known.get(str(tgid))) for tgid in recipients if str(tgid) in known}
 
 
 def _cache_file_ids(attachments: list, attachment_type: str) -> list:
@@ -263,19 +281,22 @@ def _on_flood_wait(call, retries):
 def telegram_send(
         tgid: int, message: str, parse_mode: str, attachments: list,
         attachment_type: str, retries: int = FLOOD_RETRIES,
-        file_ids: Optional[list] = None) -> tuple[bool, SendError]:
+        file_ids: Optional[list] = None, markup=None) -> tuple[bool, SendError]:
     try:
         bot = _bot()
         mode = _parse_mode(parse_mode)
         kwargs = {"parse_mode": mode} if mode else {}
         if not file_ids and (not attachments or not attachment_type):
-            _on_flood_wait(lambda: bot.send_message(tgid, message, **kwargs), retries)
+            _on_flood_wait(lambda: bot.send_message(tgid, message, **kwargs, **({"reply_markup": markup} if markup else {})),
+                           retries)
             return True, None
         send = bot.send_audio if attachment_type == "audio" else bot.send_photo
         for index, item in enumerate(file_ids or attachments):
             extra = dict(kwargs)
             if index == 0 and message:
                 extra["caption"] = message
+            if index == 0 and markup:
+                extra["reply_markup"] = markup
 
             def send_part():
                 if file_ids:
