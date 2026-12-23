@@ -1029,8 +1029,9 @@ About one new connection in 40 from the server to api.telegram.org never opens
 pyTelegramBotAPI waited 15 s for it and gave up: the bot looked dead and the
 answer was lost. `lib/telegram/bot_session.py` waits 2 s (the TLS handshake too) and connects again, up
 to 4 times; only the connecting is repeated, never a request that was sent. Once open, the request is sent under
-the client's own 15 s (`SEND_TIMEOUT`): under the 2 s an upload that stood still for a moment was refused, and the
-agent sent the file without its text's format (8 sends on 2026-12-22/23).
+the client's own 15 s (`SEND_TIMEOUT`), the time for the whole body (TLS writes it with one deadline, not one per
+silence): under the 2 s every file past ~30 MB was refused, and the agent sent it later, some without their text's
+format (9 sends on 2026-12-22/23).
 Every `TeleBot` made installs it. Lock: `python lib/telegram/test_bot_session.py` (CD gate).
 
 ## Circle pace
@@ -1332,6 +1333,8 @@ A browser and a Telegram Mini App (`app/web`, the role `web`, port 8766; the pag
 call, 2026-12-22). Off until config `web_base_url`, the one place its address is set: no process
 (`process_supervisor.roles_to_run`), no menu button, no build at a deploy. The page's links are relative to `<base>`,
 which the server writes, so one build serves any host and path. A host of its own, never the admin's.
+`web_other_urls` (2026-12-23: a name some networks did not open): the same app at more hosts; a request belongs to the
+one it came to (`site.at_host`), with its own cookies, and takes writes of that host's own pages only.
 
 - Python, not Node: the click limit, the catalog, subscriptions, the trial and the outbox are Python, and a second copy
   of them would drift. The web process never imports a Telegram client: `recsModule` and `send_record_helper` log the

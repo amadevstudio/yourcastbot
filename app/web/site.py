@@ -1,6 +1,7 @@
 # -*- coding: utf-8 -*-
 """The app's address, from one setting (config.web_base_url), and all that follows from it: the path it is
-served under, its cookies, the origin its writes must come from, the redirect address of a sign-in."""
+served under, its cookies, the origin its writes must come from, the redirect address of a sign-in.
+config.web_other_urls are more hosts of the same app: each request belongs to the one it came to."""
 from typing import NamedTuple
 from urllib.parse import urlsplit
 
@@ -35,6 +36,25 @@ def parse(url) -> Site:
     default = {'http': 80, 'https': 443}[parts.scheme]
     host = parts.hostname + ('' if parts.port in (None, default) else ':%d' % parts.port)
     return Site('%s://%s' % (parts.scheme, host), parts.path.rstrip('/'))
+
+
+def parse_all(url, others=()) -> tuple:
+    """The main address first. The others differ by the host only: one page is mounted at one path."""
+    sites = [parse(url)]
+    if isinstance(others, str):
+        raise ValueError('webOtherUrls is a list of addresses')
+    for other in map(parse, others):
+        if (other.path, other.secure) != (sites[0].path, sites[0].secure):
+            raise ValueError('webOtherUrls must have the scheme and the path of webBaseUrl')
+        if other not in sites:
+            sites.append(other)
+    return tuple(sites)
+
+
+def at_host(sites, host) -> Site:
+    """The address a request came to, among ours; the main one for a name we do not know."""
+    host = str(host or '').lower()
+    return next((site for site in sites if urlsplit(site.origin).netloc == host), sites[0])
 
 
 def local_path(value) -> str:
