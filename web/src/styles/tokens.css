@@ -27,6 +27,7 @@
   --side-width: 15rem;
   --player-height: 4.5rem;
   --tabs-height: 3.5rem;
+  --tab-text: min(0.75rem, 3vw); /* six words side by side on a phone 320 wide */
 
   /* what the phone and Telegram draw over the page: the status bar, the round corners, the home line */
   --top-inset: calc(max(env(safe-area-inset-top, 0px), var(--tg-viewport-safe-area-inset-top, 0px)) + var(--tg-viewport-content-safe-area-inset-top, 0px));

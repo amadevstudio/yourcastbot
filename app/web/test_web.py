@@ -895,6 +895,7 @@ def test_page():
 def test_off_by_default():
     from app.controller.builders import menuModule
     from app.core.process_supervisor import ROLES, roles_to_run
+    from app.i18n import web_app
     config.web_base_url = ''
     fixture.person(config, 7800)
 
@@ -918,9 +919,15 @@ def test_off_by_default():
             and in_app({'id': 77, 'service_name': 'rss', 'service_id': 'https://x'}) == ['https://listen.example/show/c77']
             and in_app({'id': 5, 'service_name': 'itunes', 'service_id': 500}, -100) == [],
             "a podcast's page in the bot opens the same show in the app, never in a group")
+    from app.controller.builders import helpModule
+    _assert(all('/menu' in web_app.TRANSLATIONS['helpApp'][lang]['ro_msg']
+                and web_app.TRANSLATIONS['helpApp'][lang]['ro_msg'] in helpModule.get_help_message(lang)
+                for lang in web_app.LANGS), "/help says how to open the app, in every language")
     config.web_base_url = 'http://localhost:8766'
     _assert(buttons() == [], "an address Telegram would refuse is no button")
     config.web_base_url = ''
+    _assert(web_app.TRANSLATIONS['helpApp']['en']['ro_msg'] not in helpModule.get_help_message('en'),
+            "no app: /help says nothing of it")
 
 
 def test_no_telegram_client():
