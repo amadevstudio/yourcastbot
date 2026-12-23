@@ -11,8 +11,11 @@ from __future__ import annotations
 import html
 import os
 import secrets
+import threading
+from contextlib import contextmanager
 from typing import Annotated, Literal, Optional
 from urllib.parse import quote
+from weakref import WeakValueDictionary
 
 from fastapi import APIRouter, Depends, FastAPI, HTTPException, Path, Query, Request, Response
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse
@@ -35,6 +38,7 @@ LANGUAGES = ('en', 'ru', 'pt-BR', 'es', 'de', 'he', 'fa')
 Language = Literal['en', 'ru', 'pt-BR', 'es', 'de', 'he', 'fa']
 INIT_DATA_GRACE = 30  # the same initData again this soon is an answer lost on the way, not a replay
 MAX_SECONDS = 7 * 86400
+TURN_SECONDS = 15
 TELEGRAM_FRAMES = 'https://web.telegram.org https://*.web.telegram.org'
 CHAT_COMMAND = 'src_web'  # /start's source (welcomeModule): who came from the web app
 
@@ -350,6 +354,24 @@ def _act(who: Visitor):
         raise HTTPException(429, 'slow down')
 
 
+_turns: WeakValueDictionary = WeakValueDictionary()  # account -> its lock, while someone holds it
+_turns_lock = threading.Lock()
+
+
+@contextmanager
+def _turn(who: Visitor):
+    """What a limit counts (a click, hours of AI, a free show) is asked for by one request of a person at a time, as the
+    bot takes a chat's taps one by one (UserGate): two at once would both pass on the last one."""
+    with _turns_lock:
+        lock = _turns.setdefault(who.key, threading.Lock())
+    if not lock.acquire(timeout=TURN_SECONDS):
+        raise HTTPException(429, 'slow down')
+    try:
+        yield
+    finally:
+        lock.release()
+
+
 def _load(who: Visitor, key) -> shows.Show:
     if not shows.cached(key) and not feeds.allow(who.key):
         raise HTTPException(429, 'slow down')
@@ -617,7 +639,9 @@ def my_library(who: Member) -> Library:
 @api.put('/library/{key}')
 def follow(key: ShowKey, who: Member) -> FollowResult:
     _act(who)
-    result = library.follow(who.account, _load(who, key))
+    show = _load(who, key)
+    with _turn(who):
+        result = library.follow(who.account, show)
     if result == library.ADDED:
         _track(who.account, 'web_follow')
     return FollowResult(result=result)
@@ -653,7 +677,8 @@ def send(key: ShowKey, episode_id: EpisodeId, who: Member) -> SendResult:
         return SendResult(result='no_chat')
     _act(who)
     show, episode = _episode(who, key, episode_id)
-    queued = library.send(who.account, show, episode.id)
+    with _turn(who):
+        queued = library.send(who.account, show, episode.id)
     if queued.hit is not None:
         return SendResult(result='limit', limit=queued.hit.limit, count=queued.hit.count,
                           wait_seconds=int(queued.hit.wait))
@@ -672,7 +697,8 @@ def ai_state(key: ShowKey, episode_id: EpisodeId, who: Member) -> AiState:
 def ask_ai(key: ShowKey, episode_id: EpisodeId, who: Member, kind: Literal['summary', 'transcript'] = 'summary') -> AiState:
     _act(who)
     show, episode = _episode(who, key, episode_id)
-    state = library.ask_ai(who.account, show, episode, kind)
+    with _turn(who):
+        state = library.ask_ai(who.account, show, episode, kind)
     return AiState(**{**library.ai_state(who.account, episode), '%s_state' % kind: state})
 
 
