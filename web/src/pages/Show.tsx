@@ -151,7 +151,7 @@ export function Show() {
           {show.genres.length ? <p className="mt-1 text-sm text-ink-soft">{show.genres.join(" · ")}</p> : null}
           <div className="mt-4 flex flex-wrap gap-2">
             <FollowButton show={show} followed={show.followed} />
-            <ShareButton title={show.title} link={show.share} />
+            <ShareButton title={show.title} link={show.share} show={key} />
             {show.site ? (
               <Button asChild look="outline" size="icon">
                 <a href={show.site} target="_blank" rel="noopener noreferrer" aria-label={t("website")}>

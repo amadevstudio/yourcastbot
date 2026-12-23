@@ -1360,8 +1360,13 @@ which the server writes, so one build serves any host and path. A host of its ow
   (`public/sw.js` keeps the page). The browser reads the file from the show's host, which must allow it (CORS: 81% of
   135 shows asked on 2026-12-22); our server only says where a file is behind its trackers (`links.resolve`, headers).
 - Share gives the bot's link (`links.py`), as the bot's own Share. The podcast's page in the bot has "Open in the app"
-  (`app/service/web_link.py`: private chats, https only). A sent episode folds the Mini App away: it comes to the chat. So does Share and every button that opens a
-  chat, 300 ms after it asked Telegram (`telegram.ts` `fold`): a newer Telegram leaves the app on top of them.
+  (`app/service/web_link.py`: private chats, https only).
+- Inside Telegram Share is Telegram's own dialog (`shareMessage` with a message the server prepared for that person,
+  `links.prepare`): it folds the app away while a chat is chosen and brings it back; an older Telegram or a refused
+  message shares the link. Never close the app for a share (the owner's call, 2026-12-23: fold, not kill). Telegram has
+  no command to fold: what leads to a chat asks for the chat, Android folds the app itself, and only where the app is
+  still in front (iOS) it is closed (`telegram.ts` `fold`), not while something plays after a send, and opened within
+  an hour it stands on the screen it was closed on (`comeBack`).
 - A summary and a transcript are asked for apart; the worker writes its stage (`ai.set_stage`) and the page shows it.
 - Questions (`ask.py`: the tab "Ask" of an episode, "Ask about the podcast" of a show) are the bot's answers under the
   bot's count (`quota.questions`); one of a chat at a time, one that failed is not counted, no question is kept. An

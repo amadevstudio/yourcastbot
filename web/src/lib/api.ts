@@ -99,6 +99,8 @@ export const api = {
     new URL(`api${episodePath(show, episode)}/transcript.txt`, document.baseURI).href,
   sendTranscript: (show: string, episode: string) =>
     call<Schemas["Sent"]>("POST", episodePath(show, episode) + "/transcript/send"),
+  prepareShare: (show: string, episode?: string) =>
+    call<Schemas["Prepared"]>("POST", `/shows/${show}/share${episode ? `?episode=${episode}` : ""}`),
   questions: () => call<Questions>("GET", "/questions"),
   ask: (show: string, episode: string | undefined, question: string) =>
     call<Answer>("POST", (episode ? episodePath(show, episode) : `/shows/${show}`) + "/ask", { question }),

@@ -6,6 +6,7 @@ import { Layout } from "@/components/Layout";
 import { Notice } from "@/components/parts";
 import { languages, translator, TranslatorContext, useText } from "@/i18n";
 import { queries, useUi } from "@/lib/session";
+import { comeBack } from "@/lib/telegram";
 import { Account } from "@/pages/Account";
 import { Downloads } from "@/pages/Downloads";
 import { Episode } from "@/pages/Episode";
@@ -47,6 +48,7 @@ function NotFound() {
   return <Notice title={t("notFound")} />;
 }
 
+comeBack();
 const router = createBrowserRouter(
   [
     {

@@ -4,10 +4,11 @@ import { useState } from "react";
 import { toast } from "sonner";
 import { useText } from "@/i18n";
 import { api, type EpisodePage, type SendResult, type ShowCard, type ShowPage } from "@/lib/api";
+import { usePlayer } from "@/lib/player";
 import { askSignIn, useMe, useSettings } from "@/lib/session";
-import { closeTelegram, inTelegram, share } from "@/lib/telegram";
+import { share, showChat } from "@/lib/telegram";
 import { useProblem } from "./parts";
-import { ConnectChat, OpenBot, useNoTelegram } from "./SignIn";
+import { ConnectChat, OpenBot, useChatLink, useNoTelegram } from "./SignIn";
 import { Button } from "./ui/button";
 import { Dialog } from "./ui/dialog";
 
@@ -60,22 +61,30 @@ export function FollowButton({ show, followed }: { show: ShowCard; followed: boo
 }
 
 /** The link opens in the bot (app/web/links.py): an episode comes to whoever taps it. */
-export function ShareButton({ title, link }: { title: string; link: string }) {
+export function ShareButton({ title, link, show, episode }: { title: string; link: string; show: string; episode?: string }) {
   const { t } = useText();
+  const sharing = useMutation({
+    mutationFn: () => share(title, link, async () => (await api.prepareShare(show, episode)).id),
+    onSuccess: (copied) => copied && toast.success(t("copied")),
+  });
   return (
     <Button
       look="outline"
       size="icon"
       aria-label={t("share")}
-      onClick={() => {
-        share(title, link)
-          .then((copied) => copied && toast.success(t("copied")))
-          .catch(() => {});
-      }}
+      aria-busy={sharing.isPending}
+      disabled={sharing.isPending}
+      onClick={() => sharing.mutate()}
     >
       <Share2 />
     </Button>
   );
+}
+
+/** Something came to the chat with the bot: a moment to read that, then the chat. What plays is not cut off. */
+export function useShowChat() {
+  const link = useChatLink();
+  return () => setTimeout(() => showChat(link, usePlayer.getState().playing), 1000);
 }
 
 export function SendButton({ page }: { page: EpisodePage }) {
@@ -83,16 +92,15 @@ export function SendButton({ page }: { page: EpisodePage }) {
   const { data: me } = useMe();
   const problem = useProblem();
   const noTelegram = useNoTelegram();
+  const toChat = useShowChat();
   const [stop, setStop] = useState<SendResult | null>(null);
   const send = useMutation({
     mutationFn: () => api.send(page.show.show_key, page.id),
     onSuccess: (result) => {
       if (result.result === "queued") {
         toast.success(t("sent"));
-        // the episode comes to the chat under the app: a moment to read that, then the app folds away
-        if (inTelegram) setTimeout(closeTelegram, 1000);
-      }
-      else if (result.result === "limit" || result.result === "no_chat") setStop(result);
+        toChat();
+      } else if (result.result === "limit" || result.result === "no_chat") setStop(result);
       else toast.error(t("sendFailed"));
     },
     onError: (error) => toast.error(problem(error)),

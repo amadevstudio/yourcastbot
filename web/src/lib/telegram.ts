@@ -89,20 +89,48 @@ export function telegramBack(shown: boolean, onBack: () => void): () => void {
   return off;
 }
 
-/** A chat in Telegram; the Mini App folds away before it. */
+/** A chat in Telegram, in front of the Mini App. */
 export function openTelegram(url: string) {
-  if (sdk) {
-    quietly(() => sdk!.openTelegramLink(url));
-    fold();
-  } else window.open(url, "_blank", "noopener");
+  if (sdk) fold(() => sdk!.openTelegramLink(url));
+  else window.open(url, "_blank", "noopener");
 }
 
-/** Newer Telegrams open their own screen under the Mini App and leave it on top: it goes, a moment after it asked. */
-const fold = () => setTimeout(closeTelegram, 300);
+/** The chat with the bot, where something has just come. `keep`: rather the app over it than the app gone. */
+export function showChat(url: string, keep: boolean) {
+  if (sdk) fold(() => sdk!.openTelegramLink(url), keep);
+}
 
-/** Folds the Mini App away: what comes next is in the chat under it. In a browser nothing happens. */
-export function closeTelegram() {
-  if (sdk) quietly(() => sdk!.miniApp.close());
+const SETTLE = 900;
+
+/** Telegram has no command to fold a Mini App away. Android does it by itself when the app asks for a chat; where the
+    app is still in front a moment later it can only be closed, and opened again it stands where it was (comeBack). */
+function fold(ask: () => void, keep = false) {
+  const { isActive } = sdk!.miniApp;
+  let folded = false;
+  const off = isActive.sub((active) => {
+    folded ||= !active;
+  });
+  quietly(ask);
+  setTimeout(() => {
+    off();
+    if (folded || keep) return;
+    local.set(LEFT, { path: location.href.slice(document.baseURI.length).split("#")[0], at: Date.now() });
+    quietly(() => sdk!.miniApp.close());
+  }, SETTLE);
+}
+
+const LEFT = "left";
+const LEFT_FOR = 60 * 60_000;
+
+/** Before the router reads the address: a Mini App closed by `fold` opens at the screen it was closed on. Opened at a
+    show's page by the bot, it stays there. */
+export function comeBack() {
+  if (!launched) return;
+  const left = local.get<{ path: string; at: number } | null>(LEFT, null);
+  local.set(LEFT, null);
+  const home = location.pathname + location.search === new URL(document.baseURI).pathname;
+  if (left && home && Date.now() - left.at < LEFT_FOR)
+    history.replaceState(null, "", new URL(left.path, document.baseURI).pathname + location.hash);
 }
 
 /** The person's own browser, out of Telegram. */
@@ -111,11 +139,14 @@ export function openBrowser(url: string) {
   else window.open(url, "_blank", "noopener");
 }
 
-/** The device's share sheet, Telegram's inside Telegram, else the link copied (true: say so). */
-export async function share(title: string, url: string): Promise<boolean> {
+/** The device's share sheet, Telegram's inside Telegram, else the link copied (true: say so). `prepare` gives the id of
+    the bot's message for Telegram's own dialog: the app folds away while a chat is chosen, and comes back. */
+export async function share(title: string, url: string, prepare: () => Promise<string | null | undefined>): Promise<boolean> {
   if (sdk) {
-    quietly(() => sdk!.shareURL(url, title));
-    fold();
+    const message = sdk.shareMessage.isAvailable() ? await prepare().catch(() => null) : null;
+    // it ends when the message is sent or the dialog is closed: neither is ours to tell
+    if (message) void Promise.resolve(sdk.shareMessage(message)).catch(() => {});
+    else fold(() => sdk!.shareURL(url, title));
     return false;
   }
   if (typeof navigator.share === "function") {
