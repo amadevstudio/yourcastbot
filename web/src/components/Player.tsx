@@ -1,4 +1,4 @@
-import { ChevronDown, FastForward, Moon, Pause, Play, Rewind } from "lucide-react";
+import { ChevronDown, FastForward, Moon, Rewind } from "lucide-react";
 import { Dialog as Radix } from "radix-ui";
 import { useEffect, useRef, useState } from "react";
 import { Link, useLocation } from "react-router-dom";
@@ -7,7 +7,7 @@ import { player, SLEEP_MINUTES, SPEEDS, usePlayer } from "@/lib/player";
 import { buzz } from "@/lib/telegram";
 import { clock } from "@/lib/time";
 import { cn } from "@/lib/utils";
-import { Cover } from "./parts";
+import { Cover, PlayIcon } from "./parts";
 import { Button } from "./ui/button";
 import { Choice } from "./ui/choice";
 import { Slider } from "./ui/slider";
@@ -22,7 +22,7 @@ function Toggle({ size = "icon" }: { size?: "icon" | "big" }) {
   };
   return (
     <Button look="brand" size={size} aria-label={playing ? t("pause") : t("play")} aria-busy={waiting} onClick={press}>
-      {playing ? <Pause fill="currentColor" /> : <Play fill="currentColor" />}
+      <PlayIcon playing={playing} />
     </Button>
   );
 }
@@ -132,22 +132,28 @@ function FullPlayer() {
   const track = usePlayer((state) => state.track);
   const expanded = usePlayer((state) => state.expanded);
   const { pathname } = useLocation();
-  const from = useRef<number | null>(null);
+  const playing = usePlayer((state) => state.playing);
+  const from = useRef(0);
+  const [held, setHeld] = useState(false);
   const [pulled, setPulled] = useState(0);
   useEffect(() => player.expand(false), [pathname]);
   if (!track) return null;
   const drop = () => {
-    if (pulled > FOLD) player.expand(false);
-    from.current = null;
-    setPulled(0);
+    setHeld(false);
+    if (pulled > FOLD) player.expand(false); // it goes on down from under the finger
+    else setPulled(0);
   };
   return (
     <Radix.Root open={expanded} onOpenChange={player.expand}>
       <Radix.Portal>
         <Radix.Content
           aria-describedby=""
-          style={pulled ? { transform: `translateY(${pulled}px)` } : undefined}
-          className="fixed inset-x-0 top-0 z-40 flex h-dvh flex-col overflow-hidden bg-paper px-6 pt-[calc(var(--top-inset)+0.5rem)] pb-[max(1rem,var(--bottom-inset))]"
+          onCloseAutoFocus={() => setPulled(0)}
+          style={{ translate: `0 ${pulled}px` }}
+          className={cn(
+            held || "transition-[translate] duration-200",
+            "data-[state=closed]:animate-sheet-out data-[state=open]:animate-sheet-in fixed inset-x-0 top-0 z-40 flex h-dvh flex-col overflow-hidden bg-paper px-6 pt-[calc(var(--top-inset)+0.5rem)] pb-[max(1rem,var(--bottom-inset))]",
+          )}
         >
           <Radix.Title className="sr-only">{t("player")}</Radix.Title>
           <Radix.Close asChild>
@@ -160,13 +166,18 @@ function FullPlayer() {
               className="@container-size flex max-h-80 min-h-16 flex-1 touch-none items-center justify-center low:h-full low:max-h-none low:flex-none low:basis-2/5"
               onPointerDown={(event) => {
                 from.current = event.clientY;
+                setHeld(true);
                 event.currentTarget.setPointerCapture(event.pointerId);
               }}
-              onPointerMove={(event) => from.current !== null && setPulled(Math.max(0, event.clientY - from.current))}
+              onPointerMove={(event) => held && setPulled(Math.max(0, event.clientY - from.current))}
               onPointerUp={drop}
               onPointerCancel={drop}
             >
-              <Cover src={track.image} className="pointer-events-none w-[min(100cqw,100cqh)] rounded-lg" />
+              <Cover src={track.image} className={cn(
+                  "pointer-events-none w-[min(100cqw,100cqh)] rounded-lg transition-transform duration-300",
+                  playing || "scale-90",
+                )}
+              />
             </div>
             <div className="flex flex-col gap-[clamp(0.5rem,2.5dvh,1.5rem)] low:min-w-0 low:flex-1">
               <div className="text-center">
@@ -204,9 +215,9 @@ export function PlayerBar({ className }: { className?: string }) {
   const duration = usePlayer((state) => state.duration);
   if (!track) return null;
   return (
-    <aside aria-label={t("player")} className={cn("border-t border-line bg-paper", className)}>
+    <aside aria-label={t("player")} className={cn("animate-enter border-t border-line bg-paper", className)}>
       <span dir="ltr" className="block h-0.5 bg-surface-strong lg:hidden">
-        <span className="block h-full bg-brand" style={{ width: `${duration ? (time / duration) * 100 : 0}%` }} />
+        <span className="block h-full bg-brand transition-[width] duration-300 ease-linear" style={{ width: `${duration ? (time / duration) * 100 : 0}%` }} />
       </span>
       <div className="flex min-h-(--player-height) items-center gap-4 px-(--page-gutter) lg:grid lg:grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)_minmax(0,1fr)]">
         <button

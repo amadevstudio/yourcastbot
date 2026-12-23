@@ -16,6 +16,65 @@
 @theme {
   --animate-run: run 1.1s ease-in-out infinite;
   --animate-sweep: sweep 1.6s ease-in-out infinite;
+  --animate-beat: beat 0.9s ease-in-out infinite alternate;
+  --animate-enter: enter 0.22s ease-out;
+  --animate-fade-in: fade-in 0.2s ease-out;
+  --animate-fade-out: fade-out 0.18s ease-in forwards;
+  --animate-pop-in: pop 0.16s ease-out;
+  --animate-pop-out: pop-out 0.12s ease-in forwards;
+  --animate-tick: tick 0.18s ease-out;
+  --animate-sheet-in: sheet-in 0.32s cubic-bezier(0.32, 0.72, 0, 1);
+  --animate-sheet-out: sheet-out 0.22s ease-in forwards;
+}
+
+@keyframes enter {
+  from {
+    opacity: 0;
+    transform: translateY(0.5rem);
+  }
+}
+@keyframes fade-in {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes fade-out {
+  to {
+    opacity: 0;
+  }
+}
+@keyframes pop {
+  from {
+    opacity: 0;
+    transform: scale(0.95);
+  }
+}
+@keyframes pop-out {
+  to {
+    opacity: 0;
+    transform: scale(0.95);
+  }
+}
+@keyframes tick {
+  from {
+    opacity: 0.4;
+    transform: scale(0.6);
+  }
+}
+@keyframes sheet-in {
+  from {
+    transform: translateY(100%);
+  }
+}
+@keyframes sheet-out {
+  to {
+    transform: translateY(100%);
+  }
+}
+@keyframes beat {
+  from {
+    transform: scaleY(0.25);
+  }
 }
 
 @keyframes run {
@@ -54,13 +113,19 @@
     outline: 2px solid var(--color-ink);
     outline-offset: 2px;
   }
+  /* a person who asked for less motion, an Android phone Telegram calls slow; the ring of something on its way turns */
   @media (prefers-reduced-motion: reduce) {
-    *,
+    *:not(.animate-spin),
     ::before,
     ::after {
       animation-duration: 0.01ms !important;
       animation-iteration-count: 1 !important;
       transition-duration: 0.01ms !important;
     }
+  }
+  [data-calm] *:not(.animate-spin) {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
   }
 }

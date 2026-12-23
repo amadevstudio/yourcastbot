@@ -1,4 +1,4 @@
-import { Podcast } from "lucide-react";
+import { Pause, Play, Podcast } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { useText } from "@/i18n";
@@ -18,21 +18,28 @@ export function Cover({ src, className }: { src?: string; className?: string }) 
       </div>
     );
   return (
-    <img
-      src={src}
-      alt=""
-      loading="lazy"
-      decoding="async"
-      referrerPolicy="no-referrer"
-      onError={() => setFailed(src)}
-      className={cn(box, "object-cover")}
-    />
+    <span className={cn(box, "block")}>
+      <img
+        // one the browser has already is there at once; another comes up when it is here whole
+        ref={(image) => {
+          if (image?.complete) image.dataset.here = "";
+        }}
+        onLoad={(event) => (event.currentTarget.dataset.here = "")}
+        src={src}
+        alt=""
+        loading="lazy"
+        decoding="async"
+        referrerPolicy="no-referrer"
+        onError={() => setFailed(src)}
+        className="size-full object-cover opacity-0 transition-opacity duration-300 data-here:opacity-100"
+      />
+    </span>
   );
 }
 
 export function Section({ title, action, children }: { title: string; action?: ReactNode; children: ReactNode }) {
   return (
-    <section className="mt-10 first:mt-0">
+    <section className="mt-10 animate-fade-in first:mt-0">
       <div className="mb-4 flex items-center justify-between gap-4">
         <h2 className="text-xl font-semibold">{title}</h2>
         {action}
@@ -48,7 +55,7 @@ export function ShowGrid({ shows }: { shows: ShowCard[] }) {
       {shows.map((show) => (
         <li key={show.show_key}>
           <Link to={`/show/${show.show_key}`} className="group block rounded-md">
-            <Cover src={show.image} className="w-full" />
+            <Cover src={show.image} className="w-full transition duration-200 group-active:scale-95" />
             <p dir="auto" className="name mt-2 line-clamp-2 font-medium group-hover:underline">
               {show.title}
             </p>
@@ -187,6 +194,21 @@ export function Timed({ text, length, onTime }: { text: string; length: number; 
     ),
   );
 }
+
+/** Play or pause, the change of one into the other seen. */
+export function PlayIcon({ playing }: { playing: boolean }) {
+  const Icon = playing ? Pause : Play;
+  return <Icon key={String(playing)} fill="currentColor" className="animate-tick" />;
+}
+
+/** This one is playing now. */
+export const Beat = () => (
+  <span aria-hidden className="flex h-3.5 items-end gap-0.5">
+    {["", "[animation-delay:-0.6s]", "[animation-delay:-0.3s]"].map((delay) => (
+      <span key={delay} className={cn("h-full w-0.75 origin-bottom animate-beat rounded-full bg-brand", delay)} />
+    ))}
+  </span>
+);
 
 /** Long text folded to a few lines. */
 export function Folded({ children, long }: { children: ReactNode; long: boolean }) {

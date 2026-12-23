@@ -30,7 +30,7 @@ function Tabs({ className, item, tabs }: { className: string; item: string; tabs
           to={to}
           end={to === "/"}
           onClick={() => buzz("choice")}
-          className={({ isActive }) => cn("rounded-md text-ink-soft hover:text-ink", item, isActive && "text-ink [&_svg]:fill-brand")}
+          className={({ isActive }) => cn("rounded-md text-ink-soft transition-colors hover:text-ink [&_svg]:transition [&_svg]:duration-200", item, isActive && "text-ink [&_svg]:scale-110 [&_svg]:fill-brand")}
         >
           <Icon aria-hidden className="size-6" />
           <span className="max-w-full truncate low:max-lg:sr-only">{t(text)}</span>
@@ -85,7 +85,9 @@ export function Layout() {
             <WifiOff aria-hidden className="size-5 shrink-0" /> {t("offline")}
           </NavLink>
         )}
-        <Outlet />
+        <div key={pathname} className="animate-enter">
+          <Outlet />
+        </div>
       </main>
       <div className="fixed inset-x-0 bottom-0 z-30">
         <PlayerBar />

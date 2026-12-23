@@ -1,4 +1,4 @@
-import { ArrowDownToLine, Check, Pause, Play } from "lucide-react";
+import { ArrowDownToLine, Check } from "lucide-react";
 import { Link } from "react-router-dom";
 import { useText } from "@/i18n";
 import type { EpisodeCard, ShowCard } from "@/lib/api";
@@ -6,7 +6,7 @@ import { nameOf, useDownloads } from "@/lib/downloads";
 import { guestPlace, player, usePlayer, type Track } from "@/lib/player";
 import { clock } from "@/lib/time";
 import { cn } from "@/lib/utils";
-import { Cover } from "./parts";
+import { Beat, Cover, PlayIcon } from "./parts";
 import { Button } from "./ui/button";
 
 /** Play or pause of one episode, wherever it stands. */
@@ -23,7 +23,7 @@ export function PlayButton({ track, position, look = "plain" }: { track: Track; 
       aria-label={`${playing ? t("pause") : t("play")}: ${track.title}`}
       onClick={() => (current ? player.toggle() : player.play(track, position))}
     >
-      {playing ? <Pause fill="currentColor" /> : <Play fill="currentColor" />}
+      <PlayIcon playing={playing} />
     </Button>
   );
 }
@@ -31,6 +31,7 @@ export function PlayButton({ track, position, look = "plain" }: { track: Track; 
 export function EpisodeRow({ show, episode }: { show: ShowCard; episode: EpisodeCard }) {
   const { t, date, length } = useText();
   const kept = useDownloads((state) => nameOf({ showKey: show.show_key, episode: episode.id }) in state.kept);
+  const playing = usePlayer((state) => state.playing && state.track?.episode === episode.id && state.track.showKey === show.show_key);
   const place = episode.progress ?? guestPlace(show.show_key, episode.id);
   const left = place && !place.done ? (place.duration || episode.seconds) - place.position : 0;
   const track: Track = {
@@ -50,6 +51,7 @@ export function EpisodeRow({ show, episode }: { show: ShowCard; episode: Episode
           </span>
         </Link>
         <p className="mt-1 flex flex-wrap items-center gap-x-2 text-sm text-ink-soft">
+          {playing ? <Beat /> : null}
           {kept ? <ArrowDownToLine role="img" aria-label={t("downloads")} className="size-4 text-ink" /> : null}
           <span>{date(episode.published)}</span>
           {place?.done ? (

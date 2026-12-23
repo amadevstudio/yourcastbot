@@ -13,6 +13,7 @@ import { useText } from "@/i18n";
 import { api, type InChat as Choice, type ShowPage } from "@/lib/api";
 import { useSettings } from "@/lib/session";
 import { buzz } from "@/lib/telegram";
+import { cn } from "@/lib/utils";
 
 function Episodes({ show }: { show: ShowPage }) {
   const { t, count } = useText();
@@ -108,7 +109,7 @@ function InChat({ show, choice }: { show: ShowPage; choice: Choice }) {
               onClick={() => change.mutate({ mark: mark === value ? 0 : value })}
               className="flex h-11 w-10 items-center justify-center"
             >
-              <Star className={value <= mark ? "size-6 fill-brand text-brand" : "size-6 text-ink-soft"} />
+              <Star className={value <= mark ? "size-6 animate-tick fill-brand text-brand" : "size-6 text-ink-soft"} />
             </button>
           ))}
         </span>
@@ -181,10 +182,10 @@ export function Show() {
             className="flex min-h-11 items-center gap-2 text-xl font-semibold"
           >
             <MessageCircleQuestion className="size-5 text-link" /> {t("askShow")}
-            <ChevronDown className={asking ? "size-5 rotate-180" : "size-5"} />
+            <ChevronDown className={cn("size-5 transition-transform duration-200", asking && "rotate-180")} />
           </button>
           {asking ? (
-            <div className="mt-4">
+            <div className="mt-4 animate-enter">
               <Ask key={key} show={key} />
             </div>
           ) : null}

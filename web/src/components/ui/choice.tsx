@@ -29,7 +29,7 @@ export function Choice<Value extends string>({ label, value, options, onChange, 
         <DropdownMenu.Content
           sideOffset={6}
           collisionPadding={12}
-          className="z-50 max-h-80 min-w-44 overflow-y-auto rounded-md border border-line bg-paper p-1"
+          className="origin-(--radix-dropdown-menu-content-transform-origin) data-[state=closed]:animate-pop-out data-[state=open]:animate-pop-in z-50 max-h-80 min-w-44 overflow-y-auto rounded-md border border-line bg-paper p-1"
         >
           <DropdownMenu.RadioGroup value={value} onValueChange={(next) => onChange(next as Value)}>
             {options.map((option) => (
