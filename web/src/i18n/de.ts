@@ -143,6 +143,7 @@ export const de: Messages = {
   topEmpty: "Hier gibt es noch keine Bewertungen",
   keepHere: "Im Browser behalten",
   keepHereNote: "Zum Hören ohne Internet",
+  keepOnSite: "Nur auf der Website verfügbar",
   saveFile: "Als Datei speichern",
   downloads: "Downloads",
   downloadsText: "Diese Folgen liegen in diesem Browser und laufen ohne Internet. Andere Geräte sehen sie nicht.",

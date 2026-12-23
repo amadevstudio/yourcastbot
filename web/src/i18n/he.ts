@@ -143,6 +143,7 @@ export const he: Messages = {
   topEmpty: "עדיין אין כאן ציונים",
   keepHere: "לשמור בדפדפן",
   keepHereNote: "להאזנה בלי אינטרנט",
+  keepOnSite: "זמין רק באתר",
   saveFile: "להוריד כקובץ",
   downloads: "הורדות",
   downloadsText: "הפרקים האלה שמורים בדפדפן הזה ומתנגנים בלי אינטרנט. במכשירים אחרים הם לא מופיעים.",

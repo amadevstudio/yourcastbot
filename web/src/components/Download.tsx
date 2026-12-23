@@ -13,7 +13,7 @@ import { Dialog } from "./ui/dialog";
 
 export const TROUBLES = { closed: "troubleClosed", space: "troubleSpace", network: "troubleNetwork" } as const satisfies Record<Trouble, string>;
 
-const item = "flex min-h-11 cursor-pointer items-center gap-3 rounded-sm px-3 py-2 outline-none data-highlighted:bg-surface [&_svg]:size-5 [&_svg]:shrink-0";
+const item = "flex min-h-11 cursor-pointer items-center gap-3 rounded-sm px-3 py-2 outline-none data-highlighted:bg-surface data-disabled:cursor-default data-disabled:text-ink-soft [&_svg]:size-5 [&_svg]:shrink-0";
 
 /** How much of a download has come, as a ring. */
 export function Ring({ done, size }: { done: number; size: number }) {
@@ -45,7 +45,6 @@ export function DownloadButton({ track }: { track: Track }) {
     : kept
       ? write(kept.size)
       : "";
-  if (inTelegram && !kept) return null; // there an episode goes to the chat
   return (
     <DropdownMenu.Root>
       <DropdownMenu.Trigger asChild>
@@ -69,23 +68,21 @@ export function DownloadButton({ track }: { track: Track }) {
                 {t("removeKept")} <span className="text-ink-soft">{said}</span>
               </span>
             </DropdownMenu.Item>
-          ) : mayKeep ? (
-            <DropdownMenu.Item className={item} onSelect={() => void keepHere(track)}>
+          ) : mayKeep || inTelegram ? (
+            <DropdownMenu.Item className={item} disabled={!mayKeep} onSelect={() => void keepHere(track)}>
               <ArrowDownToLine />
               <span>
                 {t("keepHere")}
-                <span className="block text-sm text-ink-soft">{t("keepHereNote")}</span>
+                <span className="block text-sm text-ink-soft">{t(mayKeep ? "keepHereNote" : "keepOnSite")}</span>
               </span>
             </DropdownMenu.Item>
           ) : null}
-          {inTelegram ? null : (
-            <DropdownMenu.Item asChild>
-              {/* the file comes from the show's own host, straight to the listener */}
-              <a href={track.audio} download target="_blank" rel="noopener noreferrer" className={item}>
-                <FileDown /> {t("saveFile")}
-              </a>
-            </DropdownMenu.Item>
-          )}
+          <DropdownMenu.Item asChild>
+            {/* the file comes from the show's own host, straight to the listener */}
+            <a href={track.audio} download target="_blank" rel="noopener noreferrer" className={item}>
+              <FileDown /> {t("saveFile")}
+            </a>
+          </DropdownMenu.Item>
         </DropdownMenu.Content>
       </DropdownMenu.Portal>
     </DropdownMenu.Root>
