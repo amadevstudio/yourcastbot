@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Copy, Download, Send, Sparkles } from "lucide-react";
+import { Copy, Download, FileText, Sparkles } from "lucide-react";
 import { Tabs } from "radix-ui";
 import { useEffect, useRef, useState } from "react";
 import { Link, Navigate, useParams } from "react-router-dom";
@@ -204,7 +204,7 @@ function TranscriptFile({ page }: { page: EpisodePage }) {
       )}
       {me?.chat ? (
         <Button size="sm" disabled={send.isPending} aria-busy={send.isPending} onClick={() => send.mutate()}>
-          <Send /> {t("transcriptToChat")}
+          <FileText /> {t("transcriptToChat")}
         </Button>
       ) : null}
     </>
@@ -320,7 +320,7 @@ export function Episode() {
         <DownloadButton track={track} />
         <ShareButton title={page.title} link={page.share} show={show} episode={page.id} />
       </div>
-      {inTelegram ? <p className="mt-3 max-w-3xl text-sm text-ink-soft">{t("sendOffline")}</p> : null}
+      {inTelegram ? <p className="mt-3 max-w-3xl text-sm text-ink-soft">{t("sendOffline", { button: t("send") })}</p> : null}
       <Tabs.Root key={page.id} defaultValue="notes" className="mt-8 max-w-3xl">
         {tabs.length > 1 ? (
           <Tabs.List className="mb-6 flex gap-6 overflow-x-auto border-b border-line">

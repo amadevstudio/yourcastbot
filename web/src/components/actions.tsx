@@ -1,5 +1,5 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { Check, Plus, Send, Share2 } from "lucide-react";
+import { Check, FileMusic, Plus, Share2 } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
 import { useText } from "@/i18n";
@@ -88,6 +88,7 @@ export function useShowChat() {
   return () => setTimeout(() => showChat(link, usePlayer.getState().playing), 1000);
 }
 
+/** The episode's file, to the person's own chat with the bot: not a link, and to nobody else. */
 export function SendButton({ page }: { page: EpisodePage }) {
   const { t, length } = useText();
   const { data: me } = useMe();
@@ -117,7 +118,7 @@ export function SendButton({ page }: { page: EpisodePage }) {
         aria-busy={send.isPending}
         onClick={() => (me?.signed_in ? send.mutate() : askSignIn())}
       >
-        <Send /> {t("send")}
+        <FileMusic /> {t("send")}
       </Button>
       <Dialog
         open={stop !== null}
