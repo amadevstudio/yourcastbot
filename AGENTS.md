@@ -1122,6 +1122,8 @@ Rules:
   (`host='...'`), never the redirector in the URL (podtrac, pdst.fm);
   the check covers hosts a tracker link carries in its path. Locks:
   `python app/jobs/test_feed_health.py`, `python lib/net/test_enclosure.py`.
+- An update may come without its sender (`get_sender()` is None: `/search` had no answer, 2026-12-23): it is answered in
+  the language the chat had (`sender_language`). Lock: `python tools/botsim/test_first_screen.py`.
 - Expected Telegram outcomes (blocked user, 429, stale edit) are WARN,
   not ERR.
 - **Admin broadcasts** are `admin_mail_jobs` processed by a jobs-role

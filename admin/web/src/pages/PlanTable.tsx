@@ -33,9 +33,6 @@ const FEATURE_NAMES: Record<string, string> = {
   web_downloads: "Скачано в приложении одновременно (пусто, ∞: без лимита)",
 };
 
-/** Empty is no limit (features.py NULLABLE); elsewhere it is 0. */
-const UNLIMITED = ["clicks", "web_downloads"];
-
 const RATE_NAMES: Record<string, { label: string; made?: string }> = {
   ai_transcribe_usd_hour: { label: "Whisper, $ за час аудио", made: "whisper" },
   ai_paid_transcribe_usd_hour: { label: "Платная модель, $ за час аудио", made: "speakers" },
@@ -195,8 +192,8 @@ function Editor({ data }: { data: PlanTable }) {
           edited={edited}
           dirty={changed}
           step={key === "ai_hours" || key === "ai_paid_hours" ? "0.5" : "1"}
-          placeholder={UNLIMITED.includes(key) ? "∞" : undefined}
-          onChange={(v) => setFeature(col.name, key, v === null && !UNLIMITED.includes(key) ? 0 : v)}
+          placeholder={data.unlimited.includes(key) ? "∞" : undefined}
+          onChange={(v) => setFeature(col.name, key, v === null && !data.unlimited.includes(key) ? 0 : v)}
         />
       </span>
     );

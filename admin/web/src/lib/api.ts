@@ -104,6 +104,7 @@ export type PlanTable = {
   };
   payout_share: number;
   budget_share: number;
+  unlimited: string[]; // features where empty is no limit; elsewhere it is 0
   discount_percent: number;
   paid_model: boolean;
   cache_seconds: number;

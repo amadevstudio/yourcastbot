@@ -100,7 +100,7 @@ def plan_table(database: Optional[str] = None) -> dict[str, Any]:
         })
     return {
         'columns': result, 'tariffs': tariffs,
-        'features': features.FEATURES, 'defaults': features.defaults(), 'edits': edits, 'profiles': profiles,
+        'features': features.FEATURES, 'unlimited': list(features.NULLABLE), 'defaults': features.defaults(), 'edits': edits, 'profiles': profiles,
         'rates': {'meaning': rates.RATES, 'defaults': rates.defaults(), 'edits': rates.overrides(database, fresh=True),
                   'values': reckoning, 'made': made},
         'payout_share': payout, 'budget_share': config.ai_budget_share, 'discount_percent': config.winback_offer_discount,
