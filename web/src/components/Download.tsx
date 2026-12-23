@@ -48,7 +48,7 @@ export function DownloadButton({ track }: { track: Track }) {
         </Button>
       </DropdownMenu.Trigger>
       <DropdownMenu.Portal>
-        <DropdownMenu.Content sideOffset={6} collisionPadding={12} className="z-50 max-w-72 rounded-md border border-line bg-paper p-1">
+        <DropdownMenu.Content sideOffset={6} collisionPadding={12} className="origin-(--radix-dropdown-menu-content-transform-origin) data-[state=closed]:animate-pop-out data-[state=open]:animate-pop-in z-50 max-w-72 rounded-md border border-line bg-paper p-1">
           {coming ? (
             <DropdownMenu.Item className={item} onSelect={() => downloads.cancel(name)}>
               <CircleX />

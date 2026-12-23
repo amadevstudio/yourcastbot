@@ -69,7 +69,7 @@ export function Ask({ show, episode, length = 0, onTime }: Props) {
   return (
     <div className="space-y-6">
       {asked.map(({ question, answer }, index) => (
-        <section key={index} className="space-y-3">
+        <section key={index} className="animate-enter space-y-3">
           <h3 dir="auto" className="name font-semibold">
             {question}
           </h3>

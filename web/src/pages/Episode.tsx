@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Copy, Download, Pause, Play, Send, Sparkles } from "lucide-react";
+import { Copy, Download, Send, Sparkles } from "lucide-react";
 import { Tabs } from "radix-ui";
 import { useEffect, useRef, useState } from "react";
 import { Link, Navigate, useParams } from "react-router-dom";
@@ -7,7 +7,7 @@ import { toast } from "sonner";
 import { FollowButton, SendButton, ShareButton, useShowChat } from "@/components/actions";
 import { Ask } from "@/components/Ask";
 import { DownloadButton } from "@/components/Download";
-import { Bone, Cover, Offer, Problem, RichText, RowBones, Timed, useProblem } from "@/components/parts";
+import { Bone, Cover, Offer, PlayIcon, Problem, RichText, RowBones, Timed, useProblem } from "@/components/parts";
 import { ConnectChat, OpenBot, useNoTelegram } from "@/components/SignIn";
 import { Button } from "@/components/ui/button";
 import { useText } from "@/i18n";
@@ -30,7 +30,7 @@ function PlayLine({ page }: { page: EpisodePage }) {
   const from = current ? standing : place && !place.done ? place.position : 0;
   return (
     <Button look="brand" onClick={() => (current ? player.toggle() : player.play(trackOf(page), from))}>
-      {playing ? <Pause fill="currentColor" /> : <Play fill="currentColor" />}
+      <PlayIcon playing={playing} />
       {playing ? t("pause") : from > 5 ? t("resumeAt", { time: clock(from) }) : t("play")}
       {!playing && page.seconds && from <= 5 ? <span className="font-normal">{length(page.seconds)}</span> : null}
     </Button>
@@ -327,27 +327,27 @@ export function Episode() {
               <Tabs.Trigger
                 key={tab.value}
                 value={tab.value}
-                className="min-h-11 shrink-0 border-b-3 border-transparent font-medium text-ink-soft data-[state=active]:border-brand data-[state=active]:text-ink"
+                className="min-h-11 shrink-0 border-b-3 border-transparent font-medium text-ink-soft transition-colors duration-200 data-[state=active]:border-brand data-[state=active]:text-ink"
               >
                 {tab.text}
               </Tabs.Trigger>
             ))}
           </Tabs.List>
         ) : null}
-        <Tabs.Content value="notes">
+        <Tabs.Content className="data-[state=active]:animate-enter" value="notes">
           <RichText lines={page.description} length={page.seconds} onTime={onTime} />
         </Tabs.Content>
-        <Tabs.Content value="summary">
+        <Tabs.Content className="data-[state=active]:animate-enter" value="summary">
           <AiTab page={page} kind="summary">
             {(state) => <Summary text={state.summary ?? ""} length={page.seconds} onTime={onTime} />}
           </AiTab>
         </Tabs.Content>
-        <Tabs.Content value="transcript">
+        <Tabs.Content className="data-[state=active]:animate-enter" value="transcript">
           <AiTab page={page} kind="transcript">
             {() => <Transcript page={page} onTime={onTime} />}
           </AiTab>
         </Tabs.Content>
-        <Tabs.Content value="ask">
+        <Tabs.Content className="data-[state=active]:animate-enter" value="ask">
           <AiTab page={page} kind="transcript" intro={t("askNeeds")}>
             {() => <Ask show={page.show.show_key} episode={page.id} length={page.seconds} onTime={onTime} />}
           </AiTab>

@@ -1371,6 +1371,8 @@ which the server writes, so one build serves any host and path. A host of its ow
   bottom bar), "system" is Telegram's own theme inside Telegram, and what the phone draws over the page is
   `--top-inset` / `--bottom-inset` in tokens.css, never `env()` in a component. Telegram takes its placeholder away
   once the first screen is drawn (`telegramReady`). A button whose work is on its way is `aria-busy`: the ring is its own.
+- Motion lives in `styles/index.css` (`--animate-*`): a screen, a sheet, a menu and the player come and go with it; less
+  motion asked for on the device, or an Android phone Telegram calls slow (`data-calm`), ends it at once.
 - A summary and a transcript are asked for apart; the worker writes its stage (`ai.set_stage`) and the page shows it.
 - Questions (`ask.py`: the tab "Ask" of an episode, "Ask about the podcast" of a show) are the bot's answers under the
   bot's count (`quota.questions`); one of a chat at a time, one that failed is not counted, no question is kept. An

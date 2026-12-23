@@ -96,7 +96,7 @@ export function App() {
           offset={{ top: "calc(var(--top-inset) + 1rem)" }}
           mobileOffset={{ top: "calc(var(--top-inset) + 0.5rem)" }}
           dir={text.rtl ? "rtl" : "ltr"}
-          toastOptions={{ classNames: { toast: "font-sans" } }}
+          toastOptions={{ classNames: { toast: "font-sans! bg-paper! text-ink! border-line! rounded-md!" } }}
         />
       </TranslatorContext>
     </QueryClientProvider>
