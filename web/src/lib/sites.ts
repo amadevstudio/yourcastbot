@@ -7,6 +7,7 @@ import { local } from "./utils";
  * to one that answers here and now.
  */
 const ANSWER_IN = 4000;
+const ASK_AGAIN = 10_000;
 
 async function answers(site: string): Promise<boolean> {
   try {
@@ -23,30 +24,42 @@ async function answers(site: string): Promise<boolean> {
   }
 }
 
-/**
- * The first address that was shown stays the person's own: what they keep in a browser is there. Where it does not
- * answer another one stands in for it, for that time only. When none answers, the best guess.
- */
-export async function siteThatAnswers(sites: string[]): Promise<string> {
+/** The person's own address first: the one shown before, unless the settings have it no more. */
+function inOrder(sites: string[]): { own: boolean; order: string[] } {
   const saved = local.get<string | null>("site", null);
-  const own = saved !== null && sites.includes(saved) ? saved : null; // one the settings do not have any more is nobody's
-  const order = own ? [own, ...sites.filter((site) => site !== own)] : sites;
+  if (saved === null || !sites.includes(saved)) return { own: false, order: sites };
+  return { own: true, order: [saved, ...sites.filter((site) => site !== saved)] };
+}
+
+/**
+ * The first address that answered stays the person's own: what they keep in a browser is there. Where it does not
+ * answer another one stands in for it, for that time only. Null: none answers.
+ */
+export async function siteThatAnswers(sites: string[]): Promise<string | null> {
+  const { own, order } = inOrder(sites);
   const tries = order.map(answers); // all at once: a closed one takes its whole time
   for (const [index, site] of order.entries()) {
     if (!(await tries[index])) continue;
     if (!own) local.set("site", site);
     return site;
   }
-  return order[0];
+  return null;
 }
 
-/** Undefined while it is being found out. Asked anew each time it is shown: the network may be another one by then. */
-export function useSite(): string | undefined {
+/**
+ * The addresses to show: one at once, the check goes on behind it for as long as it is shown (the network may be another
+ * one by then). `closed`: none answers from here, so all of them. A browser may still open one, it has its own way out.
+ */
+export function useSites(): { shown: string[]; closed: boolean } {
   const sites = useSettings().data?.sites ?? [];
-  return useQuery({
+  const { data } = useQuery({
     queryKey: ["site", sites],
     queryFn: () => siteThatAnswers(sites),
     enabled: sites.length > 0,
     staleTime: 0,
-  }).data;
+    refetchInterval: ASK_AGAIN,
+    refetchOnReconnect: "always",
+  });
+  if (data === null) return { shown: sites, closed: true };
+  return { shown: data ? [data] : inOrder(sites).order.slice(0, 1), closed: false };
 }

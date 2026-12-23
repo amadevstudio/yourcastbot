@@ -1,13 +1,15 @@
-import { ArrowDownToLine, CircleCheck, CircleX, Download as Icon, ExternalLink, FileDown, Trash2 } from "lucide-react";
+import { ArrowDownToLine, CircleCheck, CircleX, Download as Icon, ExternalLink, FileDown, Info, Trash2 } from "lucide-react";
 import { DropdownMenu } from "radix-ui";
-import { useEffect } from "react";
+import { useEffect, useId } from "react";
 import { toast } from "sonner";
 import { useText } from "@/i18n";
 import { downloads, nameOf, useDownloads, type Trouble } from "@/lib/downloads";
+import { useOnline } from "@/lib/offline";
 import type { Track } from "@/lib/player";
 import { askSignIn, keepHere, useKeepLimit, useMe, useUi } from "@/lib/session";
-import { useSite } from "@/lib/sites";
+import { useSites } from "@/lib/sites";
 import { here, inTelegram, openBrowser } from "@/lib/telegram";
+import { cn } from "@/lib/utils";
 import { OpenBot } from "./SignIn";
 import { Button } from "./ui/button";
 import { Dialog } from "./ui/dialog";
@@ -27,20 +29,37 @@ export function Ring({ done, size }: { done: number; size: number }) {
   );
 }
 
-/** The way out of Telegram, to the same episode in a browser. */
+/** The way out of Telegram, to the same episode in a browser. Grey where no address answers, and still to be tried. */
 function OnSite() {
   const { t } = useText();
-  const site = useSite();
+  const { shown, closed } = useSites();
+  const online = useOnline();
+  const note = useId();
   return (
-    <DropdownMenu.Item className={item} disabled={!site} onSelect={() => site && openBrowser(new URL(here(), site).href)}>
-      <ExternalLink />
-      <span>
-        {t("openOnSite")}
-        <span className="block text-sm text-ink-soft">
-          <bdi dir="ltr">{site ? new URL(site).host : "…"}</bdi>
-        </span>
-      </span>
-    </DropdownMenu.Item>
+    <>
+      {shown.map((site) => (
+        <DropdownMenu.Item
+          key={closed ? site : "site"}
+          className={cn(item, closed && "text-ink-soft")}
+          aria-describedby={closed ? note : undefined}
+          onSelect={() => openBrowser(new URL(here(), site).href)}
+        >
+          <ExternalLink />
+          <span>
+            {t("openOnSite")}
+            <span className="block text-sm text-ink-soft">
+              <bdi dir="ltr">{new URL(site).host}</bdi>
+            </span>
+          </span>
+        </DropdownMenu.Item>
+      ))}
+      {closed ? (
+        <DropdownMenu.Label id={note} className="flex gap-3 px-3 pt-1 pb-3 text-sm text-ink-soft">
+          <Info aria-hidden className="size-5 shrink-0" />
+          {t(online ? "noSiteAnswers" : "errorNetwork")}
+        </DropdownMenu.Label>
+      ) : null}
+    </>
   );
 }
 
