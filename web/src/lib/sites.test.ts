@@ -18,13 +18,16 @@ beforeEach(() => {
   });
 });
 
-it("shows the first address, or the one that answers, and stays with it", async () => {
-  open = [one, two];
-  expect(await siteThatAnswers([one, two])).toBe(one);
+it("stays with the first address it showed, another only stands in for it", async () => {
   open = [two];
-  expect(await siteThatAnswers([one, two])).toBe(two);
+  expect(await siteThatAnswers([one, two])).toBe(two); // the first one that answered here
   open = [one, two];
-  expect(await siteThatAnswers([one, two])).toBe(two); // remembered: what the browser keeps is there
+  expect(await siteThatAnswers([one, two])).toBe(two);
+  open = [one];
+  expect(await siteThatAnswers([one, two])).toBe(one); // another network
+  open = [one, two];
+  expect(await siteThatAnswers([one, two])).toBe(two); // back: what the browser keeps is there
+  expect(await siteThatAnswers([one])).toBe(one); // the settings have it no more
 });
 
 it("guesses when none answers, and does not remember a guess", async () => {

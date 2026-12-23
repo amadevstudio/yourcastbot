@@ -1374,8 +1374,8 @@ one it came to (`site.at_host`), with its own cookies, and takes writes of that 
   player. One rule, `downloads.keepLimit` (the plan's number on the site, 0 in a Mini App; 0 hides downloads anywhere),
   read through `useKeepLimit` / `useKeeps`; the Mini App's download button shows "Keep in the browser" grey, "only on the
   site", and has no Downloads tab; "Open on the site" under it opens the same episode in a browser. Which address
-  (`sites.ts`, `/api/settings` `sites`: `webBrowserUrl` first): the one shown the last time while it answers this
-  network, else the first that does, since a browser keeps episodes for one address; what a Mini App kept before stays until it is deleted. Sending counts by the
+  (`sites.ts`, `/api/settings` `sites`: `webBrowserUrl` first): the first one shown stays the person's own, since a
+  browser keeps episodes for one address (the owner's call, 2026-12-23); another stands in while it does not answer; what a Mini App kept before stays until it is deleted. Sending counts by the
   plan's `clicks`.
 - The app opens without a network, or on one that does not answer, once it was opened with one (2026-12-23).
   `public/sw.js` keeps the page with its files (whole or not at all; the network's is newer and waited for 2.5 s) and
