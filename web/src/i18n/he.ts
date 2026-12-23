@@ -133,6 +133,8 @@ export const he: Messages = {
   saveFile: "להוריד כקובץ",
   downloads: "הורדות",
   downloadsText: "הפרקים האלה שמורים בדפדפן הזה ומתנגנים בלי אינטרנט. במכשירים אחרים הם לא מופיעים.",
+  keepLimit: "כרגע האפליקציה שומרת עד {count} פרקים. אפשר למחוק פרק ב\"הורדות\". תוכנית בבוט מסירה את המגבלה.",
+  keepUsed: "הורדו {used} מתוך {count}",
   downloadsEmpty: "עדיין לא הורד דבר",
   downloadsEmptyText: "פותחים פרק ולוחצים על כפתור ההורדה.",
   storage: "{used} בשימוש, {room} פנויים",

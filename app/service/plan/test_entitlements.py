@@ -39,6 +39,9 @@ def test_defaults():
             "a trial: its hours and questions, no paid model, no budget")
     _assert(trial['clicks'] == config.trial_rec_per_day and trial['clicks_hours'] == 24,
             "a trial: its episodes by click a day")
+    _assert(none['web_downloads'] == config.web_downloads_free == 3
+            and all(profile['web_downloads'] is None for name, profile in features.defaults().items() if name != features.NONE),
+            "the web app keeps 3 episodes without a plan, any number with one")
     for level, hours in config.ai_summary_hours_per_month.items():
         paid = features.profile(features.level_key(level))
         _assert(paid['ai_hours'] == hours
@@ -129,7 +132,7 @@ def test_admin_edits(db):
     merged = features.merged(features.overrides(db))
     _assert(merged[features.TRIAL]['ai_hours'] == 2 and merged[features.NONE] == features.defaults()[features.NONE],
             "an edit changes its profile only")
-    for bad in ({'ai': 1}, {'clicks': 1.5}, {'clicks_hours': 0}, {'nope': 1}, {'ai_hours': -1},
+    for bad in ({'ai': 1}, {'clicks': 1.5}, {'web_downloads': 1.5}, {'web_downloads': -1}, {'clicks_hours': 0}, {'nope': 1}, {'ai_hours': -1},
                 {'ai_hours': float('inf')}, {'ai_hours': float('nan')}, {'clicks': float('inf')}):
         try:
             features.save(features.TRIAL, bad, database=db)

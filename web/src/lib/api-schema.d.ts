@@ -749,6 +749,8 @@ export interface components {
              * @default false
              */
             chat: boolean;
+            /** Downloads */
+            downloads?: number | null;
             /**
              * Identities
              * @default {}

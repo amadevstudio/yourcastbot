@@ -1365,6 +1365,9 @@ one it came to (`site.at_host`), with its own cookies, and takes writes of that 
 - An episode can be kept in the browser (`web/src/lib/downloads.ts`: IndexedDB; `/downloads`), to play without a network
   (`public/sw.js` keeps the page). The browser reads the file from the show's host, which must allow it (CORS: 81% of
   135 shows asked on 2026-12-22); our server only says where a file is behind its trackers (`links.resolve`, headers).
+  How many at once is the plan's (`web_downloads` of its profile, the admin's page "Tariffs"; the owner's call,
+  2026-12-23): 3 without a plan, a guest too, any number with one. The app holds to it (`keepHere`, the number in
+  `/api/me`): the files never pass our server, so it is a nudge, not a lock. What is kept past it stays.
 - Share gives the bot's link (`links.py`), as the bot's own Share. The podcast's page in the bot has "Open in the app"
   (`app/service/web_link.py`: private chats, https only).
 - Inside Telegram Share is Telegram's own dialog (`shareMessage` with a message the server prepared for that person,
@@ -1560,7 +1563,8 @@ for; `grant:<kind>`: a plan given for something else, below), and
 the grant that holds it; `purchase_level`: the plan as buying sees it, 0 for
 a grant).
 Features: AI (`ai`, `ai_hours`, `ai_paid_hours`, `ai_questions_day`,
-`ai_questions_month`, `ai_budget`) and clicks (`clicks`, `clicks_hours`).
+`ai_questions_month`, `ai_budget`) and clicks (`clicks`, `clicks_hours`),
+`web_downloads` (episodes kept in the web app at once).
 The AI quota (`quota.check`, `questions`, `budget`, `paid_transcribe_fits`),
 the click limit (`free_limit.limit_hit`), paid models, the summary hint, the
 settings toggle, the economics page and a plan's description read them there;

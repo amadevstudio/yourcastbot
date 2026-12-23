@@ -2,9 +2,9 @@ import { QueryClient, useQuery } from "@tanstack/react-query";
 import { create } from "zustand";
 import { pickLanguage } from "@/i18n";
 import { api, ApiError, setToken, type Language, type Me } from "./api";
-import { openDownloads } from "./downloads";
+import { downloads, openDownloads } from "./downloads";
 import { keepPage } from "./offline";
-import { player, setListener } from "./player";
+import { player, setListener, type Track } from "./player";
 import { inTelegram, miniSession, savedTheme, startTelegram, type Theme } from "./telegram";
 import { local } from "./utils";
 
@@ -22,15 +22,25 @@ interface Ui {
   language: Language;
   theme: Theme;
   signInOpen: boolean;
+  keepLimitOpen: boolean;
 }
 
 export const useUi = create<Ui>(() => ({
   language: pickLanguage([local.get<string | null>("lang", null), ...navigator.languages]),
   theme: savedTheme(),
   signInOpen: false,
+  keepLimitOpen: false,
 }));
 
 export const askSignIn = (signInOpen = true) => useUi.setState({ signInOpen });
+
+/** Keeps an episode here, or says why not. A plan may have just been paid for: before a refusal it is asked for anew. */
+export async function keepHere(track: Track) {
+  const limit = () => queries.getQueryData<Me>(["me"])?.downloads ?? null;
+  if (downloads.keep(track, limit())) return;
+  await queries.fetchQuery({ queryKey: ["me"], queryFn: api.me, staleTime: 0 }).catch(() => null);
+  if (!downloads.keep(track, limit())) useUi.setState({ keepLimitOpen: true });
+}
 
 export function setTheme(theme: Theme) {
   local.set("theme", theme);
@@ -90,7 +100,8 @@ export async function signOut(leave: () => Promise<void>) {
   miniSession.set(null);
   player.forget();
   await setListener(false);
-  queries.setQueryData<Me>(["me"], { signed_in: false, name: "", identities: {}, chat: false });
+  queries.setQueryData<Me>(["me"], { signed_in: false, name: "", identities: {}, chat: false, downloads: null });
+  void queries.invalidateQueries({ queryKey: ["me"] }); // what a guest may keep
   // all that was read as this person; not `me` and the like, which the open screen watches
   const everyones = ["me", "settings", "popular", "search"];
   queries.removeQueries({ predicate: ({ queryKey }) => !everyones.includes(String(queryKey[0])) });

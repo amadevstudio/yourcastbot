@@ -192,6 +192,8 @@ affiliate_months = 12
 max_subscriptions_without_tariff = 15
 # episodes a listener without a plan gets by click in any 7 days (app/service/record/free_limit.py)
 free_rec_per_week = 10
+# episodes a listener without a plan keeps in the web app at once, to play without a network (web/src/lib/downloads.ts)
+web_downloads_free = 3
 # Pilot under individual episodes for returning free listeners.
 delivery_offer_enabled = bool(getattr(constants, 'deliveryOfferEnabled', False))
 # a pack of episodes by click sold for Stars at that limit (db/click_packs.py): its episodes, which do not

@@ -133,6 +133,8 @@ export const de: Messages = {
   saveFile: "Als Datei speichern",
   downloads: "Downloads",
   downloadsText: "Diese Folgen liegen in diesem Browser und laufen ohne Internet. Andere Geräte sehen sie nicht.",
+  keepLimit: "Zurzeit speichert die App bis zu {count} Folgen. Lösche eine unter Downloads. Ein Tarif im Bot hebt das Limit auf.",
+  keepUsed: "Gespeichert: {used} von {count}",
   downloadsEmpty: "Noch nichts heruntergeladen",
   downloadsEmptyText: "Öffne eine Folge und tippe auf den Download-Knopf.",
   storage: "{used} belegt, {room} frei",

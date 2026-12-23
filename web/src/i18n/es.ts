@@ -133,6 +133,8 @@ export const es: Messages = {
   saveFile: "Descargar como archivo",
   downloads: "Descargas",
   downloadsText: "Estos episodios están en este navegador y suenan sin internet. En otros dispositivos no aparecen.",
+  keepLimit: "Por ahora la app guarda hasta {count} episodios. Borra uno en Descargas. Un plan en el bot quita el límite.",
+  keepUsed: "Descargados: {used} de {count}",
   downloadsEmpty: "Aún no hay descargas",
   downloadsEmptyText: "Abre un episodio y pulsa el botón de descarga.",
   storage: "{used} en uso, {room} libres",

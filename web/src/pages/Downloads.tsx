@@ -8,8 +8,9 @@ import { Cover, Notice, Section } from "@/components/parts";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
 import { useText } from "@/i18n";
-import { downloads, nameOf, useDownloads, type Loading } from "@/lib/downloads";
+import { downloads, nameOf, taken, useDownloads, type Loading } from "@/lib/downloads";
 import { guestPlace, type Track } from "@/lib/player";
+import { keepHere, useMe } from "@/lib/session";
 
 function Row({ track, note, children }: { track: Track; note: React.ReactNode; children: React.ReactNode }) {
   return (
@@ -44,7 +45,7 @@ function Coming({ item }: { item: Loading }) {
   return (
     <Row track={track} note={note}>
       {trouble ? (
-        <Button size="icon" aria-label={`${t("retry")}: ${track.title}`} onClick={() => downloads.keep(track)}>
+        <Button size="icon" aria-label={`${t("retry")}: ${track.title}`} onClick={() => void keepHere(track)}>
           <RotateCw />
         </Button>
       ) : (
@@ -63,6 +64,7 @@ function Coming({ item }: { item: Loading }) {
 export function Downloads() {
   const { t, size } = useText();
   const { ready, kept, loading, room } = useDownloads();
+  const limit = useMe().data?.downloads ?? null;
   const [asking, setAsking] = useState(false);
   const all = Object.values(kept).sort((one, other) => other.at - one.at);
   const coming = Object.values(loading);
@@ -73,7 +75,10 @@ export function Downloads() {
     <>
       <title>{`${t("downloads")} – Yourcast`}</title>
       <h1 className="text-3xl font-bold">{t("downloads")}</h1>
-      <p className="mt-2 mb-8 max-w-2xl text-ink-soft">{t("downloadsText")}</p>
+      <p className="mt-2 mb-8 max-w-2xl text-ink-soft">
+        {t("downloadsText")}
+        {limit === null ? null : <span className="mt-2 block text-ink">{t("keepUsed", { used: taken({ kept, loading }), count: limit })}</span>}
+      </p>
       {!all.length && !coming.length ? (
         <Notice title={t("downloadsEmpty")} text={t("downloadsEmptyText")}>
           <Button asChild look="brand">

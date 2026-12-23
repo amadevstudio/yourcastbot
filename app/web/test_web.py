@@ -23,6 +23,7 @@ from fastapi.testclient import TestClient  # noqa: E402
 
 from app.repository.storage import storage as bot_state  # noqa: E402
 from app.service.ai import summary  # noqa: E402
+from app.service.plan import features  # noqa: E402
 from app.service.podcast import catalog, subscription  # noqa: E402
 from app.service.record import request as record_request  # noqa: E402
 from app.web import ask, latest, library, links, rich, server, shows, signin, site, throttle, top  # noqa: E402
@@ -293,6 +294,29 @@ def test_origin():
             and browser.ask('PATCH', '/me', body, origin=None).status_code == 403
             and browser.ask('PATCH', '/me', body).json()['lang'] == 'ru', "a write comes from the app's own origin only")
     _assert(Browser().ask('PUT', '/library/i500').status_code == 401, "a guest follows nothing")
+
+
+def test_downloads_limit():
+    """The number is the plan's; the app holds to it (web/src/lib/downloads.ts): the files never pass our server."""
+    guest = Browser()
+    _assert(guest.get('/me').json()['downloads'] == 3, "a guest keeps 3 episodes in the app")
+    fixture.person(config, 7333)
+    token = guest.ask('POST', '/auth/miniapp', {'init_data': init_data(7333)}).json()['token']
+
+    def limit():
+        return guest.get('/me', token=token).json()['downloads']
+
+    def plan(tariff, hours):
+        sql('UPDATE user_tariff_cs SET tariff_id=?, time_left=? WHERE uid=(SELECT id FROM users WHERE telegramId=7333)', tariff, hours)
+    plan(0, 0)
+    _assert(limit() == 3, "so does a chat without a plan")
+    plan(3, 100)
+    _assert(limit() is None, "a running plan: any number")
+    features.save(features.TRIAL, {'web_downloads': 5})
+    _assert(limit() == 5, "the admin's edit of a plan counts")
+    features.save(features.TRIAL, {})
+    plan(0, 0)
+    _assert(limit() == 3, "the plan is over: 3 again")
 
 
 def test_two_addresses():
