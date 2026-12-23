@@ -980,6 +980,11 @@ def test_off_by_default():
     _assert(all('/menu' in web_app.TRANSLATIONS['helpApp'][lang]['ro_msg']
                 and web_app.TRANSLATIONS['helpApp'][lang]['ro_msg'] in helpModule.get_help_message(lang)
                 for lang in web_app.LANGS), "/help says how to open the app, in every language")
+    with patch.object(config, 'web_browser_url', 'https://desk.example/listen'):
+        _assert(all(helpModule.get_help_message(lang).endswith('desk.example/listen') for lang in web_app.LANGS),
+                "and where it is in a browser, by the setting")
+    with patch.object(config, 'web_browser_url', ''):
+        _assert('listen.example' not in helpModule.get_help_message('en'), "no such setting: no word of a browser")
     config.web_base_url = 'http://localhost:8766'
     _assert(buttons() == [], "an address Telegram would refuse is no button")
     config.web_base_url = ''
