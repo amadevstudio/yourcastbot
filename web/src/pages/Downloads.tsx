@@ -1,6 +1,6 @@
 import { RotateCw, Trash2, X } from "lucide-react";
 import { useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, Navigate } from "react-router-dom";
 import { Ring, TROUBLES } from "@/components/Download";
 import { PlayButton } from "@/components/EpisodeRow";
 import { useParts, More } from "@/components/More";
@@ -10,7 +10,7 @@ import { Dialog } from "@/components/ui/dialog";
 import { useText } from "@/i18n";
 import { downloads, nameOf, taken, useDownloads, type Loading } from "@/lib/downloads";
 import { guestPlace, type Track } from "@/lib/player";
-import { keepHere, knownPlace, useMe } from "@/lib/session";
+import { keepHere, knownPlace, useKeepLimit, useKeeps } from "@/lib/session";
 
 function Row({ track, note, children }: { track: Track; note: React.ReactNode; children: React.ReactNode }) {
   return (
@@ -69,20 +69,22 @@ function placeOf(track: Track): number | undefined {
 export function Downloads() {
   const { t, size } = useText();
   const { ready, kept, loading, room } = useDownloads();
-  const limit = useMe().data?.downloads ?? null;
+  const limit = useKeepLimit();
+  const keeps = useKeeps();
   const [asking, setAsking] = useState(false);
   const all = Object.values(kept).sort((one, other) => other.at - one.at);
   const coming = Object.values(loading);
   const { shown, more } = useParts(all, 30);
   const used = all.reduce((sum, item) => sum + item.size, 0);
   if (!ready) return null;
+  if (!keeps) return <Navigate replace to="/" />;
   return (
     <>
       <title>{`${t("downloads")} – Yourcast`}</title>
       <h1 className="text-3xl font-bold">{t("downloads")}</h1>
       <p className="mt-2 mb-8 max-w-2xl text-ink-soft">
         {t("downloadsText")}
-        {limit === null ? null : <span className="mt-2 block text-ink">{t("keepUsed", { used: taken({ kept, loading }), count: limit })}</span>}
+        {!limit ? null : <span className="mt-2 block text-ink">{t("keepUsed", { used: taken({ kept, loading }), count: limit })}</span>}
       </p>
       {!all.length && !coming.length ? (
         <Notice title={t("downloadsEmpty")} text={t("downloadsEmptyText")}>

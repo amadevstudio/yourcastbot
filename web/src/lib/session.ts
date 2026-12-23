@@ -2,7 +2,7 @@ import { QueryCache, QueryClient, useQuery } from "@tanstack/react-query";
 import { create } from "zustand";
 import { pickLanguage } from "@/i18n";
 import { api, ApiError, setToken, type EpisodePage, type Language, type Listening, type Me } from "./api";
-import { downloads, openDownloads } from "./downloads";
+import { downloads, keepLimit, openDownloads, useDownloads } from "./downloads";
 import { keepPage } from "./offline";
 import { onPlaceSaved, player, setListener, type Place, type Track } from "./player";
 import { forgetSaved, isPersonal, openSaved } from "./saved";
@@ -48,7 +48,7 @@ export const askSignIn = (signInOpen = true) => useUi.setState({ signInOpen });
 
 /** Keeps an episode here, or says why not. A plan may have just been paid for: before a refusal it is asked for anew. */
 export async function keepHere(track: Track) {
-  const limit = () => queries.getQueryData<Me>(["me"])?.downloads ?? null;
+  const limit = () => keepLimit(queries.getQueryData<Me>(["me"])?.downloads, inTelegram);
   // its page too: it is opened from the downloads without a network
   void queries.prefetchQuery({
     queryKey: ["episode", track.showKey, track.episode],
@@ -183,6 +183,12 @@ export async function begin() {
 }
 
 export const useMe = () => useQuery({ queryKey: ["me"], queryFn: askMe, staleTime: 5 * 60_000 });
+export const useKeepLimit = () => keepLimit(useMe().data?.downloads, inTelegram);
+/** Whether downloads are a part of the app here. What was kept before they were not is still played and deleted. */
+export function useKeeps(): boolean {
+  const some = useDownloads(({ kept, loading }) => Object.keys(kept).length + Object.keys(loading).length > 0);
+  return useKeepLimit() !== 0 || some;
+}
 export const useSettings = () => useQuery({ queryKey: ["settings"], queryFn: api.settings, staleTime: Infinity });
 
 export async function signOut(leave: () => Promise<void>) {

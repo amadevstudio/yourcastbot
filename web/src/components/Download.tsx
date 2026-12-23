@@ -5,14 +5,15 @@ import { toast } from "sonner";
 import { useText } from "@/i18n";
 import { downloads, nameOf, useDownloads, type Trouble } from "@/lib/downloads";
 import type { Track } from "@/lib/player";
-import { askSignIn, keepHere, useMe, useUi } from "@/lib/session";
+import { askSignIn, keepHere, useKeepLimit, useMe, useUi } from "@/lib/session";
+import { inTelegram } from "@/lib/telegram";
 import { OpenBot } from "./SignIn";
 import { Button } from "./ui/button";
 import { Dialog } from "./ui/dialog";
 
 export const TROUBLES = { closed: "troubleClosed", space: "troubleSpace", network: "troubleNetwork" } as const satisfies Record<Trouble, string>;
 
-const item = "flex min-h-11 cursor-pointer items-center gap-3 rounded-sm px-3 py-2 outline-none data-highlighted:bg-surface [&_svg]:size-5 [&_svg]:shrink-0";
+const item = "flex min-h-11 cursor-pointer items-center gap-3 rounded-sm px-3 py-2 outline-none data-highlighted:bg-surface data-disabled:cursor-default data-disabled:text-ink-soft [&_svg]:size-5 [&_svg]:shrink-0";
 
 /** How much of a download has come, as a ring. */
 export function Ring({ done, size }: { done: number; size: number }) {
@@ -31,6 +32,7 @@ export function DownloadButton({ track }: { track: Track }) {
   const name = nameOf(track);
   const kept = useDownloads((state) => state.kept[name]);
   const loading = useDownloads((state) => state.loading[name]);
+  const mayKeep = useKeepLimit() !== 0;
   const trouble = loading?.trouble;
   useEffect(() => {
     if (trouble) toast.error(t(TROUBLES[trouble]), { id: "download" });
@@ -66,15 +68,15 @@ export function DownloadButton({ track }: { track: Track }) {
                 {t("removeKept")} <span className="text-ink-soft">{said}</span>
               </span>
             </DropdownMenu.Item>
-          ) : (
-            <DropdownMenu.Item className={item} onSelect={() => void keepHere(track)}>
+          ) : mayKeep || inTelegram ? (
+            <DropdownMenu.Item className={item} disabled={!mayKeep} onSelect={() => void keepHere(track)}>
               <ArrowDownToLine />
               <span>
                 {t("keepHere")}
-                <span className="block text-sm text-ink-soft">{t("keepHereNote")}</span>
+                <span className="block text-sm text-ink-soft">{t(mayKeep ? "keepHereNote" : "keepOnSite")}</span>
               </span>
             </DropdownMenu.Item>
-          )}
+          ) : null}
           <DropdownMenu.Item asChild>
             {/* the file comes from the show's own host, straight to the listener */}
             <a href={track.audio} download target="_blank" rel="noopener noreferrer" className={item}>
@@ -91,13 +93,14 @@ export function DownloadButton({ track }: { track: Track }) {
 export function KeepLimitDialog() {
   const { t } = useText();
   const { data: me } = useMe();
+  const limit = useKeepLimit();
   const close = () => useUi.setState({ keepLimitOpen: false });
   return (
     <Dialog
       open={useUi((state) => state.keepLimitOpen)}
       onOpenChange={close}
       title={t("limitTitle")}
-      text={t("keepLimit", { count: me?.downloads ?? 0 })}
+      text={t("keepLimit", { count: limit ?? 0 })}
     >
       <div className="mt-6 flex flex-col gap-3">
         <OpenBot />

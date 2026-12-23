@@ -76,3 +76,21 @@ it("a chat folds the app away: closed only where Telegram left it in front", asy
   vi.runAllTimers();
   expect(asked).toEqual(["link", "link", "link", "close"]);
 });
+
+it("knows a Mini App from a browser, after a reload too", async () => {
+  const session = new Map<string, string>();
+  vi.stubGlobal("sessionStorage", {
+    getItem: (key: string) => session.get(key) ?? null,
+    setItem: (key: string, value: string) => session.set(key, value),
+  });
+  const opened = async (hash: string) => {
+    vi.resetModules();
+    vi.stubGlobal("location", { hash, href: "https://app.example/" + hash, pathname: "/" });
+    return (await import("./telegram")).inTelegram;
+  };
+  expect(await opened("")).toBe(false);
+  expect(await opened("#tgWebAppData=user%3D%257B%257D")).toBe(true);
+  expect(await opened("")).toBe(true); // a reload has lost the launch parameters
+  session.clear(); // another tab, a browser's
+  expect(await opened("")).toBe(false);
+});

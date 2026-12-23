@@ -201,6 +201,13 @@ function without<T>(all: Record<string, T>, name: string): Record<string, T> {
 export const taken = ({ kept, loading }: Pick<State, "kept" | "loading">) =>
   new Set([...Object.keys(kept), ...Object.keys(loading).filter((name) => !loading[name].trouble)]).size;
 
+/**
+ * How many episodes may be kept here at once, null: any, 0: there are no downloads. On the site it is the plan's number
+ * (the admin's page "Tariffs": web_downloads). Inside Telegram none: without a network its button does not open the app,
+ * and an episode sent to the chat plays in Telegram's own player.
+ */
+export const keepLimit = (plan: number | null | undefined, miniApp: boolean): number | null => (miniApp ? 0 : (plan ?? null));
+
 export const downloads = {
   /** One at a time, in the order asked. `limit`: how many may be kept at once, null: any. False: no place left. */
   keep(track: Track, limit: number | null): boolean {
