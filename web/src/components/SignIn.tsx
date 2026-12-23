@@ -21,10 +21,8 @@ export function useSignIn(add = false) {
   });
 }
 
-export const useBotLink = () => {
-  const { data } = useSettings();
-  return `https://t.me/${data?.bot ?? ""}?start=src_web`;
-};
+export const useChatLink = () => `https://t.me/${useSettings().data?.bot ?? ""}`;
+export const useBotLink = () => `${useChatLink()}?start=src_web`;
 
 export function OpenBot({ look = "brand" }: { look?: "brand" | "plain" }) {
   const { t } = useText();

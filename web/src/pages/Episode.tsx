@@ -4,7 +4,7 @@ import { Tabs } from "radix-ui";
 import { useEffect, useRef, useState } from "react";
 import { Link, Navigate, useParams } from "react-router-dom";
 import { toast } from "sonner";
-import { FollowButton, SendButton, ShareButton } from "@/components/actions";
+import { FollowButton, SendButton, ShareButton, useShowChat } from "@/components/actions";
 import { Ask } from "@/components/Ask";
 import { DownloadButton } from "@/components/Download";
 import { Bone, Cover, Offer, Problem, RichText, RowBones, Timed, useProblem } from "@/components/parts";
@@ -14,7 +14,7 @@ import { useText } from "@/i18n";
 import { api, type AiKind, type AiState, type EpisodePage } from "@/lib/api";
 import { guestPlace, player, trackOf, usePlayer } from "@/lib/player";
 import { askSignIn, useMe, useSettings } from "@/lib/session";
-import { closeTelegram, inTelegram } from "@/lib/telegram";
+import { inTelegram } from "@/lib/telegram";
 import { clock, cues } from "@/lib/time";
 
 const useCurrent = (page: EpisodePage) =>
@@ -179,12 +179,13 @@ function TranscriptFile({ page }: { page: EpisodePage }) {
   const { t } = useText();
   const { data: me } = useMe();
   const problem = useProblem();
+  const toChat = useShowChat();
   const send = useMutation({
     mutationFn: () => api.sendTranscript(page.show.show_key, page.id),
     onSuccess: ({ sent }) => {
       if (!sent) return void toast.error(t("sendFailed"));
       toast.success(t("transcriptSent"));
-      if (inTelegram) setTimeout(closeTelegram, 1000);
+      toChat();
     },
     onError: (error) => toast.error(problem(error)),
   });
@@ -313,7 +314,7 @@ export function Episode() {
         <SendButton page={page} />
         {page.followed ? null : <FollowButton show={page.show} followed={false} />}
         <DownloadButton track={track} />
-        <ShareButton title={page.title} link={page.share} />
+        <ShareButton title={page.title} link={page.share} show={show} episode={page.id} />
       </div>
       <Tabs.Root key={page.id} defaultValue="notes" className="mt-8 max-w-3xl">
         {tabs.length > 1 ? (

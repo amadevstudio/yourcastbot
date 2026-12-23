@@ -257,6 +257,10 @@ class Sent(BaseModel):
     sent: bool
 
 
+class Prepared(BaseModel):
+    id: Optional[str] = None  # none: the page shares the link
+
+
 class InitData(BaseModel):
     init_data: str = Field(min_length=1, max_length=8192)
 
@@ -705,6 +709,17 @@ def transcript_file(key: ShowKey, episode_id: EpisodeId, who: Member) -> Respons
 def send_transcript(key: ShowKey, episode_id: EpisodeId, who: Member) -> Sent:
     _act(who)
     return Sent(sent=bool(who.chat_id) and library.send_transcript(who.account, *_episode(who, key, episode_id)))
+
+
+@api.post('/shows/{key}/share')
+def prepare_share(key: ShowKey, who: Member,
+                  episode: Annotated[Optional[str], Query(pattern=r'^[0-9a-z-]{1,24}$')] = None) -> Prepared:
+    """A message for Telegram's own share dialog, for this person only."""
+    _act(who)
+    show, record = _episode(who, key, episode) if episode else (_load(who, key), None)
+    if not who.account['telegram_id']:
+        return Prepared()
+    return Prepared(id=links.prepare(who.account['telegram_id'], show, record, library.language(who.account)))
 
 
 @api.get('/questions')

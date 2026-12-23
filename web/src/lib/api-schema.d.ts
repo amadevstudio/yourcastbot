@@ -404,6 +404,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/shows/{key}/share": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Prepare Share
+         * @description A message for Telegram's own share dialog, for this person only.
+         */
+        post: operations["prepare_share_api_shows__key__share_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/top": {
         parameters: {
             query?: never;
@@ -754,6 +774,11 @@ export interface components {
             duration: number;
             /** Position */
             position: number;
+        };
+        /** Prepared */
+        Prepared: {
+            /** Id */
+            id?: string | null;
         };
         /** Question */
         Question: {
@@ -1787,6 +1812,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Sent"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    prepare_share_api_shows__key__share_post: {
+        parameters: {
+            query?: {
+                episode?: string | null;
+            };
+            header?: never;
+            path: {
+                key: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Prepared"];
                 };
             };
             /** @description Validation Error */

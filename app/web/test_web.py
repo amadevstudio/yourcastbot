@@ -560,6 +560,39 @@ def test_ai():
         summary.enabled = enabled
 
 
+def test_share():
+    """A Mini App shares a message of ours through Telegram's own dialog, for the person who asked only."""
+    fixture.person(config, 7650)
+    chat, web, guest, asked = Browser(), Browser(), Browser(), []
+    chat.sign_in('telegram', sub='s', id=7650)
+    web.sign_in('google', sub='sharer')
+    real = server.links.apihelper._make_request
+    server.links.apihelper._make_request = lambda token, method, **kwargs: asked.append((method, kwargs['params'])) or {'id': 'p1'}
+    try:
+        item = chat.get('/shows/i500/episodes').json()['episodes'][0]
+        page = chat.get('/shows/i500/episodes/' + item['id']).json()
+        path = '/shows/i500/share?episode=' + item['id']
+        _assert(chat.ask('POST', path).json() == {'id': 'p1'} and chat.ask('POST', '/shows/i500/share').json() == {'id': 'p1'},
+                "an episode and a show")
+        (method, params), (_, of_show) = asked
+        sent, show = json.loads(params['result']), json.loads(of_show['result'])
+        _assert(method == 'savePreparedInlineMessage' and params['user_id'] == 7650
+                and sent['reply_markup']['inline_keyboard'][0][0]['url'] == page['share']
+                and '?start=podcastItunes_500' in show['reply_markup']['inline_keyboard'][0][0]['url'], "its button is the link shared before")
+        named = server.links.message(server.shows.Show('i1', {'itunes_id': 1}, 'A <b>&amp; B', 'C<', '', '', '', [], []), None, 'fa')
+        _assert(named['input_message_content']['message_text'].count('<b>') == 1
+                and named['input_message_content']['link_preview_options'] == {'is_disabled': True}, "a feed's text is text")
+        _assert(guest.ask('POST', path).status_code == 401 and web.ask('POST', path).json() == {'id': None} and len(asked) == 2,
+                "not for a guest, nor without Telegram")
+
+        def refuse(*args, **kwargs):
+            raise RuntimeError('refused')
+        server.links.apihelper._make_request = refuse
+        _assert(chat.ask('POST', path).json() == {'id': None}, "Telegram refuses: the page has its link")
+    finally:
+        server.links.apihelper._make_request = real
+
+
 def test_progress():
     browser = Browser()
     browser.sign_in('google', sub='listener')

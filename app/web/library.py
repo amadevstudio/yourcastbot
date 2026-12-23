@@ -32,6 +32,11 @@ def _chat_language(chat_id) -> str:
         db.close()
 
 
+def language(account) -> str:
+    """The bot's to the chat, else the page's."""
+    return _chat_language(account['chat_id']) if account['chat_id'] else account['lang'] or 'en'
+
+
 def followed(account) -> list[dict]:
     """[{show_key, name}], the chat's and the account's own, no show twice."""
     in_chat = storage.chat_shows(account['chat_id']) if account['chat_id'] else []

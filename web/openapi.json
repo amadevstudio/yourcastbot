@@ -759,6 +759,23 @@
     "title": "Position",
     "type": "object"
    },
+   "Prepared": {
+    "properties": {
+     "id": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Id"
+     }
+    },
+    "title": "Prepared",
+    "type": "object"
+   },
    "Question": {
     "properties": {
      "question": {
@@ -2448,6 +2465,64 @@
      }
     },
     "summary": "Send Transcript"
+   }
+  },
+  "/api/shows/{key}/share": {
+   "post": {
+    "description": "A message for Telegram's own share dialog, for this person only.",
+    "operationId": "prepare_share_api_shows__key__share_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "key",
+      "required": true,
+      "schema": {
+       "pattern": "^[ic][1-9][0-9]{0,14}$",
+       "title": "Key",
+       "type": "string"
+      }
+     },
+     {
+      "in": "query",
+      "name": "episode",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "pattern": "^[0-9a-z-]{1,24}$",
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Episode"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Prepared"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Prepare Share"
    }
   },
   "/api/top": {
