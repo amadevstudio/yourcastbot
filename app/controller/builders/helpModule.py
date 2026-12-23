@@ -2,6 +2,7 @@ from app.routes.message_tools import go_back_inline_markup
 from app.routes.ptypes import ControllerParams
 from lib.telegram.general.message_master import render_messages
 from app.i18n.messages import get_message
+import config
 from config import another_projects_texts
 
 
@@ -30,6 +31,8 @@ def get_help_message(lang_code, full=True):
     from app.service.ai import summary
     if full and summary.enabled():
         message += "\n\n" + get_message("helpStudio", lang_code)
+    if full and config.web_base_url:
+        message += "\n\n" + get_message("helpApp", lang_code)
 
     return message
 

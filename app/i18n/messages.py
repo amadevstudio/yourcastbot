@@ -2665,8 +2665,7 @@ messages = {
             "ro_msg": "Новый выпуск сам падает вам в Telegram — файлом в личку и постом в ваш канал.\n\n"
                       "✓ Безлимит подписок на подкасты\n"
                       "✓ Аудиофайл при каждом новом выпуске\n"
-                      "✓ Автопост в ваши Telegram-каналы\n"
-                      "✗ Не плеер и не облако — только доставка\n\n"
+                      "✓ Автопост в ваши Telegram-каналы\n\n"
                       "Relay — $5 / 30 дней\n\n"
                       "Оплата Stars — в два тапа, без выхода из Telegram."
         },
@@ -2674,8 +2673,7 @@ messages = {
             "ro_msg": "New episodes drop into Telegram — as a file in this chat and a post in your channel.\n\n"
                       "✓ Unlimited podcast subscriptions\n"
                       "✓ Audio file on every new episode\n"
-                      "✓ Auto-post to your Telegram channels\n"
-                      "✗ Not a player or cloud storage — delivery only\n\n"
+                      "✓ Auto-post to your Telegram channels\n\n"
                       "Relay — $5 / 30 days\n\n"
                       "Pay with Stars in two taps, without leaving Telegram."
         },
@@ -2683,8 +2681,7 @@ messages = {
             "ro_msg": "Novos episódios chegam no Telegram — como arquivo neste chat e post no seu canal.\n\n"
                       "✓ Assinaturas ilimitadas de podcasts\n"
                       "✓ Arquivo de áudio a cada episódio novo\n"
-                      "✓ Autopost nos seus canais do Telegram\n"
-                      "✗ Não é player nem nuvem — só entrega\n\n"
+                      "✓ Autopost nos seus canais do Telegram\n\n"
                       "Relay — US$5 / 30 dias\n\n"
                       "Pague com Stars em dois toques, sem sair do Telegram."
         },
@@ -2692,8 +2689,7 @@ messages = {
             "ro_msg": "Los episodios nuevos llegan a Telegram: archivo en este chat y publicación en tu canal.\n\n"
                       "✓ Podcasts ilimitados\n"
                       "✓ Archivo de audio en cada episodio nuevo\n"
-                      "✓ Autopublicación en tus canales de Telegram\n"
-                      "✗ No es un reproductor ni la nube — solo entrega\n\n"
+                      "✓ Autopublicación en tus canales de Telegram\n\n"
                       "Relay — $5 / 30 días\n\n"
                       "Paga con Stars en dos toques, sin salir de Telegram."
         },
@@ -2701,8 +2697,7 @@ messages = {
             "ro_msg": "Neue Folgen landen in Telegram — als Datei in diesem Chat und als Post in deinem Kanal.\n\n"
                       "✓ Unbegrenzte Podcast-Abos\n"
                       "✓ Audiodatei bei jeder neuen Folge\n"
-                      "✓ Autopost in deine Telegram-Kanäle\n"
-                      "✗ Kein Player und keine Cloud — nur Zustellung\n\n"
+                      "✓ Autopost in deine Telegram-Kanäle\n\n"
                       "Relay — $5 / 30 Tage\n\n"
                       "Zahlung mit Stars in zwei Taps, ohne Telegram zu verlassen."
         },
@@ -2710,8 +2705,7 @@ messages = {
             "ro_msg": "פרקים חדשים נוחתים בטלגרם — כקובץ בצ'אט הזה וכפוסט בערוץ שלך.\n\n"
                       "✓ מנויים ללא הגבלה\n"
                       "✓ קובץ אודיו בכל פרק חדש\n"
-                      "✓ פרסום אוטומטי לערוצי הטלגרם שלך\n"
-                      "✗ לא נגן ולא ענן — רק משלוח\n\n"
+                      "✓ פרסום אוטומטי לערוצי הטלגרם שלך\n\n"
                       "Relay — $5 / 30 יום\n\n"
                       "תשלום ב-Stars בשני הקשות, בלי לצאת מטלגרם."
         }

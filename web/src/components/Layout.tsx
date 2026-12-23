@@ -14,17 +14,15 @@ const TABS = [
   { to: "/top", text: "top", Icon: Star },
   { to: "/search", text: "search", Icon: Search },
   { to: "/library", text: "library", Icon: Library },
+  { to: "/downloads", text: "downloads", Icon: ArrowDownToLine },
   { to: "/account", text: "account", Icon: CircleUser },
 ] as const;
 
-/** On a phone downloads are reached from the library: five places are what a thumb can tell apart. */
-const WIDE = [...TABS.slice(0, 4), { to: "/downloads", text: "downloads", Icon: ArrowDownToLine } as const, TABS[4]];
-
-function Tabs({ className, item, tabs }: { className: string; item: string; tabs: readonly (typeof WIDE)[number][] }) {
+function Tabs({ className, item }: { className: string; item: string }) {
   const { t } = useText();
   return (
     <nav className={className}>
-      {tabs.map(({ to, text, Icon }) => (
+      {TABS.map(({ to, text, Icon }) => (
         <NavLink
           key={to}
           to={to}
@@ -74,7 +72,7 @@ export function Layout() {
           <img src="icon.png" alt="" className="size-9 rounded-sm" />
           Yourcast
         </NavLink>
-        <Tabs tabs={WIDE} className="flex flex-col gap-1" item="flex min-h-11 items-center gap-3 px-3 text-base font-medium hover:bg-surface" />
+        <Tabs className="flex flex-col gap-1" item="flex min-h-11 items-center gap-3 px-3 text-base font-medium hover:bg-surface" />
       </div>
       {/* the page goes under the phone's status bar, its words never do */}
       <div className="fixed inset-x-0 top-0 z-20 h-(--top-inset) bg-paper" />
@@ -92,9 +90,8 @@ export function Layout() {
       <div className="fixed inset-x-0 bottom-0 z-30">
         <PlayerBar />
         <Tabs
-          tabs={TABS}
-          className="grid h-[calc(var(--tabs-height)+var(--bottom-inset))] grid-cols-5 border-t border-line bg-paper pb-(--bottom-inset) lg:hidden"
-          item="flex min-w-0 flex-col items-center justify-center gap-0.5 text-xs tracking-tight"
+          className="grid h-[calc(var(--tabs-height)+var(--bottom-inset))] grid-cols-6 border-t border-line bg-paper pb-(--bottom-inset) lg:hidden"
+          item="flex min-w-0 flex-col items-center justify-center gap-0.5 text-(length:--tab-text) tracking-tight"
         />
       </div>
       <SignInDialog />
