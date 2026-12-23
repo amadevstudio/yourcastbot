@@ -6,6 +6,8 @@ of 500 to two other hosts; a second try, from another port, opened 16 of 16). py
 it and gave up: a tap hung, then its answer was lost. A connection opens in 8 ms, so CONNECT_TIMEOUT is short
 and one that did not open is tried again, CONNECT_RETRIES times. Only the connecting: nothing was sent yet, so
 no message goes twice. The TLS handshake is a part of it. A request that was sent and got no answer is never repeated here.
+urllib3 sends the request under the timeout the connection was opened with: once open it gets SEND_TIMEOUT, else a
+file whose upload stood still for 2 s was refused (8 of them in the first day, 2026-12-22).
 Lock: python lib/telegram/test_bot_session.py
 """
 from requests.adapters import HTTPAdapter
@@ -16,6 +18,7 @@ from urllib3.util.retry import Retry
 
 CONNECT_TIMEOUT = 2  # seconds
 CONNECT_RETRIES = 4
+SEND_TIMEOUT = 15  # seconds without a byte taken while a request is sent, pyTelegramBotAPI's own
 
 
 class _Connection(HTTPSConnection):
@@ -25,6 +28,11 @@ class _Connection(HTTPSConnection):
             return super().connect()
         except (TimeoutError, ConnectionError) as e:
             raise ConnectTimeoutError(self, "the connection did not open: %s" % e) from e
+
+    def request(self, *args, **kwargs):
+        if self.sock is not None:  # open: the pool connects before it sends
+            self.timeout = SEND_TIMEOUT
+        return super().request(*args, **kwargs)
 
 
 class _Pool(HTTPSConnectionPool):
