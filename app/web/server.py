@@ -26,7 +26,7 @@ import config
 from app.i18n.messages import get_language
 from app.service import analytics_events
 from app.web import ask, latest, library, links, rich, shows, signin, top
-from app.web.site import Site, local_path, parse
+from app.web.site import Site, at_host, local_path, parse_all
 from app.web.throttle import Throttle, address_key
 from db import web as storage
 from lib.tools.logger import logger
@@ -321,7 +321,7 @@ class Visitor:
 
 
 def _site(request: Request) -> Site:
-    return request.app.state.site
+    return at_host(request.app.state.sites, request.headers.get('host'))
 
 
 def visitor(request: Request) -> Visitor:
@@ -830,11 +830,12 @@ def page(request: Request, path: str = ''):
     return HTMLResponse(text, headers={'Cache-Control': 'no-cache'})
 
 
-def create(base_url, dist=DIST) -> FastAPI:
-    """The whole app at this address."""
-    site = parse(base_url)
+def create(base_url, dist=DIST, others=()) -> FastAPI:
+    """The whole app at this address, and at the others."""
+    sites = parse_all(base_url, others)
+    site = sites[0]  # what does not differ between them: the path, https
     inner = FastAPI(title='Yourcast web', docs_url=None, redoc_url=None, openapi_url=None)
-    inner.state.site, inner.state.dist = site, dist
+    inner.state.sites, inner.state.dist = sites, dist
     inner.include_router(api)
     inner.add_api_route('/{path:path}', page, methods=['GET', 'HEAD'], include_in_schema=False, response_model=None)
     inner.add_middleware(GZipMiddleware, minimum_size=1024)
@@ -866,8 +867,8 @@ def create(base_url, dist=DIST) -> FastAPI:
 
 def serve():
     import uvicorn
-    app = create(config.web_base_url)
-    logger.log('web app listening', 'http://%s:%s' % (HOST, PORT), 'for', config.web_base_url)
+    app = create(config.web_base_url, others=config.web_other_urls)
+    logger.log('web app listening', 'http://%s:%s' % (HOST, PORT), 'for', config.web_base_url, *config.web_other_urls)
     uvicorn.run(app, host=HOST, port=PORT, log_level='warning', access_log=False)
 
 

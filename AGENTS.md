@@ -1332,6 +1332,8 @@ A browser and a Telegram Mini App (`app/web`, the role `web`, port 8766; the pag
 call, 2026-12-22). Off until config `web_base_url`, the one place its address is set: no process
 (`process_supervisor.roles_to_run`), no menu button, no build at a deploy. The page's links are relative to `<base>`,
 which the server writes, so one build serves any host and path. A host of its own, never the admin's.
+`web_other_urls` (2026-12-23: a name some networks did not open): the same app at more hosts; a request belongs to the
+one it came to (`site.at_host`), with its own cookies, and takes writes of that host's own pages only.
 
 - Python, not Node: the click limit, the catalog, subscriptions, the trial and the outbox are Python, and a second copy
   of them would drift. The web process never imports a Telegram client: `recsModule` and `send_record_helper` log the

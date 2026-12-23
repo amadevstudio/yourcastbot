@@ -39,6 +39,13 @@ Change `webBaseUrl`, nginx's `server_name` and the two providers' addresses (ste
 or renamed: the page takes its address from the server (`<base>`), and accounts are not tied to it. People sign in once
 more: a cookie belongs to its host. A path works too: `https://example.com/listen`.
 
+## Two addresses at once
+
+Some networks do not open one name and open another. `webOtherUrls = ['https://second.example.com']` in `constants.py`:
+the same app answers there too (its own nginx `server` and certificate; the same path). The bot's buttons name
+`webBaseUrl`. Each address has its own cookies and takes writes of its own pages only; a browser's sign-in there needs
+that address with the providers too (steps 4, 5). The bot's menu button "App" is set in @BotFather, not here.
+
 ## Safe to show
 
 - The web process starts as root with the others and becomes `yourcast-web` before it answers (`app/web/sandbox.py`):

@@ -100,9 +100,11 @@ def init_data(user_id, at=None, token=fixture.TOKEN, **changes):
 class Browser:
     """A browser at the app: its cookies, its Origin."""
 
-    def __init__(self, base='https://listen.example', dist=None):
+    def __init__(self, base='https://listen.example', dist=None, main=None):
+        """`main`: the app's main address when this browser came to another of its own."""
         self.base, self.site = base, site.parse(base)
-        self.http = TestClient(server.create(base, dist or os.path.join(FOLDER, 'dist')), base_url=self.site.origin,
+        app = server.create(main or base, dist or os.path.join(FOLDER, 'dist'), others=(base,) if main else ())
+        self.http = TestClient(app, base_url=self.site.origin,
                                follow_redirects=False)
 
     def ask(self, method, path, body=None, origin=True, token=None):
@@ -291,6 +293,33 @@ def test_origin():
             and browser.ask('PATCH', '/me', body, origin=None).status_code == 403
             and browser.ask('PATCH', '/me', body).json()['lang'] == 'ru', "a write comes from the app's own origin only")
     _assert(Browser().ask('PUT', '/library/i500').status_code == 401, "a guest follows nothing")
+
+
+def test_two_addresses():
+    main, second = 'https://listen.example', 'https://second.example'
+    browser = Browser(second, main=main)
+    _assert(browser.ask('POST', '/auth/miniapp', {'init_data': init_data(7200)}).status_code == 200,
+            "the Mini App signs in at the app's second address")
+    asked = browser.start('google')
+    _assert(asked['redirect_uri'] == second + '/api/auth/google/callback', "a sign-in comes back to the address it left")
+    answer = browser.finish('google', asked, {'sub': 'second'})
+    body = {'lang': 'ru'}
+    _assert(answer.headers['location'].startswith(second + '/') and browser.get('/me').json()['signed_in']
+            and browser.ask('PATCH', '/me', body).status_code == 200, "and its session writes there")
+    _assert(all(browser.ask('PATCH', '/me', body, origin=origin).status_code == 403
+                for origin in (main, 'https://evil.example', second + '.evil.example', None)),
+            "a page of any other address does not, the app's main one too")
+    sites = site.parse_all(main, (second, main + '/'))
+    _assert(len(sites) == 2 and site.at_host(sites, 'SECOND.example').origin == second
+            and site.at_host(sites, 'evil.example').origin == main and site.at_host(sites, None).origin == main,
+            "a host that is none of ours is taken for the main one")
+    for others in (second, (second + '/listen',), ('http://localhost',), ('second.example',)):
+        try:
+            site.parse_all(main, others)
+        except ValueError:
+            continue
+        raise AssertionError('taken: %r' % (others,))
+    print("ok  another address has the main one's scheme and path")
 
 
 def test_one_person_one_account():
