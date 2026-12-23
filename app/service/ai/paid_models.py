@@ -40,6 +40,7 @@ TURNED_OFF = 'turned_off'  # paid, a plan running, the user turned them off (or 
 LAPSED = 'lapsed'  # paid before, no plan running now
 TRIAL = 'trial'  # a plan running that nobody paid for (the welcome trial, referral days)
 NO_PLAN = 'no_plan'  # never paid, no plan running
+SWITCH = {ON: True, TURNED_OFF: False}  # who has the switch in the settings, and how it stands; nobody else sees it
 
 
 def available() -> bool:

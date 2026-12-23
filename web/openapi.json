@@ -14,6 +14,102 @@
     "title": "Address",
     "type": "object"
    },
+   "AiChange": {
+    "properties": {
+     "auto": {
+      "anyOf": [
+       {
+        "type": "boolean"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Auto"
+     },
+     "languages": {
+      "additionalProperties": {
+       "enum": [
+        "original",
+        "mine"
+       ],
+       "type": "string"
+      },
+      "default": {},
+      "propertyNames": {
+       "enum": [
+        "episodes",
+        "voice",
+        "studio"
+       ]
+      },
+      "title": "Languages",
+      "type": "object"
+     },
+     "models": {
+      "anyOf": [
+       {
+        "type": "boolean"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Models"
+     }
+    },
+    "title": "AiChange",
+    "type": "object"
+   },
+   "AiChoices": {
+    "description": "What /settings, AI, has in the bot, the same flags (app/service/ai/preferences.py).",
+    "properties": {
+     "auto": {
+      "title": "Auto",
+      "type": "boolean"
+     },
+     "languages": {
+      "additionalProperties": {
+       "enum": [
+        "original",
+        "mine"
+       ],
+       "type": "string"
+      },
+      "propertyNames": {
+       "enum": [
+        "episodes",
+        "voice",
+        "studio"
+       ]
+      },
+      "title": "Languages",
+      "type": "object"
+     },
+     "models": {
+      "anyOf": [
+       {
+        "type": "boolean"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Models"
+     },
+     "plan": {
+      "title": "Plan",
+      "type": "boolean"
+     }
+    },
+    "required": [
+     "languages",
+     "auto",
+     "plan"
+    ],
+    "title": "AiChoices",
+    "type": "object"
+   },
    "AiProgress": {
     "properties": {
      "done": {
@@ -1642,6 +1738,60 @@
      }
     },
     "summary": "Change Me"
+   }
+  },
+  "/api/me/ai": {
+   "get": {
+    "operationId": "ai_choices_api_me_ai_get",
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/AiChoices"
+        }
+       }
+      },
+      "description": "Successful Response"
+     }
+    },
+    "summary": "Ai Choices"
+   },
+   "patch": {
+    "operationId": "change_ai_api_me_ai_patch",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/AiChange"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/AiChoices"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Change Ai"
    }
   },
   "/api/popular": {

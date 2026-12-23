@@ -1,4 +1,4 @@
-import { useMutation } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { toast } from "sonner";
@@ -7,13 +7,16 @@ import { OpenBot, useSignIn } from "@/components/SignIn";
 import { Button } from "@/components/ui/button";
 import { Choice } from "@/components/ui/choice";
 import { Dialog } from "@/components/ui/dialog";
+import { Switch } from "@/components/ui/switch";
 import { languages, useText } from "@/i18n";
-import { api, type Language, type Me } from "@/lib/api";
+import { api, type AiChoices, type Language, type Me } from "@/lib/api";
 import { askSignIn, setLanguage, setTheme, signOut, useMe, useSettings, useUi } from "@/lib/session";
-import { inTelegram, openBrowser } from "@/lib/telegram";
+import { buzz, inTelegram, openBrowser } from "@/lib/telegram";
+import { cn } from "@/lib/utils";
 
-const Row = ({ title, note, children }: { title: string; note?: ReactNode; children?: ReactNode }) => (
-  <div className="flex min-h-16 flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b border-line py-3 last:border-0">
+/** `narrow`: what stands at the end is small, it never goes under the words. */
+const Row = ({ title, note, narrow, children }: { title: string; note?: ReactNode; narrow?: boolean; children?: ReactNode }) => (
+  <div className={cn("flex min-h-16 items-center justify-between gap-x-4 gap-y-2 border-b border-line py-3 last:border-0", !narrow && "flex-wrap")}>
     <div className="min-w-0">
       <p className="font-medium">{title}</p>
       {note ? <p className="text-sm text-ink-soft">{note}</p> : null}
@@ -54,6 +57,60 @@ function WaysIn({ me }: { me: Me }) {
       <Row title={t("botChat")} note={t(me.chat ? "chatOn" : me.identities?.telegram === undefined ? "needTelegram" : "needChat")}>
         <OpenBot look="plain" />
       </Row>
+    </section>
+  );
+}
+
+const KINDS = { episodes: "aiEpisodes", voice: "aiVoice", studio: "aiStudio" } as const;
+
+/** What /settings, AI, has in the bot: the same choices, changed in either place. */
+function Ai() {
+  const { t } = useText();
+  const { data: settings } = useSettings();
+  const problem = useProblem();
+  const queries = useQueryClient();
+  const key = ["aiChoices"];
+  const { data } = useQuery({ queryKey: key, queryFn: api.aiChoices, enabled: settings?.ai === true, staleTime: 0 });
+  const change = useMutation({
+    mutationFn: api.chooseAi,
+    onMutate: () => buzz("choice"),
+    onSuccess: (now) => {
+      queries.setQueryData<AiChoices>(key, now);
+      void queries.invalidateQueries({ queryKey: ["episode"] }); // its summary is one of the language
+    },
+    onError: (error) => toast.error(problem(error)),
+  });
+  if (!data) return null;
+  const kinds = (Object.keys(KINDS) as (keyof typeof KINDS)[]).filter((kind) => data.languages[kind]);
+  return (
+    <section>
+      <h2 className="mt-8 mb-2 text-xl font-semibold">{t("aiTitle")}</h2>
+      <p className="text-sm text-ink-soft">{t("aiNote")}</p>
+      {kinds.map((kind) => (
+        <Row key={kind} title={t(KINDS[kind])}>
+          <Choice
+            label={t(KINDS[kind])}
+            value={data.languages[kind]!}
+            options={[
+              { value: "original", text: t("aiOriginal") },
+              { value: "mine", text: t("aiMine") },
+            ]}
+            onChange={(language) => change.mutate({ languages: { [kind]: language } })}
+          />
+        </Row>
+      ))}
+      <label className="block">
+        <Row title={t("aiAuto")} note={t(data.auto && !data.plan ? "aiAutoWaits" : "aiAutoNote")} narrow>
+          <Switch checked={data.auto} disabled={change.isPending} onChange={(auto) => change.mutate({ auto })} />
+        </Row>
+      </label>
+      {typeof data.models === "boolean" ? (
+        <label className="block">
+          <Row title={t("aiModels")} note={t("aiModelsNote")} narrow>
+            <Switch checked={data.models} disabled={change.isPending} onChange={(models) => change.mutate({ models })} />
+          </Row>
+        </label>
+      ) : null}
     </section>
   );
 }
@@ -137,6 +194,7 @@ export function Account() {
           />
         </Row>
       </section>
+      {me?.signed_in && me.chat ? <Ai /> : null}
       {me?.signed_in ? <Leaving /> : null}
       <Link to="/privacy" className="mt-8 inline-flex min-h-11 items-center text-link underline">
         {t("privacy")}

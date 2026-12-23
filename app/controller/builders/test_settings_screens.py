@@ -79,14 +79,14 @@ def _ai_lines(page):
 def test_ai_page(settings):
     user = {'episode_format': None, 'nosub_digest_enabled': 1, 'flags': None}
     settings._read_user = lambda chat_id: (user, False)
-    settings.studio_screens.enabled = lambda: False
+    settings.preferences.studio.enabled = lambda: False
     page = settings.construct_ai_message('en', 1)
     _assert(_tps(page) == ['aiLang', 'aiLang', 'sumAuto', 'bck'],
             "AI: episodes' and voice messages' language, summaries of new episodes, Back")
     _assert(_ai_lines(page) == [('e', '🎧 Episodes · original language'), ('v', '🎙 Voice messages · original language')],
             "each line names its kind and what is set: the original language by default")
     _assert(get_message('summaryAutoOff', 'en') in _texts(page), "summaries of new episodes: off by default")
-    settings.studio_screens.enabled = lambda: True
+    settings.preferences.studio.enabled = lambda: True
     user['flags'] = '{"summary_language": "mine", "studio_language": "mine", "auto_summary": 1}'
     page = settings.construct_ai_message('en', 1)
     _assert(_ai_lines(page) == [('e', '🎧 Episodes · Telegram language'), ('v', '🎙 Voice messages · original language'),
@@ -128,7 +128,7 @@ def test_ai_page(settings):
                 "an old summaries page's button still sets it, and the AI page is drawn")
     finally:
         settings.SQLighter, settings.notify, settings._redraw = saved
-        settings.studio_screens.enabled = lambda: False
+        settings.preferences.studio.enabled = lambda: False
 
 
 def test_pages(settings):
@@ -156,7 +156,7 @@ def test_every_button_leads_somewhere(settings):
         known |= set((route or {}).get('actions', {}))
     settings._read_user = lambda chat_id: ({'episode_format': None, 'nosub_digest_enabled': 1}, False)
     settings.ai_summary.enabled = lambda: True
-    settings.studio_screens.enabled = lambda: True
+    settings.preferences.studio.enabled = lambda: True
     try:
         for name in ('construct_settings_message', 'construct_episode_text_message',
                      'construct_ai_message', 'construct_reminders_message'):
@@ -164,7 +164,7 @@ def test_every_button_leads_somewhere(settings):
                 _assert(tp in known, "%s: '%s' is a route, an action or Back" % (name, tp))
     finally:
         settings.ai_summary.enabled = lambda: False
-        settings.studio_screens.enabled = lambda: False
+        settings.preferences.studio.enabled = lambda: False
     reachable = RouteMap.ROUTES['setts']['routes']
     _assert(set(reachable) == {'settsText', 'settsSum', 'settsRem'}, "/settings lists its sections as routes")
     for route in reachable:
@@ -292,7 +292,7 @@ def main():
     if settings is None:
         return
     settings.ai_summary.enabled = lambda: False  # the local constants decide nothing here
-    settings.studio_screens.enabled = lambda: False
+    settings.preferences.studio.enabled = lambda: False
     test_sections(settings)
     test_ai_page(settings)
     test_pages(settings)

@@ -11,6 +11,7 @@ import sys
 import tempfile
 import time
 from concurrent.futures import ThreadPoolExecutor
+from unittest.mock import patch
 from urllib.parse import parse_qs, urlencode, urlsplit
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
@@ -317,6 +318,38 @@ def test_downloads_limit():
     features.save(features.TRIAL, {})
     plan(0, 0)
     _assert(limit() == 3, "the plan is over: 3 again")
+
+
+def test_ai_choices():
+    from app.service.ai import paid_models, preferences
+    from app.service.studio import screens as studio
+    browser = Browser()
+    _assert(browser.get('/me/ai').status_code == 401, "a guest has no AI choices")
+    browser.sign_in('google', sub='ai-choices')
+    with patch.object(summary, 'enabled', lambda: True), patch.object(studio, 'enabled', lambda: True):
+        _assert(browser.get('/me/ai').status_code == 404, "nor a person without a chat: they are the chat's")
+        fixture.person(config, 7444)
+        token = Browser().ask('POST', '/auth/miniapp', {'init_data': init_data(7444)}).json()['token']
+
+        def ask(method, body=None):
+            return browser.ask(method, '/me/ai', body, token=token)
+        original = {'episodes': 'original', 'voice': 'original', 'studio': 'original'}
+        _assert(ask('GET').json() == {'languages': original, 'auto': False, 'models': None, 'plan': False},
+                "nothing chosen: as the bot has it")
+        changed = ask('PATCH', {'languages': {'voice': 'mine'}, 'auto': True, 'models': True}).json()
+        flags = json.loads(sql('SELECT flags FROM users WHERE telegramId=7444')[0][0])
+        _assert(changed['languages'] == {**original, 'voice': 'mine'} and changed['auto'] and changed['models'] is None
+                and flags == {'voice_summary_language': 'mine', 'auto_summary': 1},
+                "only what is sent changes, in the bot's own flags; no switch of better models without a paid plan")
+        _assert(ask('PATCH', {'languages': {'voice': 'klingon'}}).status_code == 422
+                and ask('PATCH', {'languages': {'nope': 'mine'}}).status_code == 422, "an unknown choice is refused")
+        with patch.object(paid_models, 'standing', lambda chat_id, database=None: paid_models.ON):
+            _assert(ask('GET').json()['models'] is True and ask('PATCH', {'models': False}).status_code == 200, "a payer has it")
+        _assert(json.loads(sql('SELECT flags FROM users WHERE telegramId=7444')[0][0])['paid_models'] == 0, "and turns it off")
+        with patch.object(studio, 'enabled', lambda: False):
+            _assert(list(preferences.read(7444).languages) == ['episodes', 'voice'], "links and files off: no such line")
+    with patch.object(summary, 'enabled', lambda: False):
+        _assert(browser.ask('GET', '/me/ai', token=token).status_code == 404, "AI off: none")
 
 
 def test_two_addresses():

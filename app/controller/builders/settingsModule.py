@@ -5,9 +5,8 @@ from app.i18n.messages import get_message, emojiCodes
 from app.jobs.nosub_digest import DIGEST_TOGGLE_ACTION, digest_enabled
 from app.routes.message_tools import go_back_inline_markup
 from app.routes.ptypes import ControllerParams
-from app.service.ai import auto as ai_auto, paid_models, summary as ai_summary, voice as ai_voice
+from app.service.ai import auto as ai_auto, paid_models, preferences, summary as ai_summary
 from app.service.plan import entitlements
-from app.service.studio import screens as studio_screens
 from app.service.record.text_format import (
     EPISODE_FORMAT_ACTIONS, SEPARATE, user_format)
 from config import db_path
@@ -46,14 +45,13 @@ def episode_format_buttons(language_code, value) -> list[list[InlineButtonData]]
 
 
 AI_LANGUAGE_ACTION = 'aiLang'
+AI_LANGUAGE_LINES = {preferences.EPISODES: ('e', 'aiLangEpisodes'), preferences.VOICE: ('v', 'aiLangVoice'),
+                     preferences.STUDIO: ('s', 'aiLangStudio')}
 
 
 def ai_languages() -> list[tuple[str, str, str]]:
     """The language choices of the AI page, in order: (key in the button, label, users.flags key)."""
-    rows = [('e', 'aiLangEpisodes', ai_summary.LANGUAGE_FLAG), ('v', 'aiLangVoice', ai_voice.LANGUAGE_FLAG)]
-    if studio_screens.enabled():
-        rows.append(('s', 'aiLangStudio', studio_screens.LANGUAGE_FLAG))
-    return rows
+    return [(*AI_LANGUAGE_LINES[kind], flag) for kind, flag in preferences.language_flags().items()]
 
 
 def ai_language_value(language_code, preference) -> str:
@@ -174,7 +172,7 @@ def construct_ai_message(language_code, chat_id) -> list[MessageStructuresInterf
     }])
     # better models: a chat that paid and has a plan running sees the switch, nobody else
     kind = _paid_models_standing(chat_id)
-    if kind in (paid_models.ON, paid_models.TURNED_OFF):
+    if kind in paid_models.SWITCH:
         text += '\n\n' + paid_models.settings_help(language_code)
         keyboard.append([{
             'text': get_message('paidModelsOn' if kind == paid_models.ON else 'paidModelsOff', language_code),
@@ -328,7 +326,7 @@ def toggle_paid_models(data: ControllerParams):
     """Better models on or off (app/service/ai/paid_models.py); a button left from when the chat paid and
     had a plan: the screen is drawn again without it."""
     kind = _paid_models_standing(data['chat_id'])
-    if kind not in (paid_models.ON, paid_models.TURNED_OFF):
+    if kind not in paid_models.SWITCH:
         notify(data['callback'], data['message'], get_message('screenOutdated', data['language_code']))
     else:
         enabled = kind != paid_models.ON
