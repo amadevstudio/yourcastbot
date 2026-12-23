@@ -25,7 +25,7 @@ export function useDark(): boolean {
 export function paint(dark = useUi.getState().theme === "dark" || (useUi.getState().theme === "system" && device.matches)) {
   const root = document.documentElement;
   root.dataset.theme = dark ? "dark" : "light";
-  // the build writes #fff, Telegram reads six digits
+  // the build shortens white to three digits, Telegram reads six
   const paper = getComputedStyle(root).getPropertyValue("--paper").trim().replace(/^#(.)(.)(.)$/, "#$1$1$2$2$3$3");
   let bar = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]');
   if (!bar) {
