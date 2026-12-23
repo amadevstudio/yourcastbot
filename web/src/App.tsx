@@ -1,12 +1,13 @@
 import { QueryClientProvider } from "@tanstack/react-query";
-import { useEffect, useMemo, useSyncExternalStore } from "react";
+import { useEffect, useMemo } from "react";
 import { createBrowserRouter, Outlet, RouterProvider, useSearchParams } from "react-router-dom";
 import { toast, Toaster } from "sonner";
 import { Layout } from "@/components/Layout";
 import { Notice } from "@/components/parts";
 import { languages, translator, TranslatorContext, useText } from "@/i18n";
 import { queries, useUi } from "@/lib/session";
-import { comeBack } from "@/lib/telegram";
+import { comeBack, telegramReady } from "@/lib/telegram";
+import { useDark } from "@/lib/theme";
 import { Account } from "@/pages/Account";
 import { Downloads } from "@/pages/Downloads";
 import { Episode } from "@/pages/Episode";
@@ -75,24 +76,16 @@ const router = createBrowserRouter(
   { basename: new URL(document.baseURI).pathname },
 );
 
-const darkDevice = matchMedia("(prefers-color-scheme: dark)");
-const onDevice = (changed: () => void) => {
-  darkDevice.addEventListener("change", changed);
-  return () => darkDevice.removeEventListener("change", changed);
-};
-
 export function App() {
   const language = useUi((state) => state.language);
-  const theme = useUi((state) => state.theme);
-  const device = useSyncExternalStore(onDevice, () => darkDevice.matches);
+  const dark = useDark();
   const text = useMemo(() => translator(language), [language]);
-  const dark = theme === "dark" || (theme === "system" && device);
   useEffect(() => {
     const root = document.documentElement;
     root.lang = language;
     root.dir = languages[language].rtl ? "rtl" : "ltr";
-    root.dataset.theme = dark ? "dark" : "light";
-  }, [language, dark]);
+  }, [language]);
+  useEffect(telegramReady, []);
   return (
     <QueryClientProvider client={queries}>
       <TranslatorContext value={text}>
@@ -100,6 +93,8 @@ export function App() {
         <Toaster
           theme={dark ? "dark" : "light"}
           position="top-center"
+          offset={{ top: "calc(var(--top-inset) + 1rem)" }}
+          mobileOffset={{ top: "calc(var(--top-inset) + 0.5rem)" }}
           dir={text.rtl ? "rtl" : "ltr"}
           toastOptions={{ classNames: { toast: "font-sans" } }}
         />

@@ -24,7 +24,7 @@ export function Dialog({ open, onOpenChange, title, text, children, className }:
         <Radix.Content
           aria-describedby={text ? undefined : ""}
           className={cn(
-            "fixed inset-x-0 bottom-0 z-50 max-h-[90dvh] overflow-y-auto rounded-t-lg bg-paper p-6 pb-[max(1.5rem,env(safe-area-inset-bottom))]",
+            "fixed inset-x-0 bottom-0 z-50 max-h-[90dvh] overflow-y-auto rounded-t-lg bg-paper p-6 pb-[max(1.5rem,var(--bottom-inset))]",
             "sm:inset-x-auto sm:start-1/2 sm:top-1/2 sm:bottom-auto sm:w-full sm:max-w-md sm:-translate-1/2 sm:rounded-lg sm:pb-6 rtl:sm:translate-x-1/2",
             className,
           )}

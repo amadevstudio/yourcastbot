@@ -22,6 +22,7 @@ beforeEach(() => {
       backButton: part,
       viewport: part,
       swipeBehavior: part,
+      themeParams: part,
       miniApp: {
         mount: () => {},
         ready: () => {},

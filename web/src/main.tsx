@@ -2,8 +2,10 @@ import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { App } from "./App";
 import { begin } from "./lib/session";
+import { paint } from "./lib/theme";
 import "./styles/index.css";
 
+paint(); // before the wait below: a dark phone never sees a white page
 // who is here first: the screens never flash as a guest's, and Telegram's launch parameters are read before the
 // router moves the address
 void begin().finally(() => {

@@ -1367,6 +1367,10 @@ which the server writes, so one build serves any host and path. A host of its ow
   no command to fold: what leads to a chat asks for the chat, Android folds the app itself, and only where the app is
   still in front (iOS) it is closed (`telegram.ts` `fold`), not while something plays after a send, and opened within
   an hour it stands on the screen it was closed on (`comeBack`).
+- What stands around the page has the paper's colour (`theme.ts` `paint`: the phone's status bar, Telegram's header and
+  bottom bar), "system" is Telegram's own theme inside Telegram, and what the phone draws over the page is
+  `--top-inset` / `--bottom-inset` in tokens.css, never `env()` in a component. Telegram takes its placeholder away
+  once the first screen is drawn (`telegramReady`). A button whose work is on its way is `aria-busy`: the ring is its own.
 - A summary and a transcript are asked for apart; the worker writes its stage (`ai.set_stage`) and the page shows it.
 - Questions (`ask.py`: the tab "Ask" of an episode, "Ask about the podcast" of a show) are the bot's answers under the
   bot's count (`quota.questions`); one of a chat at a time, one that failed is not counted, no question is kept. An

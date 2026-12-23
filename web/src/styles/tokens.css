@@ -27,6 +27,10 @@
   --side-width: 15rem;
   --player-height: 4.5rem;
   --tabs-height: 3.5rem;
+
+  /* what the phone and Telegram draw over the page: the status bar, the round corners, the home line */
+  --top-inset: calc(max(env(safe-area-inset-top, 0px), var(--tg-viewport-safe-area-inset-top, 0px)) + var(--tg-viewport-content-safe-area-inset-top, 0px));
+  --bottom-inset: max(env(safe-area-inset-bottom, 0px), var(--tg-viewport-safe-area-inset-bottom, 0px));
 }
 
 :root[data-theme="dark"] {

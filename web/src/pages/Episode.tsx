@@ -14,7 +14,7 @@ import { useText } from "@/i18n";
 import { api, type AiKind, type AiState, type EpisodePage } from "@/lib/api";
 import { guestPlace, player, trackOf, usePlayer } from "@/lib/player";
 import { askSignIn, useMe, useSettings } from "@/lib/session";
-import { inTelegram } from "@/lib/telegram";
+import { buzz, inTelegram } from "@/lib/telegram";
 import { clock, cues } from "@/lib/time";
 
 const useCurrent = (page: EpisodePage) =>
@@ -75,7 +75,10 @@ function Progress({ progress, text }: { progress: AiState["summary_progress"]; t
         {step}
       </p>
       <div dir="ltr" className="my-3 h-2 overflow-hidden rounded-full bg-surface-strong">
-        <div className="h-full bg-brand transition-[width] duration-700" style={{ width: `${part * 100}%` }} />
+        <div className="h-full overflow-hidden rounded-full bg-brand transition-[width] duration-700" style={{ width: `${part * 100}%` }}>
+          {/* a part takes minutes: the light on it says it is being made */}
+          <div className="h-full animate-sweep bg-linear-to-r from-transparent via-paper/60 to-transparent" />
+        </div>
       </div>
       <p className="text-sm text-ink-soft">{text}</p>
     </div>
@@ -183,6 +186,7 @@ function TranscriptFile({ page }: { page: EpisodePage }) {
   const send = useMutation({
     mutationFn: () => api.sendTranscript(page.show.show_key, page.id),
     onSuccess: ({ sent }) => {
+      buzz(sent ? "done" : "wrong");
       if (!sent) return void toast.error(t("sendFailed"));
       toast.success(t("transcriptSent"));
       toChat();

@@ -1,9 +1,10 @@
-import { ChevronDown, FastForward, LoaderCircle, Moon, Pause, Play, Rewind } from "lucide-react";
+import { ChevronDown, FastForward, Moon, Pause, Play, Rewind } from "lucide-react";
 import { Dialog as Radix } from "radix-ui";
 import { useEffect, useRef, useState } from "react";
 import { Link, useLocation } from "react-router-dom";
 import { useText } from "@/i18n";
 import { player, SLEEP_MINUTES, SPEEDS, usePlayer } from "@/lib/player";
+import { buzz } from "@/lib/telegram";
 import { clock } from "@/lib/time";
 import { cn } from "@/lib/utils";
 import { Cover } from "./parts";
@@ -15,9 +16,13 @@ function Toggle({ size = "icon" }: { size?: "icon" | "big" }) {
   const { t } = useText();
   const playing = usePlayer((state) => state.playing);
   const waiting = usePlayer((state) => state.waiting);
+  const press = () => {
+    buzz("tap");
+    player.toggle();
+  };
   return (
-    <Button look="brand" size={size} aria-label={playing ? t("pause") : t("play")} aria-busy={waiting} onClick={player.toggle}>
-      {waiting ? <LoaderCircle className="animate-spin" /> : playing ? <Pause fill="currentColor" /> : <Play fill="currentColor" />}
+    <Button look="brand" size={size} aria-label={playing ? t("pause") : t("play")} aria-busy={waiting} onClick={press}>
+      {playing ? <Pause fill="currentColor" /> : <Play fill="currentColor" />}
     </Button>
   );
 }
@@ -35,11 +40,13 @@ function Seek({ wide }: { wide?: boolean }) {
   const { t } = useText();
   const time = usePlayer((state) => state.time);
   const duration = usePlayer((state) => state.duration);
+  const buffered = usePlayer((state) => state.buffered);
   const [dragged, setDragged] = useState<number | null>(null);
   const shown = dragged ?? time;
   const slider = (
     <Slider
       value={time}
+      ready={buffered}
       max={duration}
       label={t("position")}
       valueText={`${clock(shown)} / ${clock(duration)}`}
@@ -140,7 +147,7 @@ function FullPlayer() {
         <Radix.Content
           aria-describedby=""
           style={pulled ? { transform: `translateY(${pulled}px)` } : undefined}
-          className="fixed inset-x-0 top-0 z-40 flex h-dvh flex-col overflow-hidden bg-paper px-6 pt-[calc(var(--tg-viewport-content-safe-area-inset-top,0px)+max(0.5rem,env(safe-area-inset-top)))] pb-[max(1rem,env(safe-area-inset-bottom))]"
+          className="fixed inset-x-0 top-0 z-40 flex h-dvh flex-col overflow-hidden bg-paper px-6 pt-[calc(var(--top-inset)+0.5rem)] pb-[max(1rem,var(--bottom-inset))]"
         >
           <Radix.Title className="sr-only">{t("player")}</Radix.Title>
           <Radix.Close asChild>
