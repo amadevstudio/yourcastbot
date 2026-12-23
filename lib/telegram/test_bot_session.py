@@ -6,7 +6,10 @@ Run from the repo root: python lib/telegram/test_bot_session.py
 """
 import os
 import socket
+import ssl
+import subprocess
 import sys
+import tempfile
 import threading
 import time
 import types
@@ -46,6 +49,63 @@ class _Api(BaseHTTPRequestHandler):
 
     def log_message(self, *args):
         pass
+
+
+def check_slow_upload():
+    """A file Telegram takes with a stop longer than CONNECT_TIMEOUT: a new connection and one used again."""
+    with tempfile.TemporaryDirectory() as folder:
+        key, cert = os.path.join(folder, 'key.pem'), os.path.join(folder, 'cert.pem')
+        subprocess.run(['openssl', 'req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-days', '1', '-subj', '/CN=localhost',
+                        '-keyout', key, '-out', cert], check=True, capture_output=True)
+        context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+        context.load_cert_chain(cert, key)
+    listener, sizes, accepted = socket.create_server(('127.0.0.1', 0)), [], []
+
+    class Slow(_Api):
+        protocol_version = 'HTTP/1.1'
+
+        def do_POST(self):
+            time.sleep(0.8)
+            sizes.append(len(self.rfile.read(int(self.headers['Content-Length']))))
+            self.send_response(200)
+            self.send_header('Content-Length', '2')
+            self.end_headers()
+            self.wfile.write(b'{}')
+
+    def serve():
+        while True:
+            try:
+                raw, address = listener.accept()
+                accepted.append(address)
+                Slow(context.wrap_socket(raw, server_side=True), address, None)
+            except OSError:
+                if listener.fileno() < 0:
+                    return
+
+    threading.Thread(target=serve, daemon=True).start()
+    usual = bot_session.CONNECT_TIMEOUT, bot_session.SEND_TIMEOUT
+    body, url = b'x' * (16 << 20), 'https://127.0.0.1:%d/' % listener.getsockname()[1]
+    bot_session.CONNECT_TIMEOUT = 0.3
+
+    def post(session):
+        try:
+            return session.post(url, data=body, timeout=(15, 30), verify=False).status_code
+        except requests.exceptions.ConnectionError as e:
+            return type(e).__name__
+
+    try:
+        with requests.Session() as session:
+            session.mount('https://', bot_session.QuickConnect())
+            answers = [post(session), post(session)]
+        _assert(answers == [200, 200] and sizes == [len(body)] * 2 and len(accepted) == 1,
+                "an upload that stands still longer than a connection may take to open goes on, each time")
+        bot_session.SEND_TIMEOUT = 0.3
+        with requests.Session() as session:
+            session.mount('https://', bot_session.QuickConnect())
+            _assert(post(session) == 'ConnectionError', "one that never moves again ends by SEND_TIMEOUT")
+    finally:
+        bot_session.CONNECT_TIMEOUT, bot_session.SEND_TIMEOUT = usual
+        listener.close()
 
 
 def main():
@@ -115,6 +175,8 @@ def main():
     _assert(failed and len(accepted) == bot_session.CONNECT_RETRIES + 1,
             "a handshake with no answer is a connection that did not open: tried again too")
     mute.close()
+
+    check_slow_upload()
 
     made = []
     api = types.SimpleNamespace(_get_req_session=lambda reset=False: made.append(requests.Session()) or made[-1])
