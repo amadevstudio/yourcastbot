@@ -30,7 +30,7 @@ const FEATURE_NAMES: Record<string, string> = {
   studio_minutes: "Подкасты Studio, минут за 30 дней",
   clicks: "Выпусков по клику (пусто, ∞: без лимита)",
   clicks_hours: "…за окно, часов",
-  web_downloads: "Скачано в приложении одновременно (пусто, ∞: без лимита)",
+  web_downloads: "Скачано на сайте одновременно (пусто, ∞: без лимита; 0: нет скачивания). В мини-аппе скачивания нет, там отправка в бота: она считается кликом",
 };
 
 const RATE_NAMES: Record<string, { label: string; made?: string }> = {

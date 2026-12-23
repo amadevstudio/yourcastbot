@@ -6,23 +6,26 @@ import { GridBones, Notice, Problem, Section, ShowGrid } from "@/components/part
 import { Button } from "@/components/ui/button";
 import { useText } from "@/i18n";
 import { useLibrary } from "@/lib/library";
-import { askSignIn, useMe } from "@/lib/session";
+import { askSignIn, useKeeps, useMe } from "@/lib/session";
 
 export function Library() {
   const { t, date } = useText();
   const { data: me } = useMe();
   const library = useLibrary();
+  const keeps = useKeeps();
   const { shown, more } = useParts(library.data?.shows ?? [], 24);
   return (
     <>
       <title>{`${t("library")} – Yourcast`}</title>
       <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
         <h1 className="text-3xl font-bold">{t("library")}</h1>
-        <Button asChild size="sm">
-          <Link to="/downloads">
-            <ArrowDownToLine /> {t("downloads")}
-          </Link>
-        </Button>
+        {keeps ? (
+          <Button asChild size="sm">
+            <Link to="/downloads">
+              <ArrowDownToLine /> {t("downloads")}
+            </Link>
+          </Button>
+        ) : null}
       </div>
       {!me?.signed_in ? (
         <Notice title={t("libraryEmpty")} text={t("signInText")}>

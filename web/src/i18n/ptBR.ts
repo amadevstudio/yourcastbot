@@ -46,6 +46,7 @@ export const ptBR: Messages = {
   showNotes: "Notas do episódio",
   sent: "O episódio está a caminho do seu chat com o bot.",
   sendFailed: "Não foi possível enviar o episódio. Tente de novo.",
+  sendOffline: "Para ouvir sem internet, envie o episódio para o Telegram e baixe o arquivo no chat.",
   limitTitle: "O limite foi atingido",
   limitWeek: "Sem plano, o bot envia {count} episódios por semana. O próximo abre em {time}.",
   limitDay: "Seu plano atual envia {count} episódios por dia. O próximo abre em {time}.",

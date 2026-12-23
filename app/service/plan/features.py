@@ -37,7 +37,7 @@ FEATURES = {
     'studio_minutes': 'minutes of podcasts made from a link or a file in any 30 days (app/service/studio)',
     'clicks': 'episodes by click in the window; None: no limit',
     'clicks_hours': 'the window of `clicks`, hours',
-    'web_downloads': 'episodes kept in the web app at once; None: no limit',
+    'web_downloads': 'episodes kept on the site at once (a Mini App keeps none); None: no limit, 0: no downloads',
 }
 WEEK_HOURS = 7 * 24
 DAY_HOURS = 24

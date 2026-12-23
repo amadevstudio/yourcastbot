@@ -320,6 +320,7 @@ export function Episode() {
         <DownloadButton track={track} />
         <ShareButton title={page.title} link={page.share} show={show} episode={page.id} />
       </div>
+      {inTelegram ? <p className="mt-3 max-w-3xl text-sm text-ink-soft">{t("sendOffline")}</p> : null}
       <Tabs.Root key={page.id} defaultValue="notes" className="mt-8 max-w-3xl">
         {tabs.length > 1 ? (
           <Tabs.List className="mb-6 flex gap-6 overflow-x-auto border-b border-line">

@@ -46,6 +46,7 @@ export const es: Messages = {
   showNotes: "Notas del episodio",
   sent: "El episodio va camino a tu chat con el bot.",
   sendFailed: "No se pudo enviar el episodio. Inténtalo otra vez.",
+  sendOffline: "Para escuchar sin internet, envía el episodio a Telegram y descarga el archivo en el chat.",
   limitTitle: "Has llegado al límite",
   limitWeek: "Sin un plan, el bot envía {count} episodios por semana. El siguiente se abre en {time}.",
   limitDay: "Tu plan actual envía {count} episodios al día. El siguiente se abre en {time}.",
