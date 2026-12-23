@@ -144,6 +144,7 @@ export const ptBR: Messages = {
   keepHere: "Guardar no navegador",
   keepHereNote: "Para ouvir sem internet",
   keepOnSite: "Disponível só no site",
+  openOnSite: "Abrir no site",
   saveFile: "Baixar como arquivo",
   downloads: "Baixados",
   downloadsText: "Estes episódios ficam neste navegador e tocam sem internet. Outros aparelhos não os veem.",

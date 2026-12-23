@@ -27,7 +27,7 @@ from app.i18n.messages import get_language
 from app.service import analytics_events
 from app.service.plan import entitlements, features
 from app.web import ask, latest, library, links, rich, shows, signin, top
-from app.web.site import Site, at_host, local_path, parse_all
+from app.web.site import Site, at_host, for_browser, local_path, parse_all
 from app.web.throttle import Throttle, address_key
 from db import web as storage
 from lib.tools.logger import logger
@@ -52,6 +52,7 @@ class Settings(BaseModel):
     ai: bool
     free_shows: int
     contact: str
+    sites: list[str]  # the addresses of the app for a browser, the first is preferred
 
 
 class Me(BaseModel):
@@ -443,10 +444,11 @@ api = APIRouter(prefix='/api')
 
 
 @api.get('/settings')
-def settings() -> Settings:
+def settings(request: Request) -> Settings:
     from app.service.ai import summary
     return Settings(bot=config.botName, ai=summary.enabled(), free_shows=config.max_subscriptions_without_tariff,
                     contact=config.channel_direct_url,
+                    sites=for_browser(request.app.state.sites, config.web_browser_url),
                     providers=[name for name, item in signin.providers(config).items() if item.enabled])
 
 

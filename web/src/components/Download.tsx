@@ -1,4 +1,4 @@
-import { ArrowDownToLine, CircleCheck, CircleX, Download as Icon, FileDown, Trash2 } from "lucide-react";
+import { ArrowDownToLine, CircleCheck, CircleX, Download as Icon, ExternalLink, FileDown, Trash2 } from "lucide-react";
 import { DropdownMenu } from "radix-ui";
 import { useEffect } from "react";
 import { toast } from "sonner";
@@ -6,7 +6,8 @@ import { useText } from "@/i18n";
 import { downloads, nameOf, useDownloads, type Trouble } from "@/lib/downloads";
 import type { Track } from "@/lib/player";
 import { askSignIn, keepHere, useKeepLimit, useMe, useUi } from "@/lib/session";
-import { inTelegram } from "@/lib/telegram";
+import { useSite } from "@/lib/sites";
+import { here, inTelegram, openBrowser } from "@/lib/telegram";
 import { OpenBot } from "./SignIn";
 import { Button } from "./ui/button";
 import { Dialog } from "./ui/dialog";
@@ -23,6 +24,23 @@ export function Ring({ done, size }: { done: number; size: number }) {
       <circle cx="12" cy="12" r="9" fill="none" strokeWidth="3" className="stroke-surface-strong" />
       <circle cx="12" cy="12" r="9" fill="none" strokeWidth="3" pathLength="1" strokeDasharray={`${part} 1`} className="stroke-brand" />
     </svg>
+  );
+}
+
+/** The way out of Telegram, to the same episode in a browser. */
+function OnSite() {
+  const { t } = useText();
+  const site = useSite();
+  return (
+    <DropdownMenu.Item className={item} disabled={!site} onSelect={() => site && openBrowser(new URL(here(), site).href)}>
+      <ExternalLink />
+      <span>
+        {t("openOnSite")}
+        <span className="block text-sm text-ink-soft">
+          <bdi dir="ltr">{site ? new URL(site).host : "…"}</bdi>
+        </span>
+      </span>
+    </DropdownMenu.Item>
   );
 }
 
@@ -77,6 +95,7 @@ export function DownloadButton({ track }: { track: Track }) {
               </span>
             </DropdownMenu.Item>
           ) : null}
+          {inTelegram ? <OnSite /> : null}
           <DropdownMenu.Item asChild>
             {/* the file comes from the show's own host, straight to the listener */}
             <a href={track.audio} download target="_blank" rel="noopener noreferrer" className={item}>
