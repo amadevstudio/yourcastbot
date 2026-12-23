@@ -32,7 +32,6 @@ def main():
     try:
         import config
         from unittest.mock import patch
-        from app.i18n.messages import get_message
         from app.core.sender import send_record_helper
         from tools.botsim import fake_telegram
         from app.service.podcast import catalog, podcast, subscription
@@ -100,9 +99,8 @@ def main():
                 patch.object(fake_telegram.FakeMessage, 'get_sender', unknown):
             step = ann.send('/search')
             assert not step.errors and step.new, step.errors
-            russian = get_message('goBack', 'ru')
-            assert russian in step.new[-1].button_texts(), step.new[-1].button_texts()
-            step = ann.tap(russian, step.new[-1])
+            assert step.new[-1].button_texts() == ['Назад'], step.new[-1].button_texts()
+            step = ann.tap('Назад', step.new[-1])
             assert not step.errors and step.edited and not step.unanswered_tap, step.errors
         assert query("SELECT lang FROM users WHERE telegramId = ?", USER)[0][0] == 'ru'
         print("ok  a sender Telegram did not name is answered, in the language the chat had")
