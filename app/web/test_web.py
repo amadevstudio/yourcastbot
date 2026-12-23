@@ -10,6 +10,7 @@ import os
 import sys
 import tempfile
 import time
+from concurrent.futures import ThreadPoolExecutor
 from urllib.parse import parse_qs, urlencode, urlsplit
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
@@ -558,6 +559,53 @@ def test_ai():
         questions_of(guest, web, chat, path.replace('/ai', '/ask'), ref)
     finally:
         summary.enabled = enabled
+
+
+def test_limits_in_turn():
+    """Several requests at once never pass on the same last hour, click or free show."""
+    enabled, summary.enabled = summary.enabled, lambda: True
+    slow, pause = [], 0.05
+
+    def slowly(module, name):
+        real = getattr(module, name)
+        slow.append((module, name, real))
+
+        def checked(*args, **kwargs):
+            found = real(*args, **kwargs)
+            time.sleep(pause)  # between the check and what it allowed
+            return found
+        setattr(module, name, checked)
+
+    def at_once(method, paths, state):
+        with ThreadPoolExecutor(8) as pool:
+            return [answer.json()[state] for answer in pool.map(lambda path: chat.ask(method, path), paths)]
+    fixture.person(config, 7660)
+    chat = Browser()
+    chat.sign_in('telegram', sub='t', id=7660)
+    episodes = chat.get('/shows/i501/episodes').json()['episodes'][:8]
+    try:
+        slowly(library.summaryModule, '_quota')
+        slowly(record_request.free_limit, 'limit_hit')
+        slowly(library.summaryModule, '_feed_transcript')
+        sql('UPDATE user_tariff_cs SET tariff_id=3, time_left=100 WHERE uid=(SELECT id FROM users WHERE telegramId=7660)')
+        hours = library.summaryModule.ai_quota.check(7660, 0).limit
+        ai.enqueue(7660, 'before', summary.ORIGINAL, hours - max(item['seconds'] or 3600 for item in episodes))
+        states = at_once('POST', ['/shows/i501/episodes/%s/ai' % item['id'] for item in episodes], 'summary_state')
+        _assert(states.count('working') == 1 and states.count('no_hours') == len(episodes) - 1, "one summary on the last hour")
+        sql('UPDATE user_tariff_cs SET tariff_id=0, time_left=0 WHERE uid=(SELECT id FROM users WHERE telegramId=7660)')
+        usage_before = config.free_rec_per_week - 1
+        for number in range(usage_before):
+            usage.record_deliveries([7660], 'rec', 'https://cdn.example/click%d.mp3' % number, 0)
+        real_queue = record_request.outbox.enqueue_user_rec
+        slow.append((record_request.outbox, 'enqueue_user_rec', real_queue))
+        record_request.outbox.enqueue_user_rec = lambda job: usage.record_deliveries([7660], 'rec', job['func_params']['link'], 0)
+        results = at_once('POST', ['/shows/i501/episodes/%s/send' % item['id'] for item in episodes], 'result')
+        _assert(results.count('queued') == 1 and results.count('limit') == len(episodes) - 1, "one episode on the week's last click")
+    finally:
+        summary.enabled = enabled
+        for module, name, real in slow:
+            setattr(module, name, real)
+        sql('DELETE FROM ai_requests')
 
 
 def test_share():

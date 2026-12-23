@@ -1344,7 +1344,8 @@ which the server writes, so one build serves any host and path. A host of its ow
 - A person without a chat is a `web_accounts` row, never a `users` row: the jobs write to every row there. With a chat
   the library is the bot's subscriptions; the ones made before move into it, as many as the free limit takes.
 - Limits are the bot's: following (`subscription.over_free_limit`), sending (`free_limit`, packs), a new summary (the
-  plan's hours; it comes to the chat too). Listening has none: the browser plays and downloads the file from the
+  plan's hours; it comes to the chat too). What they count is asked for by one request of a person at a time
+  (`server._turn`, as `UserGate` in the bot): three at once passed on the last hour (2026-12-23). Listening has none: the browser plays and downloads the file from the
   show's own host, our server never fetches audio for the web.
 - A show is `i<Apple id>` or `c<channel id>`; a `c` show (added by a bare RSS link) opens only for a chat that follows
   it, checked at every request: such a feed may be private, and ids can be walked. An episode is the bot's own hash.
