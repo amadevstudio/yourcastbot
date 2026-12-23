@@ -145,6 +145,7 @@ export const ptBR: Messages = {
   keepHereNote: "Para ouvir sem internet",
   keepOnSite: "Disponível só no site",
   openOnSite: "Abrir no site",
+  noSiteAnswers: "Nenhum endereço responde agora. Tente abrir um deles.",
   saveFile: "Baixar como arquivo",
   downloads: "Baixados",
   downloadsText: "Estes episódios ficam neste navegador e tocam sem internet. Outros aparelhos não os veem.",

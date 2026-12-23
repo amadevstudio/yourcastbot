@@ -143,6 +143,7 @@ export const en = {
   keepHereNote: "To listen without internet",
   keepOnSite: "Only on the site",
   openOnSite: "Open on the site",
+  noSiteAnswers: "No address answers right now. Try opening one yourself.",
   saveFile: "Save as a file",
   downloads: "Downloads",
   downloadsText: "These episodes are kept in this browser and play without internet. Other devices do not see them.",

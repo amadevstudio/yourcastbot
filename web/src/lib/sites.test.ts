@@ -30,8 +30,8 @@ it("stays with the first address it showed, another only stands in for it", asyn
   expect(await siteThatAnswers([one])).toBe(one); // the settings have it no more
 });
 
-it("guesses when none answers, and does not remember a guess", async () => {
+it("says when none answers, and remembers none of them", async () => {
   open = [];
-  expect(await siteThatAnswers([one, two])).toBe(one);
+  expect(await siteThatAnswers([one, two])).toBe(null);
   expect(local.get("site", null)).toBe(null);
 });
