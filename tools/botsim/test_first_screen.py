@@ -31,7 +31,9 @@ def main():
     sim.boot(network=False, ai='fake')
     try:
         import config
+        from unittest.mock import patch
         from app.core.sender import send_record_helper
+        from tools.botsim import fake_telegram
         from app.service.podcast import catalog, podcast, subscription
         from lxml import etree
         send_record_helper.get_file_size_HTTP = lambda *a, **k: 9000000
@@ -87,6 +89,21 @@ def main():
         done = ann.tap('(1)', step.edited[0])
         assert not done.errors and 'Sim Show 1' in done.edited[0].text, done.errors
         print("ok  a second tap undoes it, Done names the show")
+
+        # Telegram may send a message or a tap without who sent it: /search had no answer (2026-12-23)
+        async def unknown(self):
+            return None
+        query("UPDATE users SET lang = 'ru' WHERE telegramId = ?", USER)
+        with patch.object(fake_telegram.NewMessageEvent, 'get_sender', unknown), \
+                patch.object(fake_telegram.CallbackEvent, 'get_sender', unknown), \
+                patch.object(fake_telegram.FakeMessage, 'get_sender', unknown):
+            step = ann.send('/search')
+            assert not step.errors and step.new, step.errors
+            assert step.new[-1].button_texts() == ['Назад'], step.new[-1].button_texts()
+            step = ann.tap('Назад', step.new[-1])
+            assert not step.errors and step.edited and not step.unanswered_tap, step.errors
+        assert query("SELECT lang FROM users WHERE telegramId = ?", USER)[0][0] == 'ru'
+        print("ok  a sender Telegram did not name is answered, in the language the chat had")
     finally:
         sim.shutdown()
 

@@ -133,6 +133,8 @@ export const ptBR: Messages = {
   saveFile: "Baixar como arquivo",
   downloads: "Baixados",
   downloadsText: "Estes episódios ficam neste navegador e tocam sem internet. Outros aparelhos não os veem.",
+  keepLimit: "Por enquanto o app guarda até {count} episódios. Apague um em Baixados. Um plano no bot remove o limite.",
+  keepUsed: "Baixados: {used} de {count}",
   downloadsEmpty: "Nada baixado ainda",
   downloadsEmptyText: "Abra um episódio e toque no botão de baixar.",
   storage: "{used} usados, {room} livres",

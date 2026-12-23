@@ -25,6 +25,7 @@ from starlette.middleware.gzip import GZipMiddleware
 import config
 from app.i18n.messages import get_language
 from app.service import analytics_events
+from app.service.plan import entitlements, features
 from app.web import ask, latest, library, links, rich, shows, signin, top
 from app.web.site import Site, at_host, local_path, parse_all
 from app.web.throttle import Throttle, address_key
@@ -59,6 +60,7 @@ class Me(BaseModel):
     lang: Optional[Language] = None
     identities: dict[str, str] = {}
     chat: bool = False  # the bot can write to the person
+    downloads: Optional[int] = None  # episodes the person's plan lets the app keep at once; None: no limit
 
 
 class Session(BaseModel):
@@ -393,12 +395,17 @@ def _episode(who: Visitor, key, episode_id) -> tuple[shows.Show, shows.Episode]:
         raise HTTPException(503, 'the show does not answer')
 
 
+def _downloads(chat_id) -> Optional[int]:
+    rights = entitlements.of(chat_id).features if chat_id is not None else features.profile(features.NONE)
+    return rights['web_downloads']
+
+
 def _me(account) -> Me:
     if account is None:
-        return Me(signed_in=False)
+        return Me(signed_in=False, downloads=_downloads(None))
     lang = get_language(account['lang']) if account['lang'] else None
     return Me(signed_in=True, name=account['name'], lang=lang, identities=account['identities'],
-              chat=account['chat_id'] is not None)
+              chat=account['chat_id'] is not None, downloads=_downloads(account['chat_id']))
 
 
 def _open_session(account_id) -> str:

@@ -23,6 +23,7 @@ from app.routes.ptypes import Chat, User, ForwardedFrom, Message, Callback, Hand
 from app.routes.routes import AvailableRoutes, RouteMap, takes_text
 from app.service.payment import starsPaymentModule, stars_refund
 from app.service.podcast import opml
+from app.service.user.language import sender_language
 from lib.python import dict_tools
 
 # !!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!
@@ -49,8 +50,7 @@ async def get_call_and_message(event: telethon.events.NewMessage.Event | teletho
 
 
 async def get_message(event: telethon.events.NewMessage.Event) -> Message | None:
-    sender: telethon.types.User = await event.get_sender()
-    user: User = User(sender.lang_code)
+    user: User = User(sender_language(await event.get_sender(), event.chat_id))
 
     chat: Chat = Chat(event.chat_id)
 
@@ -66,8 +66,7 @@ async def get_message(event: telethon.events.NewMessage.Event) -> Message | None
 
 
 async def get_callback(event: telethon.events.CallbackQuery.Event) -> Callback:
-    sender: telethon.types.User = await event.get_sender()
-    user: User = User(sender.lang_code)
+    user: User = User(sender_language(await event.get_sender(), event.chat_id))
     chat: Chat = Chat(event.chat_id)
 
     callback: Callback = Callback(event.original_update.query_id, event.data, user, chat)
@@ -76,7 +75,7 @@ async def get_callback(event: telethon.events.CallbackQuery.Event) -> Callback:
     if event_message:
         event_message_sender = await event_message.get_sender()
         callback.message = Message(
-            event_message.id, Chat(event_message.chat_id), User(event_message_sender.lang_code),
+            event_message.id, Chat(event_message.chat_id), User(sender_language(event_message_sender, event_message.chat_id)),
             event_message.text, event_message.fwd_from)
 
     return callback

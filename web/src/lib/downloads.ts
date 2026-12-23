@@ -197,17 +197,23 @@ function without<T>(all: Record<string, T>, name: string): Record<string, T> {
   return Object.fromEntries(Object.entries(all).filter(([key]) => key !== name));
 }
 
+/** How many episodes take a place under the plan's limit: kept, or on their way. One that broke off takes none. */
+export const taken = ({ kept, loading }: Pick<State, "kept" | "loading">) =>
+  new Set([...Object.keys(kept), ...Object.keys(loading).filter((name) => !loading[name].trouble)]).size;
+
 export const downloads = {
-  /** One at a time, in the order asked. */
-  keep(track: Track) {
+  /** One at a time, in the order asked. `limit`: how many may be kept at once, null: any. False: no place left. */
+  keep(track: Track, limit: number | null): boolean {
     const name = nameOf(track);
     const { kept, loading } = useDownloads.getState();
-    if (kept[name] || (loading[name] && !loading[name].trouble)) return;
+    if (kept[name] || (loading[name] && !loading[name].trouble)) return true;
+    if (limit !== null && taken({ kept, loading }) >= limit) return false;
     // the browser is asked not to throw it away when it needs room; it may say no
     void navigator.storage?.persist?.().catch(() => false);
     useDownloads.setState({ loading: { ...loading, [name]: { track, done: 0, size: 0 } } });
     queue.push(track);
     void work();
+    return true;
   },
   /** Stops one that is coming, or forgets one that could not. */
   cancel(name: string) {

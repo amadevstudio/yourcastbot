@@ -692,6 +692,17 @@
       "title": "Chat",
       "type": "boolean"
      },
+     "downloads": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Downloads"
+     },
      "identities": {
       "additionalProperties": {
        "type": "string"

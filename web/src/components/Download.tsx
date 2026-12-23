@@ -5,7 +5,10 @@ import { toast } from "sonner";
 import { useText } from "@/i18n";
 import { downloads, nameOf, useDownloads, type Trouble } from "@/lib/downloads";
 import type { Track } from "@/lib/player";
+import { askSignIn, keepHere, useMe, useUi } from "@/lib/session";
+import { OpenBot } from "./SignIn";
 import { Button } from "./ui/button";
+import { Dialog } from "./ui/dialog";
 
 export const TROUBLES = { closed: "troubleClosed", space: "troubleSpace", network: "troubleNetwork" } as const satisfies Record<Trouble, string>;
 
@@ -64,7 +67,7 @@ export function DownloadButton({ track }: { track: Track }) {
               </span>
             </DropdownMenu.Item>
           ) : (
-            <DropdownMenu.Item className={item} onSelect={() => downloads.keep(track)}>
+            <DropdownMenu.Item className={item} onSelect={() => void keepHere(track)}>
               <ArrowDownToLine />
               <span>
                 {t("keepHere")}
@@ -81,5 +84,35 @@ export function DownloadButton({ track }: { track: Track }) {
         </DropdownMenu.Content>
       </DropdownMenu.Portal>
     </DropdownMenu.Root>
+  );
+}
+
+/** No place left under the limit of the plan (the admin's page "Tariffs": web_downloads). */
+export function KeepLimitDialog() {
+  const { t } = useText();
+  const { data: me } = useMe();
+  const close = () => useUi.setState({ keepLimitOpen: false });
+  return (
+    <Dialog
+      open={useUi((state) => state.keepLimitOpen)}
+      onOpenChange={close}
+      title={t("limitTitle")}
+      text={t("keepLimit", { count: me?.downloads ?? 0 })}
+    >
+      <div className="mt-6 flex flex-col gap-3">
+        <OpenBot />
+        {me?.signed_in ? null : (
+          <Button
+            look="outline"
+            onClick={() => {
+              close();
+              askSignIn();
+            }}
+          >
+            {t("signIn")}
+          </Button>
+        )}
+      </div>
+    </Dialog>
   );
 }

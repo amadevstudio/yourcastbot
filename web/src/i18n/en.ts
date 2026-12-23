@@ -131,6 +131,8 @@ export const en = {
   saveFile: "Save as a file",
   downloads: "Downloads",
   downloadsText: "These episodes are kept in this browser and play without internet. Other devices do not see them.",
+  keepLimit: "For now the app keeps up to {count} episodes. Remove one in Downloads. A plan in the bot lifts the limit.",
+  keepUsed: "Downloaded {used} of {count}",
   downloadsEmpty: "Nothing downloaded yet",
   downloadsEmptyText: "Open an episode and tap the download button.",
   storage: "{used} used, {room} free",

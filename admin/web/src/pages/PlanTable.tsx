@@ -30,6 +30,7 @@ const FEATURE_NAMES: Record<string, string> = {
   studio_minutes: "Подкасты Studio, минут за 30 дней",
   clicks: "Выпусков по клику (пусто, ∞: без лимита)",
   clicks_hours: "…за окно, часов",
+  web_downloads: "Скачано в приложении одновременно (пусто, ∞: без лимита)",
 };
 
 const RATE_NAMES: Record<string, { label: string; made?: string }> = {
@@ -191,8 +192,8 @@ function Editor({ data }: { data: PlanTable }) {
           edited={edited}
           dirty={changed}
           step={key === "ai_hours" || key === "ai_paid_hours" ? "0.5" : "1"}
-          placeholder={key === "clicks" ? "∞" : undefined}
-          onChange={(v) => setFeature(col.name, key, v === null && key !== "clicks" ? 0 : v)}
+          placeholder={data.unlimited.includes(key) ? "∞" : undefined}
+          onChange={(v) => setFeature(col.name, key, v === null && !data.unlimited.includes(key) ? 0 : v)}
         />
       </span>
     );
@@ -250,6 +251,7 @@ function Editor({ data }: { data: PlanTable }) {
     { label: "Публикация в каналы", hint: "channel_control", cell: (col) => delivery(col, "channel_control") },
     { label: FEATURE_NAMES.clicks, hint: data.features.clicks, cell: (col) => feature(col, "clicks") },
     { label: FEATURE_NAMES.clicks_hours, hint: data.features.clicks_hours, cell: (col) => feature(col, "clicks_hours") },
+    { label: FEATURE_NAMES.web_downloads, hint: data.features.web_downloads, cell: (col) => feature(col, "web_downloads") },
     { section: "ИИ (профиль тарифа)" },
     ...["ai", "ai_hours", "ai_paid_hours", "ai_questions_day", "ai_questions_month", "studio_minutes", "ai_budget"].map(
       (key): Row => ({ label: FEATURE_NAMES[key] || key, hint: data.features[key], cell: (col) => feature(col, key) }),

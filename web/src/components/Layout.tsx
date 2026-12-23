@@ -7,6 +7,7 @@ import { useOnline } from "@/lib/offline";
 import { buzz, telegramBack } from "@/lib/telegram";
 import { cn } from "@/lib/utils";
 import { PlayerBar } from "./Player";
+import { KeepLimitDialog } from "./Download";
 import { SignInDialog } from "./SignIn";
 
 const TABS = [
@@ -95,6 +96,7 @@ export function Layout() {
         />
       </div>
       <SignInDialog />
+      <KeepLimitDialog />
       <ScrollRestoration />
     </div>
   );

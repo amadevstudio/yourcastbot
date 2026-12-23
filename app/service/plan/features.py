@@ -37,14 +37,15 @@ FEATURES = {
     'studio_minutes': 'minutes of podcasts made from a link or a file in any 30 days (app/service/studio)',
     'clicks': 'episodes by click in the window; None: no limit',
     'clicks_hours': 'the window of `clicks`, hours',
+    'web_downloads': 'episodes kept in the web app at once; None: no limit',
 }
 WEEK_HOURS = 7 * 24
 DAY_HOURS = 24
 OVERRIDES_KEY = 'plan_profiles'
 CACHE_SECONDS = 60
 BOOLEAN = ('ai', 'ai_budget')
-WHOLE = ('ai_questions_day', 'ai_questions_month', 'studio_minutes', 'clicks', 'clicks_hours')
-NULLABLE = ('clicks',)  # None: no limit
+WHOLE = ('ai_questions_day', 'ai_questions_month', 'studio_minutes', 'clicks', 'clicks_hours', 'web_downloads')
+NULLABLE = ('clicks', 'web_downloads')  # None: no limit
 # grants (db/plan_grants.py): the plan level each kind gives
 CHANNELS = 'channels'  # Bronze while subscribed to the owner's channels (app/service/plan/channels.py)
 GRANT_LEVELS = {CHANNELS: 1}
@@ -65,7 +66,7 @@ def _paid_level(level) -> dict:
             'ai_questions_day': config.ai_questions_per_day.get(level, 0),
             'ai_questions_month': config.ai_questions_per_month.get(level, 0),
             'ai_budget': True, 'studio_minutes': config.studio_minutes_per_month.get(level, 0),
-            'clicks': None, 'clicks_hours': DAY_HOURS}
+            'clicks': None, 'clicks_hours': DAY_HOURS, 'web_downloads': None}
 
 
 def defaults() -> dict:
@@ -73,17 +74,17 @@ def defaults() -> dict:
     profiles = {
         NONE: {'ai': False, 'ai_hours': 0, 'ai_paid_hours': 0, 'ai_questions_day': 0, 'ai_questions_month': 0,
                'ai_budget': False, 'studio_minutes': 0, 'clicks': config.free_rec_per_week,
-               'clicks_hours': WEEK_HOURS},
+               'clicks_hours': WEEK_HOURS, 'web_downloads': config.web_downloads_free},
         TRIAL: {'ai': True, 'ai_hours': config.ai_summary_trial_hours, 'ai_paid_hours': 0,
                 'ai_questions_day': config.ai_trial_questions_per_day,
                 'ai_questions_month': config.ai_trial_questions_per_month,
                 'ai_budget': False, 'studio_minutes': 0, 'clicks': config.trial_rec_per_day,
-                'clicks_hours': DAY_HOURS},
+                'clicks_hours': DAY_HOURS, 'web_downloads': None},
         # Bronze's delivery for free, without AI; clicks as a trial's: nobody pays for the rec workers
         grant_key(CHANNELS): {'ai': False, 'ai_hours': 0, 'ai_paid_hours': 0, 'ai_questions_day': 0,
                               'ai_questions_month': 0, 'ai_budget': False, 'studio_minutes': 0,
                               'clicks': config.trial_rec_per_day,
-                              'clicks_hours': DAY_HOURS},
+                              'clicks_hours': DAY_HOURS, 'web_downloads': None},
     }
     for level in config.ai_summary_hours_per_month:
         profiles[level_key(level)] = _paid_level(level)
