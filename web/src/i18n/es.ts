@@ -129,7 +129,7 @@ export const es: Messages = {
   privacyOthersTitle: "Quién más participa",
   privacyOthers: "Las portadas y el audio llegan a tu dispositivo directamente del servidor de cada pódcast, que ve tu dirección IP como cualquier sitio web. Si usas el bot, las estadísticas de tus acciones van a Amplitude con tu ID de Telegram, sin lo que buscas aquí. Los resúmenes y las respuestas los hacen servicios de IA a través de OpenRouter: reciben el episodio y tu pregunta, no quién la hizo. No guardamos las preguntas.",
   privacyCookiesTitle: "Cookies",
-  privacyCookies: "Una mantiene tu sesión, otra dura los minutos del inicio de sesión. Ninguna de publicidad ni de seguimiento. Los episodios descargados se quedan solo en este navegador.",
+  privacyCookies: "Una mantiene tu sesión, otra dura los minutos del inicio de sesión. Ninguna de publicidad ni de seguimiento. Los episodios descargados y una copia de las páginas que abriste, para cuando no haya internet, se quedan solo en este navegador. Al cerrar la sesión se borra lo tuyo de esa copia.",
   privacyEndTitle: "Cuánto tiempo y cómo borrarlo",
   privacyEnd: "Hasta que elimines la cuenta web en \"Cuenta\": todo lo indicado al principio se borra al momento, y de las copias de seguridad a medida que otras nuevas las sustituyen. El registro de visitas del servidor, con direcciones IP, se guarda dos semanas. Los datos del propio bot sobre tu chat se quedan: escríbenos para borrarlos también.",
   writeToUs: "Escríbenos",

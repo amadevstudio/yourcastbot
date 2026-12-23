@@ -51,7 +51,7 @@ function Episodes({ show }: { show: ShowPage }) {
       </div>
       {list.isPending ? (
         <RowBones />
-      ) : list.isError ? (
+      ) : list.isLoadingError ? (
         <Problem error={list.error} retry={() => void list.refetch()} />
       ) : episodes.length ? (
         <ul>
@@ -128,7 +128,7 @@ export function Show() {
         <RowBones />
       </div>
     );
-  if (page.isError) return <Problem error={page.error} retry={() => void page.refetch()} />;
+  if (page.isLoadingError) return <Problem error={page.error} retry={() => void page.refetch()} />;
   const show = page.data;
   const words = show.description.flat().reduce((sum, span) => sum + span.text.length, 0);
   return (

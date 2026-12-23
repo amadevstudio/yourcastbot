@@ -24,7 +24,7 @@ function PlayLine({ page }: { page: EpisodePage }) {
   const { t, length } = useText();
   const current = useCurrent(page);
   const playing = usePlayer((state) => state.playing) && current;
-  const place = page.progress ?? guestPlace(page.show.show_key, page.id);
+  const place = guestPlace(page.show.show_key, page.id) ?? page.progress;
   // the one in the player, paused: where it stands there
   const standing = usePlayer((state) => (state.playing ? 0 : state.time));
   const from = current ? standing : place && !place.done ? place.position : 0;
@@ -136,7 +136,7 @@ function AiTab({
       </Offer>
     );
   if (ai.isPending) return <RowBones rows={2} />;
-  if (ai.isError) return <Problem error={ai.error} retry={() => void ai.refetch()} />;
+  if (ai.isLoadingError) return <Problem error={ai.error} retry={() => void ai.refetch()} />;
   if (state === "ready") return children(ai.data);
   if (state === "working") return <Progress progress={ai.data[`${kind}_progress`]} text={t(words.working)} />;
   if (state === "no_chat")
@@ -234,7 +234,7 @@ function Transcript({ page, onTime }: { page: EpisodePage; onTime: (at: number) 
     staleTime: Infinity,
   });
   if (text.isPending) return <RowBones />;
-  if (text.isError) return <Problem error={text.error} retry={() => void text.refetch()} />;
+  if (text.isLoadingError) return <Problem error={text.error} retry={() => void text.refetch()} />;
   return (
     <>
       <div className="mb-6 flex flex-wrap gap-2">
@@ -276,7 +276,7 @@ export function Episode() {
         <RowBones />
       </div>
     );
-  if (query.isError) return <Problem error={query.error} retry={() => void query.refetch()} />;
+  if (query.isLoadingError) return <Problem error={query.error} retry={() => void query.refetch()} />;
   const page = query.data;
   // a search knows an episode by Apple's number: its address here is the show's own
   if (page.id !== episode) return <Navigate replace to={`/show/${show}/${page.id}`} />;

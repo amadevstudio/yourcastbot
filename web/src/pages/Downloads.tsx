@@ -10,7 +10,7 @@ import { Dialog } from "@/components/ui/dialog";
 import { useText } from "@/i18n";
 import { downloads, nameOf, taken, useDownloads, type Loading } from "@/lib/downloads";
 import { guestPlace, type Track } from "@/lib/player";
-import { keepHere, useMe } from "@/lib/session";
+import { keepHere, knownPlace, useMe } from "@/lib/session";
 
 function Row({ track, note, children }: { track: Track; note: React.ReactNode; children: React.ReactNode }) {
   return (
@@ -58,6 +58,11 @@ function Coming({ item }: { item: Loading }) {
       </Button>
     </Row>
   );
+}
+
+function placeOf(track: Track): number | undefined {
+  const place = guestPlace(track.showKey, track.episode) ?? knownPlace(track);
+  return place?.done ? undefined : place?.position;
 }
 
 /** What this browser keeps, and how much room it takes. */
@@ -113,7 +118,7 @@ export function Downloads() {
                 >
                   <Trash2 />
                 </Button>
-                <PlayButton track={item} position={guestPlace(item.showKey, item.episode)?.position} />
+                <PlayButton track={item} position={placeOf(item)} />
               </Row>
             ))}
           </ul>

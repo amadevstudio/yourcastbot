@@ -1364,12 +1364,19 @@ one it came to (`site.at_host`), with its own cookies, and takes writes of that 
   a file whose name or folder the web could choose (the feed cache asks for its own file name, never the table's).
 - New episodes of shows no chat follows (`latest.py`, `web_latest`): kept whenever the web reads the show, read again
   when its follower opens the library and it is over 3 hours old; nobody polls them.
-- An episode can be kept in the browser (`web/src/lib/downloads.ts`: IndexedDB; `/downloads`), to play without a network
-  (`public/sw.js` keeps the page). The browser reads the file from the show's host, which must allow it (CORS: 81% of
-  135 shows asked on 2026-12-22); our server only says where a file is behind its trackers (`links.resolve`, headers).
+- An episode can be kept in the browser (`web/src/lib/downloads.ts`: IndexedDB; `/downloads`), to play without a network.
+  The browser reads the file from the show's host, which must allow it (CORS: 81% of 135 shows asked on 2026-12-22); our server only says where a file is behind its trackers (`links.resolve`, headers).
   How many at once is the plan's (`web_downloads` of its profile, the admin's page "Tariffs"; the owner's call,
   2026-12-23): 3 without a plan, a guest too, any number with one. The app holds to it (`keepHere`, the number in
   `/api/me`): the files never pass our server, so it is a nudge, not a lock. What is kept past it stays.
+- The app opens without a network, or on one that does not answer, once it was opened with one (2026-12-23).
+  `public/sw.js` keeps the page with its files (whole or not at all; the network's is newer and waited for 2.5 s) and
+  the covers it has shown. `web/src/lib/saved.ts` keeps what the server answered (React Query's persister, IndexedDB):
+  shown at once, asked for again. Only a server's answer changes who is here (`session.ts` `meet`, `greet`): a network
+  that is gone never signs anybody out, another person or a sign-out clears the personal answers. Kept answers of an
+  API of another shape are dropped (a hash of `openapi.json`). A screen shows an error only when it has nothing
+  (`isLoadingError`, never `isError`). Inside Telegram the "Open" button itself needs the network: Telegram asks its own
+  server for the app's address at every tap.
 - Share gives the bot's link (`links.py`), as the bot's own Share. The podcast's page in the bot has "Open in the app"
   (`app/service/web_link.py`: private chats, https only).
 - Inside Telegram Share is Telegram's own dialog (`shareMessage` with a message the server prepared for that person,

@@ -127,7 +127,7 @@ export const en = {
   privacyOthersTitle: "Who else takes part",
   privacyOthers: "Covers and audio come to your device straight from each podcast's host, which sees your IP address as any website does. If you use the bot, statistics of your actions go to Amplitude with your Telegram ID, without what you search for here. Summaries and answers are made by AI services through OpenRouter: they get the episode and your question, not who asked. We do not keep the questions.",
   privacyCookiesTitle: "Cookies",
-  privacyCookies: "One keeps you signed in, one lives for the minutes of signing in. None for advertising or tracking. Downloaded episodes stay in this browser only.",
+  privacyCookies: "One keeps you signed in, one lives for the minutes of signing in. None for advertising or tracking. Downloaded episodes and a copy of the pages you opened, for when there is no internet, stay in this browser only. Signing out deletes what was yours in that copy.",
   privacyEndTitle: "How long, and how to delete",
   privacyEnd: "Until you delete the web account in \"Account\": everything listed first goes at once, and from backup copies as newer ones replace them. The server's visit log with IP addresses is kept for two weeks. The bot's own data about your chat stays: write to us to delete it too.",
   writeToUs: "Write to us",

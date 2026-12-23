@@ -59,7 +59,7 @@ export function Top() {
       </ul>
       {list.isPending ? (
         <RowBones rows={8} />
-      ) : list.isError ? (
+      ) : list.isLoadingError ? (
         <Problem error={list.error} retry={() => void list.refetch()} />
       ) : !shows.length ? (
         <Notice title={t("topEmpty")} />

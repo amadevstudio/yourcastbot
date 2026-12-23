@@ -32,7 +32,7 @@ export function EpisodeRow({ show, episode }: { show: ShowCard; episode: Episode
   const { t, date, length } = useText();
   const kept = useDownloads((state) => nameOf({ showKey: show.show_key, episode: episode.id }) in state.kept);
   const playing = usePlayer((state) => state.playing && state.track?.episode === episode.id && state.track.showKey === show.show_key);
-  const place = episode.progress ?? guestPlace(show.show_key, episode.id);
+  const place = guestPlace(show.show_key, episode.id) ?? episode.progress;
   const left = place && !place.done ? (place.duration || episode.seconds) - place.position : 0;
   const track: Track = {
     showKey: show.show_key,

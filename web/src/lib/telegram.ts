@@ -21,24 +21,26 @@ let sdk: Sdk | null = null;
 export interface Launch {
   initData: string | null;
   language: string | null;
+  person: string; // their Telegram id; '' in a browser
 }
 
 /** What Telegram signed for the server, as it is in the address: read before the SDK, which may refuse a launch
     it does not know (a new field, a newer Telegram). Signing in must not depend on that. */
 function launchData(): Launch {
   const initData = new URLSearchParams(location.hash.slice(1)).get("tgWebAppData");
-  let language: string | null = null;
+  let user: { id?: number; language_code?: string } = {};
   try {
-    language = JSON.parse(new URLSearchParams(initData ?? "").get("user") ?? "{}").language_code ?? null;
+    user = JSON.parse(new URLSearchParams(initData ?? "").get("user") ?? "{}");
   } catch {
     /* the browser's language */
   }
-  return { initData, language };
+  if (user.id) miniPerson.set(String(user.id));
+  return { initData, language: user.language_code ?? null, person: miniPerson.get() ?? "unknown" };
 }
 
 /** The SDK is loaded here only: a page in a browser never downloads it. Without it the app works, plainer. */
 export async function startTelegram(): Promise<Launch> {
-  if (!inTelegram) return { initData: null, language: null };
+  if (!inTelegram) return { initData: null, language: null, person: "" };
   const launch = launchData();
   const loaded = await import("@tma.js/sdk").catch(() => null);
   if (!loaded) return launch;
@@ -182,24 +184,27 @@ export async function share(title: string, url: string, prepare: () => Promise<s
   return true;
 }
 
-/** The Mini App's session for a reload: its initData signs in once. */
-export const miniSession = {
+/** Kept for a reload of the Mini App, which has no launch parameters any more. */
+const forReload = (name: string) => ({
   get(): string | null {
     try {
-      return sessionStorage.getItem("yc.session");
+      return sessionStorage.getItem(name);
     } catch {
       return null;
     }
   },
-  set(token: string | null) {
+  set(value: string | null) {
     try {
-      if (token) sessionStorage.setItem("yc.session", token);
-      else sessionStorage.removeItem("yc.session");
+      if (value) sessionStorage.setItem(name, value);
+      else sessionStorage.removeItem(name);
     } catch {
       /* a reload will ask Telegram again */
     }
   },
-};
+});
+/** The session: initData signs in once. */
+export const miniSession = forReload("yc.session");
+const miniPerson = forReload("yc.person");
 
 export type Theme = "system" | "light" | "dark";
 export const savedTheme = () => local.get<Theme>("theme", "system");

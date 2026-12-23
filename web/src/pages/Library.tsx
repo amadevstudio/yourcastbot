@@ -32,7 +32,7 @@ export function Library() {
         </Notice>
       ) : library.isPending ? (
         <GridBones />
-      ) : library.isError ? (
+      ) : library.isLoadingError ? (
         <Problem error={library.error} retry={() => void library.refetch()} />
       ) : !library.data.shows.length ? (
         <Notice title={t("libraryEmpty")} text={t("libraryEmptyText")}>
