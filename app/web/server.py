@@ -280,6 +280,24 @@ class LanguageChoice(BaseModel):
     lang: Language
 
 
+AiLanguage = Literal['original', 'mine']  # the source's own, or the person's Telegram's
+AiKind = Literal['episodes', 'voice', 'studio']
+
+
+class AiChoices(BaseModel):
+    """What /settings, AI, has in the bot, the same flags (app/service/ai/preferences.py)."""
+    languages: dict[AiKind, AiLanguage]
+    auto: bool  # summaries of new episodes
+    models: Optional[bool] = None  # better models; None: no such switch for this person
+    plan: bool  # the plan has AI: without one `auto` waits for it
+
+
+class AiChange(BaseModel):
+    languages: dict[AiKind, AiLanguage] = {}
+    auto: Optional[bool] = None
+    models: Optional[bool] = None
+
+
 class SaveProgress(BaseModel):
     position: float = Field(ge=0, le=MAX_SECONDS, allow_inf_nan=False)
     duration: float = Field(0, ge=0, le=MAX_SECONDS, allow_inf_nan=False)
@@ -541,6 +559,29 @@ def me(who: Anyone, request: Request, response: Response) -> Me:
 def change_me(body: LanguageChoice, who: Member) -> Me:
     storage.set_lang(who.account['id'], body.lang)
     return _me(storage.account(who.account['id']))
+
+
+def _ai_chat(who: Visitor) -> int:
+    """The chat whose AI choices these are; 404 while there is no chat or no AI."""
+    from app.service.ai import summary
+    if who.chat_id is None or not summary.enabled():
+        raise HTTPException(404, 'no chat')
+    return who.chat_id
+
+
+@api.get('/me/ai')
+def ai_choices(who: Member) -> AiChoices:
+    from app.service.ai import preferences
+    chat_id = _ai_chat(who)
+    return AiChoices(**preferences.read(chat_id)._asdict(), plan=entitlements.of(chat_id).ai)
+
+
+@api.patch('/me/ai')
+def change_ai(body: AiChange, who: Member) -> AiChoices:
+    from app.service.ai import preferences
+    _act(who)
+    preferences.change(_ai_chat(who), body.languages, body.auto, body.models)
+    return ai_choices(who)
 
 
 @api.delete('/me', status_code=204)

@@ -1390,6 +1390,10 @@ one it came to (`site.at_host`), with its own cookies, and takes writes of that 
   episode's need its transcript. The transcript is a file in a browser (`transcript.txt`); a Mini App has nowhere to
   save one, so the bot sends it to the chat. A show followed in the chat has the bot's mark and delivery switch
   (`PATCH /library/<show>`).
+- The account page's "AI" is the bot's /settings, AI (2026-12-23): the same `users.flags`, through
+  `app/service/ai/preferences.py` (`/api/me/ai`), so a choice made in either place is the choice. The chat's: without a
+  chat, or with AI off, there is no such section; better models only where the bot shows the switch (`paid_models.SWITCH`).
+  A new AI choice goes into `preferences`, the bot's page and this one.
 - `/top` is the bot's charts, the same queries (`top.py`). Answers the same for everyone are kept in memory
   (`shows.kept_for`); a cover is asked for again after a month.
 - `/privacy` says what is kept and who else gets what: a change of either is a change of that page, in seven languages.

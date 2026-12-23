@@ -9,6 +9,7 @@ import { EpisodeRow } from "@/components/EpisodeRow";
 import { More } from "@/components/More";
 import { Bone, Cover, Folded, Problem, RichText, RowBones, useProblem } from "@/components/parts";
 import { Button } from "@/components/ui/button";
+import { Switch } from "@/components/ui/switch";
 import { useText } from "@/i18n";
 import { api, type InChat as Choice, type ShowPage } from "@/lib/api";
 import { useSettings } from "@/lib/session";
@@ -86,14 +87,7 @@ function InChat({ show, choice }: { show: ShowPage; choice: Choice }) {
           <span className="block font-medium">{t("filesToChat")}</span>
           <span className="block text-sm text-ink-soft">{t("filesToChatNote")}</span>
         </span>
-        <input
-          type="checkbox"
-          role="switch"
-          checked={choice.files}
-          disabled={change.isPending}
-          onChange={(event) => change.mutate({ files: event.target.checked })}
-          className="relative h-7 w-12 shrink-0 cursor-pointer appearance-none rounded-full bg-ink-soft transition-colors before:absolute before:start-1 before:top-1 before:size-5 before:rounded-full before:bg-paper before:transition-[inset-inline-start] checked:bg-brand checked:before:start-6 disabled:opacity-50"
-        />
+        <Switch checked={choice.files} disabled={change.isPending} onChange={(files) => change.mutate({ files })} />
       </label>
       <div role="radiogroup" aria-label={t("yourMark")} className="flex flex-wrap items-center justify-between gap-x-4">
         <span className="font-medium">{t("yourMark")}</span>

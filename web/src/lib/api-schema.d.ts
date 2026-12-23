@@ -110,6 +110,24 @@ export interface paths {
         patch: operations["change_me_api_me_patch"];
         trace?: never;
     };
+    "/api/me/ai": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Ai Choices */
+        get: operations["ai_choices_api_me_ai_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Change Ai */
+        patch: operations["change_ai_api_me_ai_patch"];
+        trace?: never;
+    };
     "/api/popular": {
         parameters: {
             query?: never;
@@ -469,6 +487,36 @@ export interface components {
         Address: {
             /** Url */
             url: string;
+        };
+        /** AiChange */
+        AiChange: {
+            /** Auto */
+            auto?: boolean | null;
+            /**
+             * Languages
+             * @default {}
+             */
+            languages: {
+                [key: string]: "original" | "mine";
+            };
+            /** Models */
+            models?: boolean | null;
+        };
+        /**
+         * AiChoices
+         * @description What /settings, AI, has in the bot, the same flags (app/service/ai/preferences.py).
+         */
+        AiChoices: {
+            /** Auto */
+            auto: boolean;
+            /** Languages */
+            languages: {
+                [key: string]: "original" | "mine";
+            };
+            /** Models */
+            models?: boolean | null;
+            /** Plan */
+            plan: boolean;
         };
         /** AiProgress */
         AiProgress: {
@@ -1265,6 +1313,59 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Me"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    ai_choices_api_me_ai_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AiChoices"];
+                };
+            };
+        };
+    };
+    change_ai_api_me_ai_patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AiChange"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AiChoices"];
                 };
             };
             /** @description Validation Error */
