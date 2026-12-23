@@ -33,6 +33,7 @@ interface PlayerState {
   failed: boolean;
   time: number;
   duration: number;
+  buffered: number; // how far the file is here already, from where it plays
   speed: number;
   sleep: Sleep;
   expanded: boolean;
@@ -45,6 +46,7 @@ export const usePlayer = create<PlayerState>(() => ({
   failed: false,
   time: 0,
   duration: 0,
+  buffered: 0,
   speed: local.get<number>("speed", 1),
   sleep: null,
   expanded: false,
@@ -113,7 +115,7 @@ function announce(track: Track) {
 
 function load(track: Track, position: number) {
   save(); // the one that played
-  usePlayer.setState({ track, time: position, duration: 0, failed: false, waiting: false });
+  usePlayer.setState({ track, time: position, duration: 0, buffered: 0, failed: false, waiting: false });
   local.set("track", track);
   startAt = position > 0 ? position : null;
   if (audio.src.startsWith("blob:")) URL.revokeObjectURL(audio.src);
@@ -209,6 +211,14 @@ audio.addEventListener("timeupdate", () => {
     usePlayer.setState({ sleep: null });
   }
 });
+function measureBuffer() {
+  const { buffered: parts, currentTime } = audio;
+  let buffered = 0;
+  for (let index = 0; index < parts.length; index += 1)
+    if (parts.start(index) <= currentTime + 1 && parts.end(index) > currentTime) buffered = parts.end(index);
+  usePlayer.setState({ buffered });
+}
+for (const event of ["progress", "seeked", "loadedmetadata"]) audio.addEventListener(event, measureBuffer);
 audio.addEventListener("play", () => usePlayer.setState({ playing: true, waiting: audio.readyState < 3, failed: false }));
 audio.addEventListener("pause", () => {
   usePlayer.setState({ playing: false, waiting: false });

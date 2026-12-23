@@ -6,7 +6,7 @@ import { useText } from "@/i18n";
 import { api, type EpisodePage, type SendResult, type ShowCard, type ShowPage } from "@/lib/api";
 import { usePlayer } from "@/lib/player";
 import { askSignIn, useMe, useSettings } from "@/lib/session";
-import { share, showChat } from "@/lib/telegram";
+import { buzz, share, showChat } from "@/lib/telegram";
 import { useProblem } from "./parts";
 import { ConnectChat, OpenBot, useChatLink, useNoTelegram } from "./SignIn";
 import { Button } from "./ui/button";
@@ -25,6 +25,7 @@ export function FollowButton({ show, followed }: { show: ShowCard; followed: boo
       return followed ? "removed" : (await api.follow(show.show_key)).result;
     },
     onSuccess: (result) => {
+      buzz(result === "limit" || result === "failed" ? "wrong" : "done");
       if (result === "limit") return setLimit(true);
       if (result === "failed") return void toast.error(t("followFailed"));
       const now = result === "added";
@@ -97,6 +98,7 @@ export function SendButton({ page }: { page: EpisodePage }) {
   const send = useMutation({
     mutationFn: () => api.send(page.show.show_key, page.id),
     onSuccess: (result) => {
+      buzz(result.result === "queued" ? "done" : "wrong");
       if (result.result === "queued") {
         toast.success(t("sent"));
         toChat();

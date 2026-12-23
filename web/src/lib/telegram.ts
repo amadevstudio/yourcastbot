@@ -47,11 +47,9 @@ export async function startTelegram(): Promise<Launch> {
     sdk = loaded;
   });
   if (!sdk) return launch;
-  const { miniApp, backButton, viewport, swipeBehavior } = loaded;
-  quietly(() => {
-    miniApp.mount();
-    miniApp.ready();
-  });
+  const { miniApp, themeParams, backButton, viewport, swipeBehavior } = loaded;
+  quietly(() => miniApp.mount());
+  quietly(() => themeParams.mount());
   quietly(() => backButton.mount());
   quietly(() => {
     void viewport.mount().then(() => {
@@ -74,6 +72,33 @@ function quietly(run: () => void) {
   } catch {
     /* not supported here */
   }
+}
+
+/** The first screen is drawn: Telegram takes its placeholder away, no empty page between them. */
+export const telegramReady = () => quietly(() => sdk?.miniApp.ready());
+
+/** Whether Telegram is dark; null where it did not say, and in a browser. */
+export const darkScheme = {
+  get: () => (sdk?.themeParams.bgColor() ? sdk.themeParams.isDark() : null),
+  sub: (changed: () => void) => sdk?.themeParams.isDark.sub(changed) ?? (() => {}),
+};
+
+/** Telegram's header with the phone's status bar over it, its background and its bottom bar: one with the page. */
+export function paintTelegram(paper: string) {
+  const { setHeaderColor, setBgColor, setBottomBarColor } = sdk?.miniApp ?? {};
+  for (const set of [setHeaderColor, setBgColor, setBottomBarColor])
+    if (set?.isAvailable()) quietly(() => set(paper as `#${string}`));
+}
+
+/** What the finger feels, inside Telegram. */
+export function buzz(what: "tap" | "choice" | "done" | "wrong") {
+  const haptic = sdk?.hapticFeedback;
+  if (!haptic?.isSupported()) return;
+  quietly(() => {
+    if (what === "tap") haptic.impactOccurred("light");
+    else if (what === "choice") haptic.selectionChanged();
+    else haptic.notificationOccurred(what === "done" ? "success" : "error");
+  });
 }
 
 /** Telegram's own Back button: shown while there is where to go back. */

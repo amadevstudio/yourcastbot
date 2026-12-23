@@ -159,6 +159,7 @@ export function Ask({ show, episode, length = 0, onTime }: Props) {
               type="submit"
               aria-label={t("askSend")}
               disabled={!question || ask.isPending}
+              aria-busy={ask.isPending}
             >
               <ArrowUp />
             </Button>

@@ -13,6 +13,28 @@
   }
 }
 
+@theme {
+  --animate-run: run 1.1s ease-in-out infinite;
+  --animate-sweep: sweep 1.6s ease-in-out infinite;
+}
+
+@keyframes run {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(250%);
+  }
+}
+@keyframes sweep {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(100%);
+  }
+}
+
 @layer base {
   html {
     background: var(--color-paper);
@@ -37,6 +59,7 @@
     ::before,
     ::after {
       animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
       transition-duration: 0.01ms !important;
     }
   }

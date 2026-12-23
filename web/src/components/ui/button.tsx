@@ -1,4 +1,5 @@
 import { cva, type VariantProps } from "class-variance-authority";
+import { LoaderCircle } from "lucide-react";
 import { Slot } from "radix-ui";
 import type { ComponentProps } from "react";
 import { cn } from "@/lib/utils";
@@ -27,7 +28,20 @@ const button = cva(
 
 type Props = ComponentProps<"button"> & VariantProps<typeof button> & { asChild?: boolean };
 
-export function Button({ className, look, size, asChild, type, ...props }: Props) {
-  const Tag = asChild ? Slot.Root : "button";
-  return <Tag type={asChild ? undefined : (type ?? "button")} className={cn(button({ look, size }), className)} {...props} />;
+/** `aria-busy`: what it was asked for is on its way, a ring stands in place of its icon. */
+export function Button({ className, look, size, asChild, type, children, ...props }: Props) {
+  const classes = cn(button({ look, size }), className);
+  if (asChild)
+    return (
+      <Slot.Root className={classes} {...props}>
+        {children}
+      </Slot.Root>
+    );
+  const busy = props["aria-busy"] === true;
+  return (
+    <button type={type ?? "button"} className={cn(classes, busy && "[&_svg:not(.animate-spin)]:hidden")} {...props}>
+      {busy ? <LoaderCircle aria-hidden className="animate-spin" /> : null}
+      {children}
+    </button>
+  );
 }

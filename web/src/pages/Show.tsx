@@ -12,6 +12,7 @@ import { Button } from "@/components/ui/button";
 import { useText } from "@/i18n";
 import { api, type InChat as Choice, type ShowPage } from "@/lib/api";
 import { useSettings } from "@/lib/session";
+import { buzz } from "@/lib/telegram";
 
 function Episodes({ show }: { show: ShowPage }) {
   const { t, count } = useText();
@@ -71,6 +72,7 @@ function InChat({ show, choice }: { show: ShowPage; choice: Choice }) {
   const queries = useQueryClient();
   const change = useMutation({
     mutationFn: (next: { files?: boolean; mark?: number }) => api.choose(show.show_key, next),
+    onMutate: () => buzz("choice"),
     onSuccess: (in_chat) =>
       queries.setQueryData<ShowPage>(["show", show.show_key], (page) => page && { ...page, in_chat }),
     onError: (error) => toast.error(problem(error)),
