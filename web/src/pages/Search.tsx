@@ -80,7 +80,7 @@ export function Search() {
           <p className="mx-auto max-w-md py-10 text-center text-ink-soft">{t("searchHint")}</p>
         ) : found.isPending ? (
           <GridBones />
-        ) : found.isError ? (
+        ) : found.isLoadingError ? (
           <Problem error={found.error} retry={() => void found.refetch()} />
         ) : !data?.shows.length && !data?.episodes.length ? (
           <Notice

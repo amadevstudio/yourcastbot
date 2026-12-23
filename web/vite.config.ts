@@ -1,3 +1,5 @@
+import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
 import { fileURLToPath, URL } from "node:url";
 import tailwindcss from "@tailwindcss/vite";
 import react from "@vitejs/plugin-react";
@@ -5,7 +7,12 @@ import { defineConfig } from "vite";
 
 const api = process.env.YOURCAST_WEB_API ?? "http://localhost:8766";
 
+// answers kept in a browser (src/lib/saved.ts) are read by this build only when its API has the same shape
+const shape = readFileSync(new URL("./openapi.json", import.meta.url));
+const apiVersion = createHash("sha256").update(shape).digest("hex").slice(0, 12);
+
 export default defineConfig({
+  define: { __API_VERSION__: JSON.stringify(apiVersion) },
   // every path is relative to <base>, which the server writes for its address (app/web/server.py): one build
   // works on any domain and under any path
   base: "./",

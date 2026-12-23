@@ -129,7 +129,7 @@ export const de: Messages = {
   privacyOthersTitle: "Wer noch beteiligt ist",
   privacyOthers: "Cover und Audio kommen direkt vom Server des jeweiligen Podcasts auf dein Gerät; er sieht deine IP-Adresse wie jede Website. Wenn du den Bot nutzt, gehen Statistiken deiner Aktionen mit deiner Telegram-ID an Amplitude, ohne das, was du hier suchst. Zusammenfassungen und Antworten erstellen KI-Dienste über OpenRouter: Sie bekommen die Folge und deine Frage, nicht wer gefragt hat. Die Fragen speichern wir nicht.",
   privacyCookiesTitle: "Cookies",
-  privacyCookies: "Eines hält dich angemeldet, eines lebt nur für die Minuten der Anmeldung. Keine für Werbung oder Tracking. Heruntergeladene Folgen bleiben nur in diesem Browser.",
+  privacyCookies: "Eines hält dich angemeldet, eines lebt nur für die Minuten der Anmeldung. Keine für Werbung oder Tracking. Heruntergeladene Folgen und eine Kopie der geöffneten Seiten für die Zeit ohne Internet bleiben nur in diesem Browser. Beim Abmelden wird gelöscht, was in dieser Kopie dir gehörte.",
   privacyEndTitle: "Wie lange, und wie du löschst",
   privacyEnd: "Bis du das Webkonto unter \"Konto\" löschst: Alles zuerst Genannte verschwindet sofort, aus Sicherungskopien, sobald neuere sie ersetzen. Das Besuchsprotokoll des Servers mit IP-Adressen bleibt zwei Wochen. Die eigenen Daten des Bots zu deinem Chat bleiben: Schreib uns, um auch sie zu löschen.",
   writeToUs: "Schreib uns",

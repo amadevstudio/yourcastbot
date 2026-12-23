@@ -12,7 +12,7 @@ export interface Track {
   audio: string;
 }
 
-interface Place {
+export interface Place {
   position: number;
   duration: number;
   done: boolean;
@@ -56,6 +56,7 @@ const audio = new Audio();
 audio.preload = "metadata";
 let signedIn = false;
 let savedAt = 0;
+let placeSaved: (track: Track, place: Place) => void = () => {};
 let startAt: number | null = null; // where to go once the file's length is known
 
 // --- places --------------------------------------------------------------------------------
@@ -71,7 +72,7 @@ function keepPlace(name: string, place: Place) {
   local.set("places", Object.fromEntries([...rest, [name, place]].slice(-KEEP_PLACES)));
 }
 
-async function givePlaces() {
+async function givePlaces(): Promise<boolean> {
   const places = Object.entries(guestPlaces());
   local.set("places", null);
   for (const [name, place] of places) {
@@ -80,6 +81,7 @@ async function givePlaces() {
       if (error instanceof ApiError && error.status === 0) keepPlace(name, place);
     });
   }
+  return places.length > 0;
 }
 
 function save(done = false) {
@@ -88,6 +90,7 @@ function save(done = false) {
   savedAt = Date.now();
   const place: Place = { position: time, duration, done };
   if (signedIn) {
+    placeSaved(track, place);
     api.saveProgress(track.showKey, track.episode, place).catch((error) => {
       if (error instanceof ApiError && error.status === 0) keepPlace(placeName(track), place); // no network
     });
@@ -96,10 +99,15 @@ function save(done = false) {
   keepPlace(placeName(track), place);
 }
 
-/** Who listens now. The first time an account is here, the guest's places become its own. */
-export async function setListener(account: boolean) {
+/** What the app keeps of the server's answers learns each place at once: without a network it goes on from there. */
+export const onPlaceSaved = (run: typeof placeSaved) => {
+  placeSaved = run;
+};
+
+/** Who listens now. The first time an account is here, the guest's places become its own: true when there were any. */
+export async function setListener(account: boolean): Promise<boolean> {
   signedIn = account;
-  if (account) await givePlaces();
+  return account && (await givePlaces());
 }
 
 // --- playing -------------------------------------------------------------------------------
@@ -175,11 +183,11 @@ export const player = {
     local.set("track", null);
     usePlayer.setState({ track: null, playing: false, time: 0, duration: 0, expanded: false });
   },
-  /** The last episode stands in the bar, paused, where it was left. */
-  async restore() {
+  /** The last episode stands in the bar, paused, where it was left. `known`: the place kept from the server's answers. */
+  async restore(known: (track: Track) => Place | undefined) {
     const track = local.get<Track | null>("track", null);
     if (!track || usePlayer.getState().track) return;
-    let place: Pick<Place, "position" | "duration"> | undefined = guestPlaces()[placeName(track)];
+    let place: Pick<Place, "position" | "duration"> | undefined = guestPlaces()[placeName(track)] ?? known(track);
     if (signedIn) {
       try {
         const page = await api.episode(track.showKey, track.episode);

@@ -63,7 +63,7 @@ export function Ask({ show, episode, length = 0, onTime }: Props) {
       </Offer>
     );
   if (may.isPending) return <RowBones rows={1} />;
-  if (may.isError) return <Problem error={may.error} retry={() => void may.refetch()} />;
+  if (may.isLoadingError) return <Problem error={may.error} retry={() => void may.refetch()} />;
   const { state, left = 0, limit = 0 } = may.data;
   const question = typed.trim();
   return (

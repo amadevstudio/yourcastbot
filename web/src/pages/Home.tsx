@@ -7,7 +7,7 @@ import { Button } from "@/components/ui/button";
 import { useText } from "@/i18n";
 import { api } from "@/lib/api";
 import { useLibrary } from "@/lib/library";
-import { trackOfListening } from "@/lib/player";
+import { guestPlace, trackOfListening } from "@/lib/player";
 import { useMe } from "@/lib/session";
 
 export function Home() {
@@ -17,7 +17,10 @@ export function Home() {
   const listening = useQuery({ queryKey: ["progress"], queryFn: api.progress, enabled: signedIn, staleTime: 0 });
   const library = useLibrary();
   const popular = useQuery({ queryKey: ["popular", language], queryFn: () => api.popular(language), staleTime: Infinity });
-  const going = (listening.data ?? []).slice(0, 4);
+  const going = (listening.data ?? []).slice(0, 4).map((item) => ({
+    ...item,
+    position: guestPlace(item.show_key, item.episode)?.position ?? item.position, // listened to without a network
+  }));
   const latest = (library.data?.latest ?? []).slice(0, 6);
   return (
     <>
@@ -81,7 +84,7 @@ export function Home() {
       ) : null}
       {popular.isPending ? (
         <GridBones />
-      ) : popular.isError ? (
+      ) : popular.isLoadingError ? (
         <Problem error={popular.error} retry={() => void popular.refetch()} />
       ) : popular.data.length ? (
         <Section title={t("popular")}>
