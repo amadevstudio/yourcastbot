@@ -144,6 +144,7 @@ export const he: Messages = {
   keepHere: "לשמור בדפדפן",
   keepHereNote: "להאזנה בלי אינטרנט",
   keepOnSite: "זמין רק באתר",
+  openOnSite: "פתיחה באתר",
   saveFile: "להוריד כקובץ",
   downloads: "הורדות",
   downloadsText: "הפרקים האלה שמורים בדפדפן הזה ומתנגנים בלי אינטרנט. במכשירים אחרים הם לא מופיעים.",

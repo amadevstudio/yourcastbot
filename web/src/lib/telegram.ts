@@ -127,6 +127,9 @@ export function showChat(url: string, keep: boolean) {
   if (sdk) fold(() => sdk!.openTelegramLink(url), keep);
 }
 
+/** The screen that is open, as a path from the app's address. */
+export const here = () => location.href.slice(document.baseURI.length).split("#")[0];
+
 const SETTLE = 900;
 
 /** Telegram has no command to fold a Mini App away. Android does it by itself when the app asks for a chat; where the
@@ -141,7 +144,7 @@ function fold(ask: () => void, keep = false) {
   setTimeout(() => {
     off();
     if (folded || keep) return;
-    local.set(LEFT, { path: location.href.slice(document.baseURI.length).split("#")[0], at: Date.now() });
+    local.set(LEFT, { path: here(), at: Date.now() });
     quietly(() => sdk!.miniApp.close());
   }, SETTLE);
 }

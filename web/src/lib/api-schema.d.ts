@@ -934,6 +934,8 @@ export interface components {
             free_shows: number;
             /** Providers */
             providers: ("telegram" | "google")[];
+            /** Sites */
+            sites: string[];
         };
         /** ShowCard */
         ShowCard: {

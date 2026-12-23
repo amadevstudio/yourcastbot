@@ -367,6 +367,9 @@ def test_two_addresses():
                 for origin in (main, 'https://evil.example', second + '.evil.example', None)),
             "a page of any other address does not, the app's main one too")
     sites = site.parse_all(main, (second, main + '/'))
+    _assert(site.for_browser(sites, second + '/') == [second + '/', main + '/']
+            and site.for_browser(sites, '') == [main + '/', second + '/'],
+            "a browser is sent to the address the settings prefer, the others stay a way in")
     _assert(len(sites) == 2 and site.at_host(sites, 'SECOND.example').origin == second
             and site.at_host(sites, 'evil.example').origin == main and site.at_host(sites, None).origin == main,
             "a host that is none of ours is taken for the main one")

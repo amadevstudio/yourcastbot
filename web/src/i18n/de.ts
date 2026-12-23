@@ -144,6 +144,7 @@ export const de: Messages = {
   keepHere: "Im Browser behalten",
   keepHereNote: "Zum Hören ohne Internet",
   keepOnSite: "Nur auf der Website verfügbar",
+  openOnSite: "Auf der Website öffnen",
   saveFile: "Als Datei speichern",
   downloads: "Downloads",
   downloadsText: "Diese Folgen liegen in diesem Browser und laufen ohne Internet. Andere Geräte sehen sie nicht.",

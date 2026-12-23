@@ -57,6 +57,11 @@ def at_host(sites, host) -> Site:
     return next((site for site in sites if urlsplit(site.origin).netloc == host), sites[0])
 
 
+def for_browser(sites, first) -> list:
+    """The addresses to open in a browser, `first` (config.web_browser_url: the sign-in is set there) before the rest."""
+    return sorted((site.base for site in sites), key=lambda base: base.rstrip('/') != str(first or '').rstrip('/'))
+
+
 def local_path(value) -> str:
     """Where to go back to after a sign-in: a path inside the app, never another site."""
     value = str(value or '')

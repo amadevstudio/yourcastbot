@@ -1146,6 +1146,13 @@
       },
       "title": "Providers",
       "type": "array"
+     },
+     "sites": {
+      "items": {
+       "type": "string"
+      },
+      "title": "Sites",
+      "type": "array"
      }
     },
     "required": [
@@ -1153,7 +1160,8 @@
      "providers",
      "ai",
      "free_shows",
-     "contact"
+     "contact",
+     "sites"
     ],
     "title": "Settings",
     "type": "object"
