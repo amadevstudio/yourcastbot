@@ -3,7 +3,9 @@ import { Dialog as Radix } from "radix-ui";
 import { useEffect, useRef, useState } from "react";
 import { Link, useLocation } from "react-router-dom";
 import { useText } from "@/i18n";
+import { useOnline } from "@/lib/offline";
 import { player, SLEEP_MINUTES, SPEEDS, usePlayer } from "@/lib/player";
+import { useKeeps } from "@/lib/session";
 import { buzz } from "@/lib/telegram";
 import { clock } from "@/lib/time";
 import { cn } from "@/lib/utils";
@@ -112,7 +114,15 @@ function Failed() {
   const { t } = useText();
   const failed = usePlayer((state) => state.failed);
   const track = usePlayer((state) => state.track);
+  const online = useOnline();
+  const keeps = useKeeps();
   if (!failed || !track) return null;
+  if (!online)
+    return (
+      <p role="alert" className="text-sm text-ink-soft">
+        {t(keeps ? "playOffline" : "errorNetwork")}
+      </p>
+    );
   return (
     <p role="alert" className="text-sm text-danger">
       {t("playError")}{" "}

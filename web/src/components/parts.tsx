@@ -1,8 +1,10 @@
-import { Pause, Play, Podcast } from "lucide-react";
+import { ArrowDownToLine, Pause, Play, Podcast, WifiOff } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { useText } from "@/i18n";
 import { ApiError, type Line, type ShowCard } from "@/lib/api";
+import { useOnline } from "@/lib/offline";
+import { useKeeps } from "@/lib/session";
 import { pieces } from "@/lib/time";
 import { cn } from "@/lib/utils";
 import { Button } from "./ui/button";
@@ -122,9 +124,32 @@ export function useProblem() {
   };
 }
 
+/** What was never opened with a network. It comes by itself when there is one (session.ts), so nothing to try again. */
+function NoNetwork() {
+  const { t } = useText();
+  const keeps = useKeeps();
+  return (
+    <div className="mx-auto flex max-w-xs flex-col items-center gap-5 py-14 text-center">
+      <span className="flex size-20 items-center justify-center rounded-full bg-surface text-ink-soft">
+        <WifiOff aria-hidden className="size-9" />
+      </span>
+      <p className="text-xl font-semibold text-balance">{t("opensOnline")}</p>
+      {keeps ? (
+        <Button asChild look="brand">
+          <Link to="/downloads">
+            <ArrowDownToLine /> {t("downloads")}
+          </Link>
+        </Button>
+      ) : null}
+    </div>
+  );
+}
+
 export function Problem({ error, retry }: { error: unknown; retry: () => void }) {
   const { t } = useText();
   const problem = useProblem();
+  const online = useOnline();
+  if (!online && error instanceof ApiError && error.status === 0) return <NoNetwork />;
   if (error instanceof ApiError && (error.status === 404 || error.status === 422))
     return (
       <Notice title={t("notFound")} text={t("notFoundText")}>

@@ -9,6 +9,7 @@ import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
 import { useText } from "@/i18n";
 import { downloads, nameOf, taken, useDownloads, type Loading } from "@/lib/downloads";
+import { useOnline } from "@/lib/offline";
 import { guestPlace, type Track } from "@/lib/player";
 import { keepHere, knownPlace, useKeepLimit, useKeeps } from "@/lib/session";
 
@@ -71,6 +72,7 @@ export function Downloads() {
   const { ready, kept, loading, room } = useDownloads();
   const limit = useKeepLimit();
   const keeps = useKeeps();
+  const online = useOnline();
   const [asking, setAsking] = useState(false);
   const all = Object.values(kept).sort((one, other) => other.at - one.at);
   const coming = Object.values(loading);
@@ -87,10 +89,12 @@ export function Downloads() {
         {!limit ? null : <span className="mt-2 block text-ink">{t("keepUsed", { used: taken({ kept, loading }), count: limit })}</span>}
       </p>
       {!all.length && !coming.length ? (
-        <Notice title={t("downloadsEmpty")} text={t("downloadsEmptyText")}>
-          <Button asChild look="brand">
-            <Link to="/search">{t("findShow")}</Link>
-          </Button>
+        <Notice title={t("downloadsEmpty")} text={t(online ? "downloadsEmptyText" : "downloadsEmptyOffline")}>
+          {online ? (
+            <Button asChild look="brand">
+              <Link to="/search">{t("findShow")}</Link>
+            </Button>
+          ) : null}
         </Notice>
       ) : null}
       {coming.length ? (
