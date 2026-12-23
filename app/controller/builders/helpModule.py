@@ -33,6 +33,9 @@ def get_help_message(lang_code, full=True):
         message += "\n\n" + get_message("helpStudio", lang_code)
     if full and config.web_base_url:
         message += "\n\n" + get_message("helpApp", lang_code)
+        if config.web_browser_url:
+            message += "\n" + get_message("helpAppBrowser", lang_code).format(
+                address=config.web_browser_url.split('://', 1)[-1])
 
     return message
 

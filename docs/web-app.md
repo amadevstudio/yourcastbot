@@ -44,7 +44,8 @@ more: a cookie belongs to its host. A path works too: `https://example.com/liste
 Some networks do not open one name and open another. `webOtherUrls = ['https://second.example.com']` in `constants.py`:
 the same app answers there too (its own nginx `server` and certificate; the same path). The bot's buttons name
 `webBaseUrl`. Each address has its own cookies and takes writes of its own pages only; a browser's sign-in there needs
-that address with the providers too (steps 4, 5). The bot's menu button "App" is set in @BotFather, not here.
+that address with the providers too (steps 4, 5). `webBrowserUrl` is the address /help gives for a browser: the one
+where that sign-in is set. The bot's menu button "App" is set in @BotFather, not here.
 
 ## Safe to show
 

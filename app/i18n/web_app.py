@@ -30,5 +30,11 @@ _COPY = {
         '🎧 <b>برنامه Yourcast</b> مستقیم در تلگرام باز می‌شود: دکمه "App" کنار کادر پیام یا "باز کردن پخش‌کننده" در '
         '/menu. پادکست‌های شما از قبل آنجا هستند و ثبت‌نام لازم نیست. پخش‌کننده یادش می‌ماند کجا متوقف شدید و می‌توانید '
         'قسمت را ذخیره کنید و بدون اینترنت گوش دهید.'),
+    # its next line, with config.web_browser_url
+    'helpAppBrowser': (
+        'On a computer it opens in a browser too: {address}', 'На компьютере можно и в браузере: {address}',
+        'No computador, abre também no navegador: {address}', 'En el ordenador también se abre en el navegador: {address}',
+        'Am Computer geht es auch im Browser: {address}', 'במחשב אפשר גם בדפדפן: {address}',
+        'در رایانه در مرورگر هم باز می‌شود: {address}'),
 }
 TRANSLATIONS = {key: {lang: {'ro_msg': text} for lang, text in zip(LANGS, texts)} for key, texts in _COPY.items()}
