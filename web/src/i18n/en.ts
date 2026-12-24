@@ -111,6 +111,7 @@ export const en = {
   sleepTimer: "Sleep timer",
   sleepOff: "Off",
   playError: "The episode does not play: its file is gone or its host does not answer.",
+  playSlow: "The episode is slow to load.",
   openFile: "Open the file",
   nextEpisode: "Next episode",
   errorNetwork: "No connection. Check the internet.",

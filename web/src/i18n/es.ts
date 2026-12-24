@@ -113,6 +113,7 @@ export const es: Messages = {
   sleepTimer: "Temporizador",
   sleepOff: "Apagado",
   playError: "El episodio no suena: el archivo ya no está o su servidor no responde.",
+  playSlow: "El episodio tarda en cargar.",
   openFile: "Abrir el archivo",
   nextEpisode: "Siguiente episodio",
   errorNetwork: "Sin conexión. Revisa internet.",

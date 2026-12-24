@@ -3,7 +3,7 @@ import { create } from "zustand";
 import { pickLanguage } from "@/i18n";
 import { api, ApiError, setToken, type EpisodePage, type Language, type Listening, type Me } from "./api";
 import { downloads, keepLimit, openDownloads, useDownloads } from "./downloads";
-import { keepPage } from "./offline";
+import { isOnline, keepPage, whenBack } from "./offline";
 import { onPlaceSaved, player, setListener, type Place, type Track } from "./player";
 import { forgetSaved, isPersonal, openSaved } from "./saved";
 import { inTelegram, miniSession, savedTheme, startTelegram, type Launch, type Theme } from "./telegram";
@@ -24,7 +24,7 @@ export const queries = new QueryClient({
       networkMode: "always", // without a network a screen says so at once instead of waiting for it
       // what the server has answered for sure is not asked again
       retry: (times, error) =>
-        times < 2 && navigator.onLine && !(error instanceof ApiError && error.status >= 400 && error.status < 500),
+        times < 2 && isOnline() && !(error instanceof ApiError && error.status >= 400 && error.status < 500),
     },
     mutations: { networkMode: "always" }, // an episode sent without a network must not go out hours later
   },
@@ -123,7 +123,7 @@ function meetSoon(launch: Launch): Promise<boolean> {
   meeting ??= meet(launch)
     .then(() => true)
     .catch(() => {
-      if (navigator.onLine) setTimeout(() => void meetAnew(launch), ASK_AGAIN);
+      if (isOnline()) setTimeout(() => void meetAnew(launch), ASK_AGAIN);
       return false;
     })
     .finally(() => {
@@ -180,7 +180,7 @@ export async function begin() {
   }
   void met.then(() => player.restore(knownPlace));
   void keepPage();
-  window.addEventListener("online", () => void meetAnew(launch));
+  whenBack(() => void meetAnew(launch));
 }
 
 export const useMe = () => useQuery({ queryKey: ["me"], queryFn: askMe, staleTime: 5 * 60_000 });

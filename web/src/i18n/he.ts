@@ -113,6 +113,7 @@ export const he: Messages = {
   sleepTimer: "טיימר שינה",
   sleepOff: "כבוי",
   playError: "הפרק לא מתנגן: הקובץ איננו או שהשרת שלו לא עונה.",
+  playSlow: "הפרק נטען לאט.",
   openFile: "לפתוח את הקובץ",
   nextEpisode: "הפרק הבא",
   errorNetwork: "אין חיבור. כדאי לבדוק את האינטרנט.",

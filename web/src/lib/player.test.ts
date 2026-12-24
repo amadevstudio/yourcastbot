@@ -131,3 +131,17 @@ it("tells what a guest heard from what the account did", async () => {
   await setListener(true, false);
   expect(api.saveProgress).toHaveBeenCalledWith("i1", "a", expect.objectContaining({ position: 701, guest: true }));
 });
+
+it("says that a file is slow to come only after a while, and takes it back once it plays", () => {
+  vi.useFakeTimers();
+  usePlayer.setState({ waiting: true });
+  vi.advanceTimersByTime(11_000);
+  expect(usePlayer.getState().slow).toBe(false);
+  vi.advanceTimersByTime(2000);
+  expect(usePlayer.getState().slow).toBe(true);
+  audio.dispatchEvent(new Event("playing"));
+  expect(usePlayer.getState().slow).toBe(false);
+  vi.advanceTimersByTime(60_000);
+  expect(usePlayer.getState().slow).toBe(false);
+  vi.useRealTimers();
+});
