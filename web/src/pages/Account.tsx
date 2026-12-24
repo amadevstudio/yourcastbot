@@ -120,7 +120,7 @@ function Ai() {
 /** Which of the app's addresses "Open on the site" leads to. In a browser the person is at one of them already. */
 function Site() {
   const { t } = useText();
-  const { sites, own, open, checking, choose } = useSites();
+  const { sites, own, open, choose } = useSites();
   if (sites.length < 2) return null;
   const host = (site: string) => new URL(site).host;
   return (
@@ -131,7 +131,6 @@ function Site() {
           {t("siteNote")}
           <span role="status" className="block">
             {open === null ? t("noSiteAnswers") : open && open !== own ? t("siteSilent", { site: host(open) }) : null}
-            {checking && own ? t("siteChecking") : null}
           </span>
         </>
       }

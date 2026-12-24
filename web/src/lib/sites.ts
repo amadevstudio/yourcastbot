@@ -28,8 +28,8 @@ async function answers(site: string): Promise<boolean> {
 export interface Way {
   /** the person's own address: what they keep in a browser is there */
   own: string | null;
-  /** the one that opens from here now; null: none answers; undefined: being asked */
-  open: string | null | undefined;
+  /** the one that opens from here now; null: none answers */
+  open: string | null;
 }
 
 const ownOf = (sites: string[]) => {
@@ -64,9 +64,9 @@ export async function lookForSite(queries: QueryClient) {
 }
 
 /**
- * The addresses to show: the one that answers, never one not asked yet (`checking`: a placeholder stands for it). The
- * check goes on for as long as it is shown (the network may be another one by then). `closed`: none answers from here, so
- * all of them. A browser may still open one, it has its own way out.
+ * The addresses to show: the person's own at once, where there is none yet a placeholder until one answers (`checking`).
+ * The check goes on for as long as it is shown (the network may be another one by then). `closed`: none answers from
+ * here, so all of them. A browser may still open one, it has its own way out.
  */
 export function useSites() {
   const queries = useQueryClient();
@@ -78,11 +78,12 @@ export function useSites() {
     refetchInterval: ASK_AGAIN,
     refetchOnReconnect: "always",
   });
-  const open = data?.open;
+  const saved = ownOf(sites);
+  const { own, open } = data ?? { own: saved, open: saved ?? undefined };
   return {
     sites,
     /** null: not known before the first answer */
-    own: data ? (data.own ?? sites[0]) : null,
+    own: own ?? (data ? sites[0] : null),
     open,
     checking: sites.length > 0 && open === undefined,
     shown: open === null ? sites : open ? [open] : [],
@@ -90,7 +91,7 @@ export function useSites() {
     choose: async (site: string) => {
       local.set("site", site);
       await queries.cancelQueries(query); // its answer would be about the one before
-      queries.setQueryData(query.queryKey, { own: site, open: undefined });
+      queries.setQueryData(query.queryKey, { own: site, open: site });
       await queries.invalidateQueries(query);
     },
   };
