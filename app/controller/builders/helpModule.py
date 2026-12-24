@@ -28,6 +28,8 @@ def get_help_message(lang_code, full=True):
         message += get_message("botDescr", lang_code) + "\n\n"
         message += get_message("whatPodcastIs", lang_code) + "\n\n"
     message += get_message("functsDescr", lang_code)
+    if full:
+        message += "\n\n" + get_message("helpLink", lang_code)
     from app.service.ai import summary
     if full and summary.enabled():
         message += "\n\n" + get_message("helpStudio", lang_code)

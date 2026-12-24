@@ -42,6 +42,15 @@ class Episode(NamedTuple):
     guid: str
 
 
+SHOW = re.compile(r'https?://(?:podcasts|itunes)\.apple\.com/\S*?/id(\d{1,15})')
+
+
+def show_id(text) -> Optional[int]:
+    """The show's id in a link from Apple Podcasts, an episode's too; None: not one."""
+    found = SHOW.search(str(text or ''))
+    return int(found.group(1)) if found else None
+
+
 def parse(text) -> Optional[Link]:
     """The show and the episode an Apple Podcasts episode link names, or None."""
     found = LINK.search(str(text or ''))

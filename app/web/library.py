@@ -88,6 +88,23 @@ def follow(account, show) -> str:
     return ADDED
 
 
+def follow_feed(account, url) -> tuple[str, str | None]:
+    """(result, the show's key): a show by its feed's address, as the bot's link page adds it. In a chat only: a
+    show of our own is opened by who follows it there."""
+    chat_id = account['chat_id']
+    if not chat_id:
+        return NO_CHAT, None
+    opened, feed = shows.by_link(url, chat_id)
+    if opened:
+        return follow(account, shows.load(opened['show'], chat_id)), opened['show']
+    if feed is None:
+        return FAILED, None
+    if subscription.over_free_limit(chat_id):
+        return LIMIT, None
+    name, channel_id = subscription.add_sub_off_page(chat_id, feed.channel_id, feed.show.channel['rss_link'], 'rss')
+    return (FAILED, None) if name is None else (ADDED, 'c%d' % channel_id)
+
+
 def unfollow(account, key):
     storage.remove_sub(account['id'], key)
     if not account['chat_id']:

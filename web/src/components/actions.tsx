@@ -1,6 +1,7 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Check, FileMusic, Plus, Share2 } from "lucide-react";
 import { useState } from "react";
+import { useNavigate } from "react-router-dom";
 import { toast } from "sonner";
 import { useText } from "@/i18n";
 import { api, type EpisodePage, type SendResult, type ShowCard, type ShowPage } from "@/lib/api";
@@ -12,10 +13,22 @@ import { ConnectChat, OpenBot, useChatLink, useNoTelegram } from "./SignIn";
 import { Button } from "./ui/button";
 import { Dialog } from "./ui/dialog";
 
+/** The free number of shows is reached. */
+function FollowLimit({ open, onOpenChange }: { open: boolean; onOpenChange: (open: boolean) => void }) {
+  const { t } = useText();
+  const { data: settings } = useSettings();
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange} title={t("limitTitle")} text={t("followLimit", { count: settings?.free_shows ?? 0 })}>
+      <div className="mt-6 flex flex-col">
+        <OpenBot />
+      </div>
+    </Dialog>
+  );
+}
+
 export function FollowButton({ show, followed }: { show: ShowCard; followed: boolean }) {
   const { t } = useText();
   const { data: me } = useMe();
-  const { data: settings } = useSettings();
   const queries = useQueryClient();
   const problem = useProblem();
   const [limit, setLimit] = useState(false);
@@ -47,14 +60,46 @@ export function FollowButton({ show, followed }: { show: ShowCard; followed: boo
         {followed ? <Check /> : <Plus />}
         {followed ? t("following") : t("follow")}
       </Button>
+      <FollowLimit open={limit} onOpenChange={setLimit} />
+    </>
+  );
+}
+
+/** A feed no catalog has: its page opens to who follows it in the chat, so it is followed first. */
+export function FollowFeed({ url }: { url: string }) {
+  const { t } = useText();
+  const { data: me } = useMe();
+  const queries = useQueryClient();
+  const navigate = useNavigate();
+  const problem = useProblem();
+  const noTelegram = useNoTelegram();
+  const [stop, setStop] = useState<"limit" | "no_chat" | null>(null);
+  const follow = useMutation({
+    mutationFn: () => api.followFeed(url),
+    onSuccess: ({ result, show_key }) => {
+      buzz(result === "added" ? "done" : "wrong");
+      if (result === "failed") return void toast.error(t("followFailed"));
+      if (result !== "added") return setStop(result);
+      void queries.invalidateQueries({ queryKey: ["library"] });
+      queries.removeQueries({ queryKey: ["search", url] }); // from now on the link opens the show
+      navigate(`/show/${show_key}`, { replace: true });
+    },
+    onError: (error) => toast.error(problem(error)),
+  });
+  return (
+    <>
+      <Button look="brand" aria-busy={follow.isPending} disabled={follow.isPending} onClick={() => (me?.signed_in ? follow.mutate() : askSignIn())}>
+        <Plus /> {t("follow")}
+      </Button>
+      <FollowLimit open={stop === "limit"} onOpenChange={() => setStop(null)} />
       <Dialog
-        open={limit}
-        onOpenChange={setLimit}
-        title={t("limitTitle")}
-        text={t("followLimit", { count: settings?.free_shows ?? 0 })}
+        open={stop === "no_chat"}
+        onOpenChange={() => setStop(null)}
+        title={t(noTelegram ? "addTelegram" : "needChatTitle")}
+        text={t(noTelegram ? "needTelegram" : "needChat")}
       >
         <div className="mt-6 flex flex-col">
-          <OpenBot />
+          <ConnectChat />
         </div>
       </Dialog>
     </>

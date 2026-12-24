@@ -320,6 +320,7 @@ FA_MESSAGES = {
     "searchMoreEpisodes": "🎧 قسمت‌های بیشتر",
     "searchBackToShows": "❮ پادکست‌ها",
     "alreadySubscribed": "شما از قبل مشترک {show} هستید",
+    "helpLink": "🔗 افزودن پادکست با لینک: فقط لینک را همین‌جا بفرستید. RSS، Spotify، Apple Podcasts، iVoox.",
     "spotifyNotFound": "این پادکست بیرون از Spotify پیدا نشد: شاید فقط آن‌جا منتشر می‌شود. نام آن را بنویسید.",
     "summaryButton": "📝 خلاصه",
     "summaryUnavailable": "خلاصه‌ها الان در دسترس نیستند",

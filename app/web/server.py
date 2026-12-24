@@ -98,8 +98,15 @@ class LinkTarget(BaseModel):
     episode: Optional[str] = None
 
 
+class FoundFeed(BaseModel):
+    title: str
+    author: str = ''
+    image: str = ''
+
+
 class SearchResult(BaseModel):
     open: Optional[LinkTarget] = None
+    feed: Optional[FoundFeed] = None  # what a pasted RSS link is, when no catalog has it: opens once followed
     shows: list[FoundShow]
     episodes: list[FoundEpisode]
 
@@ -187,6 +194,15 @@ class Listening(BaseModel):
 
 class FollowResult(BaseModel):
     result: Literal['added', 'limit', 'failed']
+
+
+class FeedAddress(BaseModel):
+    url: str = Field(max_length=600, pattern=r'^https?://\S+$')
+
+
+class FollowedFeed(BaseModel):
+    result: Literal['added', 'limit', 'failed', 'no_chat']
+    show_key: Optional[str] = None
 
 
 class SendResult(BaseModel):
@@ -621,7 +637,7 @@ def search(who: Anyone, q: Annotated[str, Query(max_length=600)] = '') -> Search
     if q.strip().startswith('http') and not feeds.allow(who.key):
         raise HTTPException(429, 'slow down')
     try:
-        return SearchResult.model_validate(shows.search(q))
+        return SearchResult.model_validate(shows.search(q, who.account['chat_id'] if who.account else None))
     except ValueError:
         raise HTTPException(422, 'too long')
     except (shows.Unavailable, shows.NotFound):
@@ -687,6 +703,21 @@ def my_library(who: Member) -> Library:
                       show_title=rich.plain(row['show_title'], 200), image=covers.get(row['show_key'], ''),
                       published=str(row['published'] or ''))
         for row in newest])
+
+
+@api.post('/library/feed')
+def follow_feed(body: FeedAddress, who: Member) -> FollowedFeed:
+    _act(who)
+    if not feeds.allow(who.key):
+        raise HTTPException(429, 'slow down')
+    try:
+        with _turn(who):
+            result, key = library.follow_feed(who.account, body.url)
+    except (shows.Unavailable, shows.NotFound):
+        raise HTTPException(503, 'the show does not answer')
+    if result == library.ADDED:
+        _track(who.account, 'web_follow')
+    return FollowedFeed(result=result, show_key=key)
 
 
 @api.put('/library/{key}')
