@@ -1380,8 +1380,8 @@ one it came to (`site.at_host`), with its own cookies, and takes writes of that 
   (`sites.ts`, `/api/settings` `sites`: `webBrowserUrl` first): the first one shown stays the person's own, since a
   browser keeps episodes for one address (the owner's call, 2026-12-23); another stands in while it does not answer. The person changes it on the account page ("Site address", the Mini App
   only, kept per device: a network opens an address, not an account; 2026-12-24). The app asks which one answers as it
-  opens (`lookForSite`), so a closed address is not shown first. It is shown at once and checked behind it every 10 s while the menu is
-  open; when none answers both stand there grey with a note, and still open (a browser may have a way Telegram has not); what a Mini App kept before stays until it is deleted. Sending counts by the
+  opens (`lookForSite`), so it is mostly known by then; until it is, a placeholder stands there, never an address not
+  checked, the person's own neither (the owner's call, 2026-12-24). Checked again every 10 s while it is shown; when none answers both stand there grey with a note, and still open (a browser may have a way Telegram has not); what a Mini App kept before stays until it is deleted. Sending counts by the
   plan's `clicks`.
 - The app opens without a network, or on one that does not answer, once it was opened with one (2026-12-23).
   `public/sw.js` keeps the page with its files (whole or not at all; the network's is newer and waited for 2.5 s) and

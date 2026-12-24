@@ -1,4 +1,4 @@
-import { ArrowDownToLine, CircleCheck, CircleX, Download as Icon, ExternalLink, FileDown, Info, Trash2 } from "lucide-react";
+import { ArrowDownToLine, CircleCheck, CircleX, Download as Icon, ExternalLink, FileDown, Info, LoaderCircle, Trash2 } from "lucide-react";
 import { DropdownMenu } from "radix-ui";
 import { useEffect, useId } from "react";
 import { toast } from "sonner";
@@ -32,11 +32,20 @@ export function Ring({ done, size }: { done: number; size: number }) {
 /** The way out of Telegram, to the same episode in a browser. Grey where no address answers, and still to be tried. */
 function OnSite() {
   const { t } = useText();
-  const { shown, closed } = useSites();
+  const { shown, closed, checking } = useSites();
   const online = useOnline();
   const note = useId();
   return (
     <>
+      {checking ? (
+        <DropdownMenu.Item disabled className={item}>
+          <LoaderCircle aria-hidden className="animate-spin" />
+          <span>
+            {t("openOnSite")}
+            <span className="block text-sm text-ink-soft">{t("siteChecking")}</span>
+          </span>
+        </DropdownMenu.Item>
+      ) : null}
       {shown.map((site) => (
         <DropdownMenu.Item
           key={closed ? site : "site"}

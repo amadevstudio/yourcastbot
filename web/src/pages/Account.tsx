@@ -120,8 +120,8 @@ function Ai() {
 /** Which of the app's addresses "Open on the site" leads to. In a browser the person is at one of them already. */
 function Site() {
   const { t } = useText();
-  const { sites, own, open, choose } = useSites();
-  if (own === null || sites.length < 2) return null;
+  const { sites, own, open, checking, choose } = useSites();
+  if (sites.length < 2) return null;
   const host = (site: string) => new URL(site).host;
   return (
     <Row
@@ -130,12 +130,24 @@ function Site() {
         <>
           {t("siteNote")}
           <span role="status" className="block">
-            {open === null ? t("noSiteAnswers") : open === own ? null : t("siteSilent", { site: host(open) })}
+            {open === null ? t("noSiteAnswers") : open && open !== own ? t("siteSilent", { site: host(open) }) : null}
+            {checking && own ? t("siteChecking") : null}
           </span>
         </>
       }
     >
-      <Choice label={t("siteTitle")} value={own} options={sites.map((site) => ({ value: site, text: host(site) }))} onChange={(site) => void choose(site)} />
+      {own === null ? (
+        <Button size="sm" disabled aria-busy>
+          {t("siteChecking")}
+        </Button>
+      ) : (
+        <Choice
+          label={t("siteTitle")}
+          value={own}
+          options={sites.map((site) => ({ value: site, text: host(site) }))}
+          onChange={(site) => void choose(site)}
+        />
+      )}
     </Row>
   );
 }

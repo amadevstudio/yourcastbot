@@ -151,6 +151,7 @@ export const de: Messages = {
   siteTitle: "Adresse der Website",
   siteNote: "\"Auf der Website öffnen\" führt dorthin. Downloads und Anmeldung hat jede Adresse für sich.",
   siteSilent: "Sie antwortet gerade nicht, stattdessen gilt {site}.",
+  siteChecking: "Adressen werden geprüft …",
   install: "Installieren",
   installTitle: "App installieren",
   installText: "Yourcast liegt dann auf deinem Startbildschirm und öffnet sich über das Symbol, ohne Browserleiste. Heruntergeladene Folgen laufen auch ohne Internet.",

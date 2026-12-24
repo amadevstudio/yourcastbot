@@ -28,8 +28,8 @@ async function answers(site: string): Promise<boolean> {
 export interface Way {
   /** the person's own address: what they keep in a browser is there */
   own: string | null;
-  /** the one that opens from here now; null: none answers */
-  open: string | null;
+  /** the one that opens from here now; null: none answers; undefined: being asked */
+  open: string | null | undefined;
 }
 
 const ownOf = (sites: string[]) => {
@@ -55,7 +55,7 @@ export async function findWay(sites: string[]): Promise<Way> {
 }
 
 const wayQuery = (sites: string[]) =>
-  queryOptions({ queryKey: ["site", sites], queryFn: () => findWay(sites), staleTime: 0, gcTime: Infinity });
+  queryOptions({ queryKey: ["site", sites], queryFn: () => findWay(sites), staleTime: 0 });
 
 /** Asked when the app opens: by the time an address is shown it is known which one opens from here. */
 export async function lookForSite(queries: QueryClient) {
@@ -63,13 +63,10 @@ export async function lookForSite(queries: QueryClient) {
   if (settings?.sites.length) await queries.prefetchQuery(wayQuery(settings.sites));
 }
 
-/** What is shown before the first answer: this very address opens here for sure, the others may not. */
-export const firstGuess = (sites: string[]) =>
-  ownOf(sites) ?? sites.find((site) => site === document.baseURI) ?? sites[0] ?? null;
-
 /**
- * The addresses to show: one at once, the check goes on behind it for as long as it is shown (the network may be another
- * one by then). `closed`: none answers from here, so all of them. A browser may still open one, it has its own way out.
+ * The addresses to show: the one that answers, never one not asked yet (`checking`: a placeholder stands for it). The
+ * check goes on for as long as it is shown (the network may be another one by then). `closed`: none answers from here, so
+ * all of them. A browser may still open one, it has its own way out.
  */
 export function useSites() {
   const queries = useQueryClient();
@@ -81,19 +78,19 @@ export function useSites() {
     refetchInterval: ASK_AGAIN,
     refetchOnReconnect: "always",
   });
-  const guess = firstGuess(sites);
-  const { own, open } = data ?? { own: guess, open: guess };
-  const closed = data?.open === null;
+  const open = data?.open;
   return {
     sites,
-    own: own ?? guess,
+    /** null: not known before the first answer */
+    own: data ? (data.own ?? sites[0]) : null,
     open,
-    shown: closed ? sites : open ? [open] : [],
-    closed,
+    checking: sites.length > 0 && open === undefined,
+    shown: open === null ? sites : open ? [open] : [],
+    closed: open === null,
     choose: async (site: string) => {
       local.set("site", site);
       await queries.cancelQueries(query); // its answer would be about the one before
-      queries.setQueryData(query.queryKey, { own: site, open: site });
+      queries.setQueryData(query.queryKey, { own: site, open: undefined });
       await queries.invalidateQueries(query);
     },
   };

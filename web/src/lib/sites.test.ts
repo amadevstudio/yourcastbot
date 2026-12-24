@@ -2,7 +2,7 @@ import { beforeEach, expect, it, vi } from "vitest";
 import { local } from "./utils";
 
 vi.mock("./session", () => ({ useSettings: () => ({}), settingsQuery: {} }));
-const { findWay, firstGuess } = await import("./sites");
+const { findWay } = await import("./sites");
 
 const [one, two] = ["https://one.example/", "https://two.example/"];
 let open: string[] = [];
@@ -42,15 +42,4 @@ it("keeps the address chosen while the others were asked", async () => {
   local.set("site", two);
   expect((await way).own).toBe(two);
   expect(local.get("site", null)).toBe(two);
-});
-
-it("shows the address the app is open at before any has answered", () => {
-  vi.stubGlobal("document", { baseURI: two });
-  expect(firstGuess([one, two])).toBe(two);
-  local.set("site", one);
-  expect(firstGuess([one, two])).toBe(one); // the person's own
-  vi.stubGlobal("document", { baseURI: "https://three.example/" });
-  local.set("site", null);
-  expect(firstGuess([one, two])).toBe(one);
-  expect(firstGuess([])).toBe(null);
 });

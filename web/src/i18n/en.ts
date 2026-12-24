@@ -149,6 +149,7 @@ export const en = {
   siteTitle: "Site address",
   siteNote: "\"Open on the site\" opens it. Each address has its own downloads and sign-in.",
   siteSilent: "It does not answer now, {site} is used instead.",
+  siteChecking: "Checking the addresses…",
   install: "Install",
   installTitle: "Install the app",
   installText: "Yourcast will be on your home screen and open from its icon, without the browser's bar. Downloaded episodes play without internet too.",
