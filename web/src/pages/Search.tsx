@@ -2,9 +2,10 @@ import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { Search as SearchIcon, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Navigate, useSearchParams } from "react-router-dom";
+import { FollowFeed } from "@/components/actions";
 import { EpisodeCardRow } from "@/components/EpisodeRow";
 import { More, useParts } from "@/components/More";
-import { GridBones, Notice, Problem, Section, ShowGrid } from "@/components/parts";
+import { Cover, GridBones, Notice, Problem, Section, ShowGrid } from "@/components/parts";
 import { Button } from "@/components/ui/button";
 import { useText } from "@/i18n";
 import { api, type ShowCard } from "@/lib/api";
@@ -82,6 +83,20 @@ export function Search() {
           <GridBones />
         ) : found.isLoadingError ? (
           <Problem error={found.error} retry={() => void found.refetch()} />
+        ) : data?.feed ? (
+          <div className="mx-auto flex max-w-md flex-col items-center gap-3 text-center">
+            <Cover src={data.feed.image} className="size-40 rounded-md" />
+            <h2 dir="auto" className="text-center text-2xl font-bold text-balance wrap-anywhere">
+              {data.feed.title}
+            </h2>
+            {data.feed.author ? (
+              <p dir="auto" className="text-center text-ink-soft">
+                {data.feed.author}
+              </p>
+            ) : null}
+            <p className="mb-2">{t("feedNote")}</p>
+            <FollowFeed url={asked} />
+          </div>
         ) : !data?.shows.length && !data?.episodes.length ? (
           <Notice
             title={link ? t("notFound") : t("nothingFound", { q: asked })}

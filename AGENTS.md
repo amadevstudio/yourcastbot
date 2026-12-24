@@ -1356,6 +1356,9 @@ one it came to (`site.at_host`), with its own cookies, and takes writes of that 
   show's own host, our server never fetches audio for the web.
 - A show is `i<Apple id>` or `c<channel id>`; a `c` show (added by a bare RSS link) opens only for a chat that follows
   it, checked at every request: such a feed may be private, and ids can be walked. An episode is the bot's own hash.
+- An RSS or iVoox link pasted into the app's search is the bot's link page (2026-12-24; `feed_link.find`, one answer for
+  both): the catalog's show opens as any; a feed no catalog has shows its name and cover to whoever has its address, and
+  "Follow" (`POST /library/feed`, a chat needed, the free limit) subscribes the chat and opens it.
 - Feed HTML never reaches the page as HTML: `rich.paragraphs` gives text and http(s) links. The CSP allows our own
   scripts only; `connect-src https:` is for keeping an episode.
 - The process gives up root before it answers (`sandbox.py`, the user `yourcast-web`, made by the deploy): it reads the

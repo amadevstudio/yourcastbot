@@ -483,6 +483,37 @@ def test_private_show():
     _assert(owner.get('/library').json()['shows'][0]['title'] == 'Private', "its owner sees it")
 
 
+def test_feed_link():
+    private, one = 'https://feeds.example/private.xml', 'https://feeds.example/one.xml'
+    FEEDS['https://feeds.example/new.xml'] = fixture.feed('new', 'New', 2)
+    fixture.person(config, 7310)
+    guest, web, google = Browser(), Browser(), Browser()
+    web.sign_in('telegram', sub='feed', id=7310)
+    google.sign_in('google', sub='feed')
+    _assert(guest.get('/search?q=' + one).json()['open'] == {'show': 'i500', 'episode': None},
+            "a feed the catalog has opens the catalog's show")
+    found = web.get('/search?q=https://feeds.example/new.xml').json()
+    _assert(found['open'] is None and found['feed']['title'] == 'New' and guest.get(
+        '/search?q=https://feeds.example/new.xml').json()['feed'] == found['feed'], "another one says what it is")
+    _assert(guest.get('/search?q=https://feeds.example/nothing.xml').json()['feed'] is None, "no feed there: nothing")
+    follow = lambda who, url: who.ask('POST', '/library/feed', {'url': url})
+    _assert(follow(guest, private).status_code == 401 and follow(google, private).json()['result'] == 'no_chat'
+            and follow(web, 'file:///etc/passwd').status_code == 422, "followed by a person with a chat, by a web address")
+    added = follow(web, 'https://feeds.example/new.xml').json()
+    _assert(added['result'] == 'added' and web.get('/shows/' + added['show_key']).json()['title'] == 'New'
+            and guest.get('/shows/' + added['show_key']).status_code == 404, "followed, it opens, for its follower only")
+    _assert(web.get('/search?q=https://feeds.example/new.xml').json()['open'] == {'show': added['show_key'], 'episode': None}
+            and guest.get('/search?q=https://feeds.example/new.xml').json()['open'] is None, "the link opens it from then on")
+    _assert(follow(web, private).json() == {'result': 'added', 'show_key': 'c77'}
+            and len(sql("SELECT 1 FROM channels WHERE rss_link LIKE '%private.xml'")) == 1, "a channel we poll is not made twice")
+    _assert(follow(web, one).json() == {'result': 'added', 'show_key': 'i500'}, "the catalog's show is followed as itself")
+    number = config.max_subscriptions_without_tariff
+    for more in range(number):
+        sql('INSERT INTO user_channel_cs (user_telegram_id, channel_id, notify) VALUES (7310, ?, 1)', 9100 + more)
+    FEEDS['https://feeds.example/more.xml'] = fixture.feed('more', 'More', 2)
+    _assert(follow(web, 'https://feeds.example/more.xml').json() == {'result': 'limit', 'show_key': None}, "the free limit holds")
+
+
 def test_limits():
     limit = config.max_subscriptions_without_tariff
     web = Browser()

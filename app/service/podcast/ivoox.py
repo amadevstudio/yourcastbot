@@ -60,6 +60,14 @@ def parse(text) -> Optional[Link]:
     return None
 
 
+def named(text) -> Optional[Link]:
+    """`parse`, and an episode's show read from its page (None there still: the page did not say)."""
+    link = parse(text)
+    if link is None or link.show is not None:
+        return link
+    return link._replace(show=show_of_episode(link.episode))
+
+
 def feed_url(show: str) -> str:
     return FEED % show
 

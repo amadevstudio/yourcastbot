@@ -82,6 +82,7 @@ export const api = {
   episode: (show: string, episode: string) => call<EpisodePage>("GET", episodePath(show, episode)),
   library: () => call<Library>("GET", "/library"),
   follow: (key: string) => call<Schemas["FollowResult"]>("PUT", `/library/${key}`),
+  followFeed: (url: string) => call<Schemas["FollowedFeed"]>("POST", "/library/feed", { url }),
   unfollow: (key: string) => call<void>("DELETE", `/library/${key}`),
   progress: () => call<Listening[]>("GET", "/progress"),
   saveProgress: (show: string, episode: string, body: Schemas["SaveProgress"]) =>

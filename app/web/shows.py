@@ -20,7 +20,7 @@ from typing import NamedTuple
 from app.controller.builders import onboarding
 from app.service.record.helpers import transform_duration
 from app.service.record.request import collect_record_info
-from app.service.podcast import apple_episode, catalog, episode_search, spotify
+from app.service.podcast import apple_episode, catalog, episode_search, feed_link, ivoox, spotify
 from app.service.podcast.podcast import podcast_info_query
 from app.service.podcast import episode_subscribe
 from app.web import rich
@@ -43,7 +43,6 @@ ITUNES = '{http://www.itunes.com/dtds/podcast-1.0.dtd}'
 CONTENT = '{http://purl.org/rss/1.0/modules/content/}encoded'
 KEY = re.compile(r'[ic][1-9][0-9]{0,14}')
 EPISODE = re.compile(r'[0-9a-f]{%d}|apple-[1-9][0-9]{0,15}' % maxPodcastDateCallDataHexLen)
-APPLE_SHOW = re.compile(r'https?://(?:podcasts|itunes)\.apple\.com/\S*?/id(\d{1,15})')
 
 
 def kept_for(seconds, most=200):
@@ -299,17 +298,15 @@ def next_after(show, episode_id) -> Episode | None:
 
 # --- search ---------------------------------------------------------------------------------
 
-def _link(query) -> dict | None:
-    """What a pasted link opens: {'show', 'episode'}; None when it is not one we know."""
+def _catalog_link(query) -> dict | None:
+    """The show or episode a link from Apple Podcasts or Spotify opens: {'show', 'episode'}."""
     named = apple_episode.parse(query)
     if named is not None:
         return {'show': 'i%d' % named.show_id, 'episode': 'apple-%d' % named.episode_id}
-    match = APPLE_SHOW.search(query)
-    if match:
-        return {'show': 'i%d' % int(match.group(1)), 'episode': None}
+    show_id = apple_episode.show_id(query)
+    if show_id is not None:
+        return {'show': 'i%d' % show_id, 'episode': None}
     link = spotify.parse(query)
-    if link is None:
-        return None
     described = spotify.describe(link)
     found = spotify.find(link, described) if described else None
     if found is None:
@@ -320,13 +317,50 @@ def _link(query) -> dict | None:
     return {'show': 'i%d' % found.show_id, 'episode': episode_id}
 
 
-def search(query) -> dict:
-    """{'open', 'shows', 'episodes'}. Raises Unavailable, ValueError (too long)."""
+class Feed(NamedTuple):
+    """A feed the catalog does not know. Whoever has its address may see what it is; its page opens once it is followed."""
+    show: Show            # read from the feed; its key names nothing
+    channel_id: int | None
+
+
+def _feed_link(query, chat_id) -> tuple[dict | None, Feed | None]:
+    """(what an RSS or iVoox link opens, else the feed to follow); (None, None): no podcast there."""
+    url, named = query, ivoox.named(query)
+    if named is not None:
+        if named.show is None:
+            return None, None
+        url = ivoox.feed_url(named.show)
+    if not _feeds.acquire(timeout=30):
+        raise Unavailable()
+    try:
+        found = feed_link.find(url, named.show if named else None)
+    finally:
+        _feeds.release()
+    key = 'c%d' % found.channel_id if found.itunes_id is None and found.channel_id else 'i%d' % (found.itunes_id or 0)
+    if found.itunes_id or found.channel_id and chat_id and episode_subscribe.follows(chat_id, found.channel_id):
+        guid = ivoox.episode_guid(found.root, named.episode) if named and named.episode else None
+        episode_id = guid and next((item.id for item in load(key, chat_id).episodes if item.guid == guid), None)
+        return {'show': key, 'episode': episode_id}, None
+    if not found.title:
+        return None, None
+    return None, Feed(_parse('', {'itunes_id': None, 'rss_link': found.service_id}, found.root, {}), found.channel_id)
+
+
+def by_link(query, chat_id=None) -> tuple[dict | None, Feed | None]:
+    if spotify.parse(query) or apple_episode.show_id(query) is not None:
+        return _catalog_link(query), None
+    return _feed_link(query, chat_id)
+
+
+def search(query, chat_id=None) -> dict:
+    """{'open', 'feed', 'shows', 'episodes'}. Raises Unavailable, ValueError (too long)."""
     query = ' '.join(str(query).split())
     if not query:
         return {'open': None, 'shows': [], 'episodes': []}
     if re.match(r'https?://', query):
-        return {'open': _link(query), 'shows': [], 'episodes': []}
+        opened, feed = by_link(query, chat_id)
+        return {'open': opened, 'shows': [], 'episodes': [], 'feed': feed and {
+            'title': feed.show.title, 'author': feed.show.author, 'image': feed.show.image}}
     if catalog.search_term_too_long(query):
         raise ValueError('too long')
     name = query.casefold()

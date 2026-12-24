@@ -68,7 +68,7 @@ export function Top() {
           {shows.map((show, index) => (
             <li key={show.show_key} className="border-b border-line">
               <Link to={`/show/${show.show_key}`} className="flex items-center gap-4 rounded-sm py-3">
-                <span className="w-8 shrink-0 text-center text-lg font-semibold text-ink-soft tabular-nums">{index + 1}</span>
+                <span className="min-w-9 shrink-0 text-center text-lg font-semibold whitespace-nowrap text-ink-soft tabular-nums">{index + 1}</span>
                 <Cover src={show.image} className="size-16 rounded-sm" />
                 <span className="min-w-0 flex-1">
                   <span dir="auto" className="name line-clamp-2 font-medium">

@@ -29,12 +29,11 @@ from app.routes.message_tools import go_back_inline_markup
 from app.routes.ptypes import ControllerParams, InlineControllerParams
 from app.routes.routes_list import AvailableRoutes
 from app.service import analytics_events
-from app.service.podcast import apple_episode, catalog, episode_search, ivoox, opml, spotify
+from app.service.podcast import apple_episode, catalog, episode_search, feed_link, ivoox, spotify
 from app.service.record.caption import record_caption
 from app.service.record.media import MediaEvidence
 from app.service.record.delivery import fetch_by_url_first, telegram_duration
 from config import db_path, botName, server, maxPodcastDateCallDataHexLen
-from db.connection import connect_sqlite
 from db.sqliteAdapter import SQLighter
 from lib.telegram.general.message_master import render_messages, MessageStructuresInterface, \
     InlineButtonData
@@ -43,15 +42,8 @@ from lib.tools.logger import logger
 PER_PAGE = 5
 
 
-APPLE_PODCAST_LINK = re.compile(r'https?://(?:podcasts|itunes)\.apple\.com/\S*?/id(\d+)')
 FEED_LINK = re.compile(r'https?://\S+', re.I)
 NOT_A_FEED = 'notFeed'  # feed_page: the link opened no feed (popped before the page is drawn)
-
-
-def apple_podcast_id(text) -> int | None:
-    """The iTunes id in a link from Apple Podcasts, or None."""
-    found = APPLE_PODCAST_LINK.search(str(text or ''))
-    return int(found.group(1)) if found else None
 
 
 def feed_page(url: str, ivoox_show: str = None) -> dict:
@@ -59,19 +51,10 @@ def feed_page(url: str, ivoox_show: str = None) -> dict:
     show with that feed (matched as an OPML import matches it: iTunes-listed delivery), else
     the feed itself. An iVoox show (`ivoox_show`) is the channel we poll from it, whatever the
     slug of its address."""
-    connection = connect_sqlite(db_path)
-    try:
-        known = opml.known_channels(connection)
-    finally:
-        connection.close()
-    if ivoox_show is not None:
-        url = ivoox.stored_feed(ivoox_show, known.keys()) or url
-    root, _ = app.service.podcast.podcast.podcast_info_query({'rss_link': url}, 'rss', cached=True)
-    title = '' if root is False else next(
-        (str(child.text or '').strip() for child in root if child.tag == 'title'), '')
-    channel_id, service_id, service_name = opml.resolve(opml.Feed(title or url, url), known)
-    page = {'id': channel_id} if channel_id is not None else {'sId': service_id, 'sName': service_name}
-    if channel_id is None and service_name == 'rss' and not title:
+    found = feed_link.find(url, ivoox_show)
+    page = {'id': found.channel_id} if found.channel_id is not None else {
+        'sId': found.service_id, 'sName': 'rss' if found.itunes_id is None else 'itunes'}
+    if found.channel_id is None and found.itunes_id is None and not found.title:
         page[NOT_A_FEED] = True  # no feed answered and we poll nothing there: maybe a page to read
     return page
 
@@ -98,7 +81,7 @@ def open_link(data: ControllerParams, text) -> bool:
     (an episode is also sent, as a click on it would send it), or an RSS feed. False: not a link."""
     text = str(text or '').strip()
     analytics_events.link_sent(data['chat_id'], text)
-    itunes_id = apple_podcast_id(text)
+    itunes_id = apple_episode.show_id(text)
     spotify_link = spotify.parse(text) if itunes_id is None else None
     spotify_episode = None
     if spotify_link is not None:
@@ -107,9 +90,7 @@ def open_link(data: ControllerParams, text) -> bool:
         if found is None:
             return _open_unclear_spotify(data, named)
         itunes_id, spotify_episode = found.show_id, found.guid
-    ivoox_link = ivoox.parse(text) if itunes_id is None else None
-    if ivoox_link is not None and ivoox_link.show is None:  # an episode: its page names the show
-        ivoox_link = ivoox_link._replace(show=ivoox.show_of_episode(ivoox_link.episode))
+    ivoox_link = ivoox.named(text) if itunes_id is None else None
     if itunes_id is not None:
         page = {'sId': itunes_id, 'sName': 'itunes'}
     elif ivoox_link is not None and ivoox_link.show is not None:

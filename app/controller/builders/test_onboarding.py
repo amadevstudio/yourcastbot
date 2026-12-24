@@ -234,11 +234,12 @@ def test_subscribe(onboarding):
 
 
 def test_apple_link(search):
-    _assert(search.apple_podcast_id('https://podcasts.apple.com/us/podcast/ted-talks-daily/id160904630')
+    from app.service.podcast import apple_episode
+    _assert(apple_episode.show_id('https://podcasts.apple.com/us/podcast/ted-talks-daily/id160904630')
             == 160904630, "an Apple Podcasts link gives its iTunes id")
-    _assert(search.apple_podcast_id('look https://podcasts.apple.com/de/podcast/x/id42?i=1000 ok') == 42,
+    _assert(apple_episode.show_id('look https://podcasts.apple.com/de/podcast/x/id42?i=1000 ok') == 42,
             "inside text, with an episode parameter")
-    _assert(search.apple_podcast_id('ted talks') is None, "a plain query is a search")
+    _assert(apple_episode.show_id('ted talks') is None, "a plain query is a search")
 
 
 def test_taps_reach_the_handler(welcome):

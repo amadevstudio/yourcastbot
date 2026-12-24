@@ -58,6 +58,14 @@ ROWS = {
         'Ya sigues {show}',
         'Du hast {show} schon abonniert',
         'אתם כבר מנויים ל-{show}'),
+    # /help
+    'helpLink': (
+        '🔗 Добавить подкаст по ссылке: просто пришлите её сюда. Подойдут RSS, Spotify, Apple Podcasts, iVoox.',
+        '🔗 Add a podcast by a link: just send it here. RSS, Spotify, Apple Podcasts, iVoox.',
+        '🔗 Adicionar um podcast por link: é só enviar aqui. RSS, Spotify, Apple Podcasts, iVoox.',
+        '🔗 Añadir un pódcast por enlace: envíalo aquí. RSS, Spotify, Apple Podcasts, iVoox.',
+        '🔗 Einen Podcast per Link hinzufügen: schick ihn einfach hierher. RSS, Spotify, Apple Podcasts, iVoox.',
+        '🔗 הוספת פודקאסט לפי קישור: פשוט שלחו אותו לכאן. RSS, Spotify, Apple Podcasts, iVoox.'),
     'spotifyNotFound': (
         'Не получилось найти этот подкаст вне Spotify: возможно, он выходит только там. '
         'Попробуйте написать его название.',

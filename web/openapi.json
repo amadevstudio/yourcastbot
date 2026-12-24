@@ -443,6 +443,21 @@
     "title": "EpisodePage",
     "type": "object"
    },
+   "FeedAddress": {
+    "properties": {
+     "url": {
+      "maxLength": 600,
+      "pattern": "^https?://\\S+$",
+      "title": "Url",
+      "type": "string"
+     }
+    },
+    "required": [
+     "url"
+    ],
+    "title": "FeedAddress",
+    "type": "object"
+   },
    "FileAddress": {
     "properties": {
      "readable": {
@@ -484,6 +499,36 @@
     "title": "FollowResult",
     "type": "object"
    },
+   "FollowedFeed": {
+    "properties": {
+     "result": {
+      "enum": [
+       "added",
+       "limit",
+       "failed",
+       "no_chat"
+      ],
+      "title": "Result",
+      "type": "string"
+     },
+     "show_key": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Show Key"
+     }
+    },
+    "required": [
+     "result"
+    ],
+    "title": "FollowedFeed",
+    "type": "object"
+   },
    "FoundEpisode": {
     "properties": {
      "episode": {
@@ -515,6 +560,29 @@
      "show_title"
     ],
     "title": "FoundEpisode",
+    "type": "object"
+   },
+   "FoundFeed": {
+    "properties": {
+     "author": {
+      "default": "",
+      "title": "Author",
+      "type": "string"
+     },
+     "image": {
+      "default": "",
+      "title": "Image",
+      "type": "string"
+     },
+     "title": {
+      "title": "Title",
+      "type": "string"
+     }
+    },
+    "required": [
+     "title"
+    ],
+    "title": "FoundFeed",
     "type": "object"
    },
    "FoundShow": {
@@ -1016,6 +1084,16 @@
       },
       "title": "Episodes",
       "type": "array"
+     },
+     "feed": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/FoundFeed"
+       },
+       {
+        "type": "null"
+       }
+      ]
      },
      "open": {
       "anyOf": [
@@ -1576,6 +1654,44 @@
      }
     },
     "summary": "My Library"
+   }
+  },
+  "/api/library/feed": {
+   "post": {
+    "operationId": "follow_feed_api_library_feed_post",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/FeedAddress"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/FollowedFeed"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Follow Feed"
    }
   },
   "/api/library/{key}": {

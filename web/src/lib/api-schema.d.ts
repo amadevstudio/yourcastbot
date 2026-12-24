@@ -72,6 +72,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/library/feed": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Follow Feed */
+        post: operations["follow_feed_api_library_feed_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/library/{key}": {
         parameters: {
             query?: never;
@@ -644,6 +661,11 @@ export interface components {
             /** Title */
             title: string;
         };
+        /** FeedAddress */
+        FeedAddress: {
+            /** Url */
+            url: string;
+        };
         /** FileAddress */
         FileAddress: {
             /** Readable */
@@ -661,6 +683,16 @@ export interface components {
              */
             result: "added" | "limit" | "failed";
         };
+        /** FollowedFeed */
+        FollowedFeed: {
+            /**
+             * Result
+             * @enum {string}
+             */
+            result: "added" | "limit" | "failed" | "no_chat";
+            /** Show Key */
+            show_key?: string | null;
+        };
         /** FoundEpisode */
         FoundEpisode: {
             /** Episode */
@@ -674,6 +706,21 @@ export interface components {
             show_key: string;
             /** Show Title */
             show_title: string;
+            /** Title */
+            title: string;
+        };
+        /** FoundFeed */
+        FoundFeed: {
+            /**
+             * Author
+             * @default
+             */
+            author: string;
+            /**
+             * Image
+             * @default
+             */
+            image: string;
             /** Title */
             title: string;
         };
@@ -903,6 +950,7 @@ export interface components {
         SearchResult: {
             /** Episodes */
             episodes: components["schemas"]["FoundEpisode"][];
+            feed?: components["schemas"]["FoundFeed"] | null;
             open?: components["schemas"]["LinkTarget"] | null;
             /** Shows */
             shows: components["schemas"]["FoundShow"][];
@@ -1168,6 +1216,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Library"];
+                };
+            };
+        };
+    };
+    follow_feed_api_library_feed_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FeedAddress"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FollowedFeed"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };
