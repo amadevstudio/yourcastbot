@@ -151,6 +151,7 @@ export const fa: Messages = {
   siteTitle: "آدرس سایت",
   siteNote: "دکمه \"باز کردن در سایت\" همین را باز می‌کند. دانلودها و ورود هر آدرس جداست.",
   siteSilent: "الان پاسخ نمی‌دهد؛ به جای آن {site}.",
+  siteTrouble: "الان پاسخ نمی‌دهد",
   siteChecking: "در حال بررسی آدرس‌ها…",
   install: "نصب",
   installTitle: "نصب برنامه",

@@ -149,6 +149,7 @@ export const en = {
   siteTitle: "Site address",
   siteNote: "\"Open on the site\" opens it. Each address has its own downloads and sign-in.",
   siteSilent: "It does not answer now, {site} is used instead.",
+  siteTrouble: "Does not answer now",
   siteChecking: "Checking the addresses…",
   install: "Install",
   installTitle: "Install the app",

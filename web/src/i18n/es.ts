@@ -151,6 +151,7 @@ export const es: Messages = {
   siteTitle: "Dirección del sitio",
   siteNote: "Es la que abre \"Abrir en el sitio web\". Cada dirección tiene sus propias descargas y su propio acceso.",
   siteSilent: "Ahora no responde; en su lugar se usa {site}.",
+  siteTrouble: "Ahora no responde",
   siteChecking: "Comprobando las direcciones…",
   install: "Instalar",
   installTitle: "Instalar la app",

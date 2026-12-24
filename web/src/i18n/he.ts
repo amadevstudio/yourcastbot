@@ -151,6 +151,7 @@ export const he: Messages = {
   siteTitle: "כתובת האתר",
   siteNote: "אותה פותח הכפתור \"פתיחה באתר\". לכל כתובת הורדות וכניסה משלה.",
   siteSilent: "היא לא עונה כרגע, במקומה {site}.",
+  siteTrouble: "לא עונה כרגע",
   siteChecking: "בודקים את הכתובות…",
   install: "התקנה",
   installTitle: "התקנת האפליקציה",

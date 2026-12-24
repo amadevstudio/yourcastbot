@@ -151,6 +151,7 @@ export const ptBR: Messages = {
   siteTitle: "Endereço do site",
   siteNote: "É o que \"Abrir no site\" abre. Cada endereço tem seus próprios downloads e login.",
   siteSilent: "Ele não responde agora; no lugar dele, {site}.",
+  siteTrouble: "Não responde agora",
   siteChecking: "Verificando os endereços…",
   install: "Instalar",
   installTitle: "Instalar o app",
