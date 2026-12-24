@@ -1,4 +1,4 @@
-import { QueryCache, QueryClient, useQuery } from "@tanstack/react-query";
+import { QueryCache, QueryClient, queryOptions, useQuery } from "@tanstack/react-query";
 import { create } from "zustand";
 import { pickLanguage } from "@/i18n";
 import { api, ApiError, setToken, type EpisodePage, type Language, type Listening, type Me } from "./api";
@@ -190,7 +190,8 @@ export function useKeeps(): boolean {
   const some = useDownloads(({ kept, loading }) => Object.keys(kept).length + Object.keys(loading).length > 0);
   return useKeepLimit() !== 0 || some;
 }
-export const useSettings = () => useQuery({ queryKey: ["settings"], queryFn: api.settings, staleTime: Infinity });
+export const settingsQuery = queryOptions({ queryKey: ["settings"], queryFn: api.settings, staleTime: Infinity });
+export const useSettings = () => useQuery(settingsQuery);
 
 export async function signOut(leave: () => Promise<void>) {
   await leave();
