@@ -17,11 +17,16 @@ const Line = ({ icon, children }: { icon: ReactNode; children: ReactNode }) => (
 /** A Mini App cannot install the site: it leads to this page in a browser, at an address that answers. */
 function FromTelegram() {
   const { t } = useText();
-  const { shown, closed } = useSites();
+  const { shown, closed, checking } = useSites();
   const online = useOnline();
   return (
     <>
       <p>{t("installFromBrowser")}</p>
+      {checking ? (
+        <Button disabled aria-busy>
+          {t("siteChecking")}
+        </Button>
+      ) : null}
       {shown.map((site) => (
         <Button key={closed ? site : "site"} look={closed ? "outline" : "brand"} className="max-w-full" onClick={() => openBrowser(new URL("install", site).href)}>
           <ExternalLink />

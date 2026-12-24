@@ -6,7 +6,8 @@ import { Layout } from "@/components/Layout";
 import { Notice } from "@/components/parts";
 import { languages, translator, TranslatorContext, useText } from "@/i18n";
 import { queries, useUi } from "@/lib/session";
-import { comeBack, telegramReady } from "@/lib/telegram";
+import { lookForSite } from "@/lib/sites";
+import { comeBack, inTelegram, telegramReady } from "@/lib/telegram";
 import { useDark } from "@/lib/theme";
 import { Account } from "@/pages/Account";
 import { Downloads } from "@/pages/Downloads";
@@ -87,7 +88,10 @@ export function App() {
     root.lang = language;
     root.dir = languages[language].rtl ? "rtl" : "ltr";
   }, [language]);
-  useEffect(telegramReady, []);
+  useEffect(() => {
+    telegramReady();
+    if (inTelegram) void lookForSite(queries); // a browser is on the site already
+  }, []);
   return (
     <QueryClientProvider client={queries}>
       <TranslatorContext value={text}>

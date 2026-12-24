@@ -12,6 +12,7 @@ import { languages, useText } from "@/i18n";
 import { api, type AiChoices, type Language, type Me } from "@/lib/api";
 import { installed } from "@/lib/install";
 import { askSignIn, setLanguage, setTheme, signOut, useMe, useSettings, useUi } from "@/lib/session";
+import { useSites } from "@/lib/sites";
 import { buzz, inTelegram, openBrowser } from "@/lib/telegram";
 import { cn } from "@/lib/utils";
 
@@ -116,6 +117,40 @@ function Ai() {
   );
 }
 
+/** Which of the app's addresses "Open on the site" leads to. In a browser the person is at one of them already. */
+function Site() {
+  const { t } = useText();
+  const { sites, own, open, choose } = useSites();
+  if (sites.length < 2) return null;
+  const host = (site: string) => new URL(site).host;
+  return (
+    <Row
+      title={t("siteTitle")}
+      note={
+        <>
+          {t("siteNote")}
+          <span role="status" className="block">
+            {open === null ? t("noSiteAnswers") : open && open !== own ? t("siteSilent", { site: host(open) }) : null}
+          </span>
+        </>
+      }
+    >
+      {own === null ? (
+        <Button size="sm" disabled aria-busy>
+          {t("siteChecking")}
+        </Button>
+      ) : (
+        <Choice
+          label={t("siteTitle")}
+          value={own}
+          options={sites.map((site) => ({ value: site, text: host(site) }))}
+          onChange={(site) => void choose(site)}
+        />
+      )}
+    </Row>
+  );
+}
+
 function Leaving() {
   const { t } = useText();
   const problem = useProblem();
@@ -194,6 +229,7 @@ export function Account() {
             onChange={setTheme}
           />
         </Row>
+        {inTelegram ? <Site /> : null}
         {installed ? null : (
           <Row title={t("installTitle")} note={t("keepHereNote")}>
             <Button asChild size="sm">
