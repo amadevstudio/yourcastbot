@@ -151,6 +151,7 @@ export const de: Messages = {
   siteTitle: "Adresse der Website",
   siteNote: "\"Auf der Website öffnen\" führt dorthin. Downloads und Anmeldung hat jede Adresse für sich.",
   siteSilent: "Sie antwortet gerade nicht, stattdessen gilt {site}.",
+  siteTrouble: "Antwortet gerade nicht",
   siteChecking: "Adressen werden geprüft …",
   install: "Installieren",
   installTitle: "App installieren",

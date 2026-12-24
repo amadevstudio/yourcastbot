@@ -1,4 +1,6 @@
-import { queryOptions, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
+import { queryOptions, useQueries, type QueryClient } from "@tanstack/react-query";
+import { useEffect } from "react";
+import { create } from "zustand";
 import { settingsQuery, useSettings } from "./session";
 import { local } from "./utils";
 
@@ -25,42 +27,29 @@ async function answers(site: string): Promise<boolean> {
   }
 }
 
-export interface Way {
-  /** the person's own address: what they keep in a browser is there */
-  own: string | null;
-  /** the one that opens from here now; null: none answers */
-  open: string | null;
+const answerQuery = (site: string) => queryOptions({ queryKey: ["site", site], queryFn: () => answers(site), staleTime: 0 });
+
+const useOwn = create<{ site: string | null }>(() => ({ site: local.get<string | null>("site", null) }));
+function setOwn(site: string) {
+  local.set("site", site);
+  useOwn.setState({ site });
 }
-
-const ownOf = (sites: string[]) => {
-  const saved = local.get<string | null>("site", null);
-  return saved !== null && sites.includes(saved) ? saved : null; // the settings may have it no more
-};
-
-/**
- * The first address that answered stays the person's own, until they choose another. Where it does not answer another
- * one stands in for it, for that time only.
- */
-export async function findWay(sites: string[]): Promise<Way> {
-  const own = ownOf(sites);
-  const order = own === null ? sites : [own, ...sites.filter((site) => site !== own)];
-  const tries = order.map(answers); // all at once: a closed one takes its whole time
-  for (const [index, site] of order.entries()) {
-    if (!(await tries[index])) continue;
-    const now = ownOf(sites); // chosen while the addresses were asked
-    if (now === null) local.set("site", site);
-    return { own: now ?? site, open: site };
-  }
-  return { own: ownOf(sites), open: null };
-}
-
-const wayQuery = (sites: string[]) =>
-  queryOptions({ queryKey: ["site", sites], queryFn: () => findWay(sites), staleTime: 0 });
 
 /** Asked when the app opens: by the time an address is shown it is known which one opens from here. */
 export async function lookForSite(queries: QueryClient) {
   const settings = await queries.fetchQuery(settingsQuery).catch(() => null);
-  if (settings?.sites.length) await queries.prefetchQuery(wayQuery(settings.sites));
+  await Promise.all((settings?.sites ?? []).map((site) => queries.prefetchQuery(answerQuery(site))));
+}
+
+/**
+ * The address to open: the person's own, or the first one that answers in its place, for that time only. Null: none
+ * answers. Undefined: not known yet and there is no own one to show meanwhile.
+ */
+export function siteToOpen(sites: string[], own: string | null, answered: Record<string, boolean | undefined>) {
+  const order = own === null ? sites : [own, ...sites.filter((site) => site !== own)];
+  const first = order.find((site) => answered[site] !== false);
+  if (first === undefined) return null;
+  return answered[first] || first === own ? first : own === null ? undefined : own;
 }
 
 /**
@@ -69,30 +58,26 @@ export async function lookForSite(queries: QueryClient) {
  * here, so all of them. A browser may still open one, it has its own way out.
  */
 export function useSites() {
-  const queries = useQueryClient();
   const sites = useSettings().data?.sites ?? [];
-  const query = wayQuery(sites);
-  const { data } = useQuery({
-    ...query,
-    enabled: sites.length > 0,
-    refetchInterval: ASK_AGAIN,
-    refetchOnReconnect: "always",
+  const asked = useQueries({
+    queries: sites.map((site) => ({ ...answerQuery(site), refetchInterval: ASK_AGAIN, refetchOnReconnect: "always" as const })),
   });
-  const saved = ownOf(sites);
-  const { own, open } = data ?? { own: saved, open: saved ?? undefined };
+  const saved = useOwn(({ site }) => site);
+  const own = saved !== null && sites.includes(saved) ? saved : null; // the settings may have it no more
+  const answered = Object.fromEntries(sites.map((site, index) => [site, asked[index].data]));
+  const open = sites.length ? siteToOpen(sites, own, answered) : undefined;
+  useEffect(() => {
+    if (own === null && open) setOwn(open); // the first that answered stays the person's own, until they choose another
+  }, [own, open]);
   return {
     sites,
     /** null: not known before the first answer */
-    own: own ?? (data ? sites[0] : null),
+    own: own ?? (open === null ? sites[0] : (open ?? null)),
     open,
+    silent: sites.filter((site) => answered[site] === false),
     checking: sites.length > 0 && open === undefined,
     shown: open === null ? sites : open ? [open] : [],
     closed: open === null,
-    choose: async (site: string) => {
-      local.set("site", site);
-      await queries.cancelQueries(query); // its answer would be about the one before
-      queries.setQueryData(query.queryKey, { own: site, open: site });
-      await queries.invalidateQueries(query);
-    },
+    choose: setOwn,
   };
 }

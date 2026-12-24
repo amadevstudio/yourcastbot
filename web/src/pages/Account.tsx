@@ -120,7 +120,7 @@ function Ai() {
 /** Which of the app's addresses "Open on the site" leads to. In a browser the person is at one of them already. */
 function Site() {
   const { t } = useText();
-  const { sites, own, open, choose } = useSites();
+  const { sites, own, open, silent, choose } = useSites();
   if (sites.length < 2) return null;
   const host = (site: string) => new URL(site).host;
   return (
@@ -143,8 +143,8 @@ function Site() {
         <Choice
           label={t("siteTitle")}
           value={own}
-          options={sites.map((site) => ({ value: site, text: host(site) }))}
-          onChange={(site) => void choose(site)}
+          options={sites.map((site) => ({ value: site, text: host(site), trouble: silent.includes(site) ? t("siteTrouble") : undefined }))}
+          onChange={choose}
         />
       )}
     </Row>

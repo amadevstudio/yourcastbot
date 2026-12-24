@@ -1,12 +1,14 @@
-import { Check, ChevronDown } from "lucide-react";
+import { Check, ChevronDown, TriangleAlert } from "lucide-react";
 import { DropdownMenu } from "radix-ui";
 import type { ReactNode } from "react";
+import { cn } from "@/lib/utils";
 import { Button } from "./button";
 
 interface Props<Value extends string> {
   label: string;
   value: Value;
-  options: { value: Value; text: string }[];
+  /** `trouble`: what is wrong with it now; it may be chosen all the same */
+  options: { value: Value; text: string; trouble?: string }[];
   onChange: (value: Value) => void;
   icon?: ReactNode;
   /** what the button says when it is not the chosen text */
@@ -19,8 +21,8 @@ export function Choice<Value extends string>({ label, value, options, onChange, 
   return (
     <DropdownMenu.Root>
       <DropdownMenu.Trigger asChild>
-        <Button size="sm" className={className} aria-label={`${label}: ${chosen?.text ?? value}`}>
-          {icon}
+        <Button size="sm" className={className} aria-label={[`${label}: ${chosen?.text ?? value}`, chosen?.trouble].filter(Boolean).join(", ")}>
+          {chosen?.trouble ? <TriangleAlert className="text-danger" /> : icon}
           {shown ?? chosen?.text ?? value}
           <ChevronDown />
         </Button>
@@ -36,9 +38,16 @@ export function Choice<Value extends string>({ label, value, options, onChange, 
               <DropdownMenu.RadioItem
                 key={option.value}
                 value={option.value}
-                className="flex min-h-11 cursor-pointer items-center justify-between gap-4 rounded-sm px-3 outline-none data-highlighted:bg-surface"
+                className="flex min-h-11 cursor-pointer items-center justify-between gap-4 rounded-sm px-3 py-1 outline-none data-highlighted:bg-surface"
               >
-                {option.text}
+                <span className={cn(option.trouble && "text-ink-soft")}>
+                  {option.text}
+                  {option.trouble ? (
+                    <span className="flex items-center gap-1 text-sm text-danger">
+                      <TriangleAlert aria-hidden className="size-4 shrink-0" /> {option.trouble}
+                    </span>
+                  ) : null}
+                </span>
                 <DropdownMenu.ItemIndicator>
                   <Check className="size-4" />
                 </DropdownMenu.ItemIndicator>
