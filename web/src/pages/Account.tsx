@@ -10,6 +10,7 @@ import { Dialog } from "@/components/ui/dialog";
 import { Switch } from "@/components/ui/switch";
 import { languages, useText } from "@/i18n";
 import { api, type AiChoices, type Language, type Me } from "@/lib/api";
+import { installed } from "@/lib/install";
 import { askSignIn, setLanguage, setTheme, signOut, useMe, useSettings, useUi } from "@/lib/session";
 import { buzz, inTelegram, openBrowser } from "@/lib/telegram";
 import { cn } from "@/lib/utils";
@@ -193,6 +194,13 @@ export function Account() {
             onChange={setTheme}
           />
         </Row>
+        {installed ? null : (
+          <Row title={t("installTitle")} note={t("keepHereNote")}>
+            <Button asChild size="sm">
+              <Link to="/install">{t("install")}</Link>
+            </Button>
+          </Row>
+        )}
       </section>
       {me?.signed_in && me.chat ? <Ai /> : null}
       {me?.signed_in ? <Leaving /> : null}

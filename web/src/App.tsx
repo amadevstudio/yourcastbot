@@ -12,6 +12,7 @@ import { Account } from "@/pages/Account";
 import { Downloads } from "@/pages/Downloads";
 import { Episode } from "@/pages/Episode";
 import { Home } from "@/pages/Home";
+import { Install } from "@/pages/Install";
 import { Library } from "@/pages/Library";
 import { Privacy } from "@/pages/Privacy";
 import { Search } from "@/pages/Search";
@@ -66,6 +67,7 @@ const router = createBrowserRouter(
             { path: "/show/:show/:episode", element: <Episode /> },
             { path: "/library", element: <Library /> },
             { path: "/account", element: <Account /> },
+            { path: "/install", element: <Install /> },
             { path: "/privacy", element: <Privacy /> },
             { path: "*", element: <NotFound /> },
           ],
