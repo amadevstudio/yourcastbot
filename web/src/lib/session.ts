@@ -91,6 +91,7 @@ const refused = (error: unknown) => {
 
 /** Who is here: a Mini App by Telegram's word, a browser by its cookie. Fails when the server cannot be asked. */
 async function meet(launch: Launch): Promise<void> {
+  const known = queries.getQueryData<Me>(["me"])?.signed_in === true; // what was heard without a network is theirs
   let me: Me | null = null;
   if (inTelegram) {
     setToken(miniSession.get());
@@ -108,7 +109,7 @@ async function meet(launch: Launch): Promise<void> {
   me = greet(me ?? (await api.me()));
   queries.setQueryData(["me"], me);
   useUi.setState({ language: languageFor(me, launch) });
-  if (await setListener(me.signed_in)) void queries.invalidateQueries({ predicate: isPersonal }); // places given to the account
+  if (await setListener(me.signed_in, known)) void queries.invalidateQueries({ predicate: isPersonal }); // places given to the account
 }
 
 const languageFor = (me: Me | undefined, launch: Launch) =>

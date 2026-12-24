@@ -15,13 +15,12 @@ export function PlayButton({ track, position, look = "plain" }: { track: Track; 
   const playing = usePlayer(
     (state) => state.playing && state.track?.episode === track.episode && state.track.showKey === track.showKey,
   );
-  const current = usePlayer((state) => state.track?.episode === track.episode && state.track.showKey === track.showKey);
   return (
     <Button
       size="icon"
       look={playing ? "brand" : look}
       aria-label={`${playing ? t("pause") : t("play")}: ${track.title}`}
-      onClick={() => (current ? player.toggle() : player.play(track, position))}
+      onClick={() => player.goOn(track, position)}
     >
       <PlayIcon playing={playing} />
     </Button>

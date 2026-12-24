@@ -740,7 +740,17 @@ def test_progress():
     _assert(kept['position'] == 61.5 and kept['title'] == episode['title'] and kept['audio'] == episode['audio']
             and browser.get('/shows/i501/episodes').json()['episodes'][0]['progress']['position'] == 61.5,
             "with what the player needs to go on")
+    at = lambda: browser.get('/progress').json()[0]['position']
+    browser.ask('PUT', path, {'position': 20, 'duration': 600, 'ago': 3600})
+    _assert(at() == 61.5, "heard without a network an hour ago: the later one stays")
+    browser.ask('PUT', path, {'position': 20, 'duration': 600, 'guest': True})
+    _assert(at() == 61.5, "heard before signing in: the further one stays")
+    browser.ask('PUT', path, {'position': 90, 'duration': 600, 'guest': True, 'ago': 3600})
+    _assert(at() == 90, "the guest was further")
+    browser.ask('PUT', path, {'position': 30, 'duration': 600})
+    _assert(at() == 30, "gone back on purpose, now")
     browser.ask('PUT', path, {'position': 599, 'duration': 600, 'done': True})
+    browser.ask('PUT', path, {'position': 40, 'duration': 600, 'guest': True})
     _assert(browser.get('/progress').json() == [], "a finished episode is not to go on with")
     _assert(browser.ask('PUT', path, {'position': -1}).status_code == 422
             and browser.ask('PUT', '/progress/i501/' + '0' * 15, {'position': 1}).status_code == 404, "no made-up positions")

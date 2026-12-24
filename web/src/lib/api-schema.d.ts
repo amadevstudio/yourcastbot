@@ -877,6 +877,11 @@ export interface components {
         /** SaveProgress */
         SaveProgress: {
             /**
+             * Ago
+             * @default 0
+             */
+            ago: number;
+            /**
              * Done
              * @default false
              */
@@ -886,6 +891,11 @@ export interface components {
              * @default 0
              */
             duration: number;
+            /**
+             * Guest
+             * @default false
+             */
+            guest: boolean;
             /** Position */
             position: number;
         };

@@ -29,7 +29,7 @@ function PlayLine({ page }: { page: EpisodePage }) {
   const standing = usePlayer((state) => (state.playing ? 0 : state.time));
   const from = current ? standing : place && !place.done ? place.position : 0;
   return (
-    <Button look="brand" onClick={() => (current ? player.toggle() : player.play(trackOf(page), from))}>
+    <Button look="brand" onClick={() => player.goOn(trackOf(page), from)}>
       <PlayIcon playing={playing} />
       {playing ? t("pause") : from > 5 ? t("resumeAt", { time: clock(from) }) : t("play")}
       {!playing && page.seconds && from <= 5 ? <span className="font-normal">{length(page.seconds)}</span> : null}
