@@ -1391,6 +1391,10 @@ one it came to (`site.at_host`), with its own cookies, and takes writes of that 
   page is looked at again and at Play (`player.ts` `catchUp`: plays at once, moves when the answer comes, saves nothing
   until then), and saves only what was heard or chosen since. A place heard without a network comes with its age (`ago`)
   and gives way to a later one; one heard before signing in (`guest`) only to a further one.
+- The site is installed as an app from `/install` (2026-12-24; from the account page and the downloads): Chrome's own
+  question at a tap (`install.ts`, `beforeinstallprompt`), else where the browser's menu has it, on Apple its own words.
+  A Mini App cannot install it: there the page leads to itself in a browser, at an address that answers (`useSites`).
+  Telegram's own shortcut (`addToHomeScreen`) is not offered: it opens Telegram, which needs the network.
 - Share gives the bot's link (`links.py`), as the bot's own Share. The podcast's page in the bot has "Open in the app"
   (`app/service/web_link.py`: private chats, https only).
 - Inside Telegram Share is Telegram's own dialog (`shareMessage` with a message the server prepared for that person,

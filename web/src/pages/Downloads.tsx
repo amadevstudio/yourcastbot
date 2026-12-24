@@ -9,9 +9,11 @@ import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
 import { useText } from "@/i18n";
 import { downloads, nameOf, taken, useDownloads, type Loading } from "@/lib/downloads";
+import { installed } from "@/lib/install";
 import { useOnline } from "@/lib/offline";
 import { guestPlace, type Track } from "@/lib/player";
 import { keepHere, knownPlace, useKeepLimit, useKeeps } from "@/lib/session";
+import { inTelegram } from "@/lib/telegram";
 
 function Row({ track, note, children }: { track: Track; note: React.ReactNode; children: React.ReactNode }) {
   return (
@@ -84,10 +86,17 @@ export function Downloads() {
     <>
       <title>{`${t("downloads")} – Yourcast`}</title>
       <h1 className="text-3xl font-bold">{t("downloads")}</h1>
-      <p className="mt-2 mb-8 max-w-2xl text-ink-soft">
+      <p className="mt-2 max-w-2xl text-ink-soft">
         {t("downloadsText")}
         {!limit ? null : <span className="mt-2 block text-ink">{t("keepUsed", { used: taken({ kept, loading }), count: limit })}</span>}
       </p>
+      <div className="mb-8">
+        {installed || inTelegram ? null : (
+          <Link to="/install" className="inline-flex min-h-11 items-center text-link underline">
+            {t("installTitle")}
+          </Link>
+        )}
+      </div>
       {!all.length && !coming.length ? (
         <Notice title={t("downloadsEmpty")} text={t(online ? "downloadsEmptyText" : "downloadsEmptyOffline")}>
           {online ? (
