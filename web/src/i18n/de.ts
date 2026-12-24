@@ -113,6 +113,7 @@ export const de: Messages = {
   sleepTimer: "Sleep-Timer",
   sleepOff: "Aus",
   playError: "Die Folge spielt nicht: Die Datei fehlt oder ihr Server antwortet nicht.",
+  playSlow: "Die Folge lädt sehr langsam.",
   openFile: "Datei öffnen",
   nextEpisode: "Nächste Folge",
   errorNetwork: "Keine Verbindung. Prüf das Internet.",

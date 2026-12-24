@@ -113,6 +113,7 @@ export const ru: Messages = {
   sleepTimer: "Таймер сна",
   sleepOff: "Выключен",
   playError: "Выпуск не играет: файла нет или его сайт не отвечает.",
+  playSlow: "Выпуск долго загружается.",
   openFile: "Открыть файл",
   nextEpisode: "Следующий выпуск",
   errorNetwork: "Нет соединения. Проверьте интернет.",

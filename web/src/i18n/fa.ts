@@ -113,6 +113,7 @@ export const fa: Messages = {
   sleepTimer: "تایمر خواب",
   sleepOff: "خاموش",
   playError: "قسمت پخش نمی‌شود: فایلش نیست یا میزبانش جواب نمی‌دهد.",
+  playSlow: "قسمت دیر بارگذاری می‌شود.",
   openFile: "باز کردن فایل",
   nextEpisode: "قسمت بعدی",
   errorNetwork: "اتصال نیست. اینترنت را بررسی کن.",

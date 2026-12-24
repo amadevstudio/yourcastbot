@@ -24,6 +24,7 @@ export const SLEEP_MINUTES = [15, 30, 45, 60] as const;
 export type Sleep = null | { until: number };
 
 const SAVE_SECONDS = 15;
+const SLOW = 12_000; // a host this network does not open hangs for minutes before the browser gives up
 const KEEP_PLACES = 50;
 const FRESH = 10_000; // asked or saved so lately: nobody else has moved it
 const CATCH_UP = 5000;
@@ -34,6 +35,7 @@ interface PlayerState {
   track: Track | null;
   playing: boolean;
   waiting: boolean;
+  slow: boolean; // waited for so long that another way is offered
   failed: boolean;
   time: number;
   duration: number;
@@ -47,6 +49,7 @@ export const usePlayer = create<PlayerState>(() => ({
   track: null,
   playing: false,
   waiting: false,
+  slow: false,
   failed: false,
   time: 0,
   duration: 0,
@@ -299,6 +302,13 @@ audio.addEventListener("timeupdate", () => {
     audio.pause();
     usePlayer.setState({ sleep: null });
   }
+});
+let slowSoon: ReturnType<typeof setTimeout> | undefined;
+usePlayer.subscribe((now, before) => {
+  if (now.waiting === before.waiting && now.track === before.track) return;
+  clearTimeout(slowSoon);
+  if (now.slow) usePlayer.setState({ slow: false });
+  if (now.waiting) slowSoon = setTimeout(() => usePlayer.setState({ slow: true }), SLOW);
 });
 function measureBuffer() {
   const { buffered: parts, currentTime } = audio;

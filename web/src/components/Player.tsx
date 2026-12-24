@@ -1,14 +1,17 @@
-import { ChevronDown, FastForward, Moon, Rewind } from "lucide-react";
+import { useQuery } from "@tanstack/react-query";
+import { ChevronDown, FastForward, FileMusic, Moon, Rewind } from "lucide-react";
 import { Dialog as Radix } from "radix-ui";
 import { useEffect, useRef, useState } from "react";
 import { Link, useLocation } from "react-router-dom";
 import { useText } from "@/i18n";
+import { api } from "@/lib/api";
 import { useOnline } from "@/lib/offline";
 import { player, SLEEP_MINUTES, SPEEDS, usePlayer } from "@/lib/player";
-import { useKeeps } from "@/lib/session";
-import { buzz } from "@/lib/telegram";
+import { useKeeps, useMe } from "@/lib/session";
+import { buzz, openTelegram } from "@/lib/telegram";
 import { clock } from "@/lib/time";
 import { cn } from "@/lib/utils";
+import { SendButton } from "./actions";
 import { Cover, PlayIcon } from "./parts";
 import { Button } from "./ui/button";
 import { Choice } from "./ui/choice";
@@ -110,26 +113,47 @@ function SleepTimer() {
   );
 }
 
+/** The file does not come from its host. The bot gets it by its own way: to a chat it knows at once, else by its link. */
 function Failed() {
   const { t } = useText();
   const failed = usePlayer((state) => state.failed);
+  const slow = usePlayer((state) => state.slow);
   const track = usePlayer((state) => state.track);
   const online = useOnline();
   const keeps = useKeeps();
-  if (!failed || !track) return null;
+  const { data: me } = useMe();
+  const { data: page } = useQuery({
+    queryKey: ["episode", track?.showKey, track?.episode],
+    queryFn: () => api.episode(track!.showKey, track!.episode),
+    enabled: track !== null && online && (failed || slow),
+  });
+  if (!track || !(failed || slow)) return null;
   if (!online)
-    return (
+    return failed ? (
       <p role="alert" className="text-sm text-ink-soft">
         {t(keeps ? "playOffline" : "errorNetwork")}
       </p>
-    );
+    ) : null;
   return (
-    <p role="alert" className="text-sm text-danger">
-      {t("playError")}{" "}
-      <a href={track.audio} target="_blank" rel="noopener noreferrer" className="underline">
-        {t("openFile")}
-      </a>
-    </p>
+    <div role="alert" className="flex flex-wrap items-center justify-center gap-x-4 gap-y-2 text-sm lg:justify-start">
+      {failed ? (
+        <p className="text-danger">
+          {t("playError")}{" "}
+          <a href={track.audio} target="_blank" rel="noopener noreferrer" className="underline">
+            {t("openFile")}
+          </a>
+        </p>
+      ) : (
+        <p className="text-ink-soft">{t("playSlow")}</p>
+      )}
+      {!page ? null : me?.chat ? (
+        <SendButton page={page} />
+      ) : (
+        <Button look="outline" onClick={() => openTelegram(page.share)}>
+          <FileMusic /> {t("send")}
+        </Button>
+      )}
+    </div>
   );
 }
 

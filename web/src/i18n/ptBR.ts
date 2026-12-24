@@ -113,6 +113,7 @@ export const ptBR: Messages = {
   sleepTimer: "Timer para dormir",
   sleepOff: "Desligado",
   playError: "O episódio não toca: o arquivo sumiu ou o servidor não responde.",
+  playSlow: "O episódio está demorando para carregar.",
   openFile: "Abrir o arquivo",
   nextEpisode: "Próximo episódio",
   errorNetwork: "Sem conexão. Verifique a internet.",
