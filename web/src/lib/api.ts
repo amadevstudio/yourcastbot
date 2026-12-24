@@ -1,4 +1,5 @@
 import type { components } from "./api-schema";
+import { heardOf } from "./offline";
 
 type Schemas = components["schemas"];
 export type Settings = Schemas["Settings"];
@@ -52,8 +53,10 @@ async function call<T>(method: string, path: string, body?: unknown, keepalive =
       body: body === undefined ? undefined : JSON.stringify(body),
     });
   } catch {
+    heardOf(false);
     throw new ApiError(0); // no network
   }
+  heardOf(true);
   if (!answer.ok) throw new ApiError(answer.status);
   return (answer.status === 204 ? undefined : await answer.json()) as T;
 }

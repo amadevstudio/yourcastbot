@@ -1387,7 +1387,9 @@ one it came to (`site.at_host`), with its own cookies, and takes writes of that 
   shown at once, asked for again. Only a server's answer changes who is here (`session.ts` `meet`, `greet`): a network
   that is gone never signs anybody out, another person or a sign-out clears the personal answers. Kept answers of an
   API of another shape are dropped (a hash of `openapi.json`). A screen shows an error only when it has nothing
-  (`isLoadingError`, never `isError`). Inside Telegram the "Open" button itself needs the network: Telegram asks its own
+  (`isLoadingError`, never `isError`). "No connection" is said when our server does not answer, never on the browser's
+  word alone (`offline.ts`, 2026-12-24: Telegram's browser on Android said there was no network while every request
+  went through). Inside Telegram the "Open" button itself needs the network: Telegram asks its own
   server for the app's address at every tap.
 - Where a person stopped is the account's (`web_progress`, the last 500 episodes), saved every 15 s of playing, at a pause
   and when the page goes. An old place never replaces a newer one (2026-12-24): a paused player asks the server when the

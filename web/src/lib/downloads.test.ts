@@ -1,4 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+
+vi.hoisted(() => vi.stubGlobal("window", new EventTarget()));
 import { downloads, keepLimit, taken, useDownloads, type Kept } from "./downloads";
 import type { Track } from "./player";
 

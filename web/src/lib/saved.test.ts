@@ -1,4 +1,6 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+
+vi.hoisted(() => vi.stubGlobal("window", new EventTarget()));
 import { chosen, isPersonal, MOST } from "./saved";
 
 type Entry = Parameters<typeof chosen>[0][number];
