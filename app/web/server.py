@@ -39,6 +39,7 @@ LANGUAGES = ('en', 'ru', 'pt-BR', 'es', 'de', 'he', 'fa')
 Language = Literal['en', 'ru', 'pt-BR', 'es', 'de', 'he', 'fa']
 INIT_DATA_GRACE = 30  # the same initData again this soon is an answer lost on the way, not a replay
 MAX_SECONDS = 7 * 86400
+MAX_AGO = 10 * 366 * 86400
 TURN_SECONDS = 15
 TELEGRAM_FRAMES = 'https://web.telegram.org https://*.web.telegram.org'
 CHAT_COMMAND = 'src_web'  # /start's source (welcomeModule): who came from the web app
@@ -303,6 +304,8 @@ class SaveProgress(BaseModel):
     position: float = Field(ge=0, le=MAX_SECONDS, allow_inf_nan=False)
     duration: float = Field(0, ge=0, le=MAX_SECONDS, allow_inf_nan=False)
     done: bool = False
+    ago: float = Field(0, ge=0, le=MAX_AGO, allow_inf_nan=False)  # seconds since it was heard: a network came later
+    guest: bool = False  # heard before signing in
 
 
 # --- the visitor ------------------------------------------------------------------------------------------
@@ -711,7 +714,7 @@ def continue_listening(who: Member) -> list[Listening]:
 
 @api.put('/progress/{key}/{episode_id}', status_code=204)
 def save_progress(key: ShowKey, episode_id: EpisodeId, body: SaveProgress, who: Member):
-    values = (body.position, body.duration, body.done)
+    values = (body.position, body.duration, body.done, body.ago, body.guest)
     if storage.save_progress(who.account['id'], key, episode_id, None, *values):
         return
     show, episode = _episode(who, key, episode_id)

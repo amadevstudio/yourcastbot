@@ -971,6 +971,13 @@
    },
    "SaveProgress": {
     "properties": {
+     "ago": {
+      "default": 0,
+      "maximum": 316224000.0,
+      "minimum": 0.0,
+      "title": "Ago",
+      "type": "number"
+     },
      "done": {
       "default": false,
       "title": "Done",
@@ -982,6 +989,11 @@
       "minimum": 0.0,
       "title": "Duration",
       "type": "number"
+     },
+     "guest": {
+      "default": false,
+      "title": "Guest",
+      "type": "boolean"
      },
      "position": {
       "maximum": 604800.0,

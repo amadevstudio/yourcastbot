@@ -17,6 +17,7 @@ export interface Place {
   duration: number;
   done: boolean;
 }
+type Kept = Place & { at?: number }; // when it was heard
 
 export const SPEEDS = [0.75, 1, 1.25, 1.5, 1.75, 2, 2.5, 3] as const;
 export const SLEEP_MINUTES = [15, 30, 45, 60] as const;
@@ -24,6 +25,9 @@ export type Sleep = null | { until: number };
 
 const SAVE_SECONDS = 15;
 const KEEP_PLACES = 50;
+const FRESH = 10_000; // asked or saved so lately: nobody else has moved it
+const CATCH_UP = 5000;
+const SAME = 2; // seconds of the episode
 const placeName = (track: Pick<Track, "showKey" | "episode">) => `${track.showKey}/${track.episode}`;
 
 interface PlayerState {
@@ -58,27 +62,39 @@ let signedIn = false;
 let savedAt = 0;
 let placeSaved: (track: Track, place: Place) => void = () => {};
 let startAt: number | null = null; // where to go once the file's length is known
+let heard = false; // played since the last save
+let moved = false; // the listener chose the place since then
+let saving: Promise<unknown> = Promise.resolve();
+let fresh = { name: "", at: 0 };
+let catching: symbol | null = null;
 
 // --- places --------------------------------------------------------------------------------
 
 /** Places of a guest, and of anyone without a network, are kept in this browser and given to the account later. */
-const guestPlaces = () => local.get<Record<string, Place>>("places", {});
+const guestPlaces = () => local.get<Record<string, Kept>>("places", {});
 
 export const guestPlace = (showKey: string, episode: string): Place | null =>
   guestPlaces()[placeName({ showKey, episode })] ?? null;
 
-function keepPlace(name: string, place: Place) {
+function keepPlace(name: string, place: Kept) {
   const rest = Object.entries(guestPlaces()).filter(([other]) => other !== name);
   local.set("places", Object.fromEntries([...rest, [name, place]].slice(-KEEP_PLACES)));
 }
 
-async function givePlaces(): Promise<boolean> {
+function dropPlace(name: string) {
+  const { [name]: old, ...rest } = guestPlaces();
+  if (old) local.set("places", rest);
+}
+
+/** `guest`: heard by nobody the app knew; the account may be further. Else the later one stays: the server compares. */
+async function givePlaces(guest: boolean): Promise<boolean> {
   const places = Object.entries(guestPlaces());
   local.set("places", null);
-  for (const [name, place] of places) {
+  for (const [name, { at, ...place }] of places) {
     const [showKey, episode] = name.split("/");
-    await api.saveProgress(showKey, episode, place).catch((error) => {
-      if (error instanceof ApiError && error.status === 0) keepPlace(name, place);
+    const ago = at ? Math.max(0, (Date.now() - at) / 1000) : 0;
+    await api.saveProgress(showKey, episode, { ...place, ago, guest }).catch((error) => {
+      if (error instanceof ApiError && error.status === 0) keepPlace(name, { ...place, at });
     });
   }
   return places.length > 0;
@@ -87,16 +103,61 @@ async function givePlaces(): Promise<boolean> {
 function save(done = false) {
   const { track, time, duration } = usePlayer.getState();
   if (!track || (time < 1 && !done)) return;
+  if (!done && !moved && (!heard || catching)) return; // nothing new here, and another device may have gone on
+  heard = moved = false;
   savedAt = Date.now();
+  const name = placeName(track);
   const place: Place = { position: time, duration, done };
   if (signedIn) {
     placeSaved(track, place);
-    api.saveProgress(track.showKey, track.episode, place).catch((error) => {
-      if (error instanceof ApiError && error.status === 0) keepPlace(placeName(track), place); // no network
-    });
+    const at = savedAt;
+    saving = api.saveProgress(track.showKey, track.episode, { ...place, ago: 0, guest: false }).then(
+      () => {
+        dropPlace(name);
+        fresh = { name, at };
+      },
+      (error) => {
+        if (error instanceof ApiError && error.status === 0) keepPlace(name, { ...place, at }); // no network
+      },
+    );
     return;
   }
-  keepPlace(placeName(track), place);
+  keepPlace(name, { ...place, at: savedAt });
+}
+
+function go(position: number) {
+  usePlayer.setState({ time: position });
+  if (audio.readyState >= HTMLMediaElement.HAVE_METADATA) audio.currentTime = position;
+  else startAt = position;
+}
+
+/**
+ * The episode may have been listened to on another device since this one stopped: goes on from there. Never waited for,
+ * since a browser plays only at the tap itself; until the answer nothing is saved over the other place. A place the
+ * listener chooses meanwhile, or an answer too late, ends it.
+ */
+async function catchUp() {
+  const { track, time } = usePlayer.getState();
+  if (!signedIn || !track || moved || catching) return;
+  const name = placeName(track);
+  if (fresh.name === name && Date.now() - fresh.at < FRESH) return;
+  const mine = (catching = Symbol());
+  const late = setTimeout(() => {
+    if (catching === mine) catching = null;
+  }, CATCH_UP);
+  try {
+    await saving;
+    await givePlaces(false);
+    const item = (await api.progress()).find((one) => one.show_key === track.showKey && one.episode === track.episode);
+    if (catching !== mine || guestPlace(track.showKey, track.episode)) return;
+    fresh = { name, at: Date.now() };
+    if (item && Math.abs(item.position - time) > SAME) go(item.position);
+  } catch {
+    /* no network: from where it stands here */
+  } finally {
+    clearTimeout(late);
+    if (catching === mine) catching = null;
+  }
 }
 
 /** What the app keeps of the server's answers learns each place at once: without a network it goes on from there. */
@@ -104,10 +165,13 @@ export const onPlaceSaved = (run: typeof placeSaved) => {
   placeSaved = run;
 };
 
-/** Who listens now. The first time an account is here, the guest's places become its own: true when there were any. */
-export async function setListener(account: boolean): Promise<boolean> {
+/**
+ * Who listens now, and whether the app knew the account before (what it kept without a network is the account's). The
+ * first time an account is here the guest's places become its own: true when there were any.
+ */
+export async function setListener(account: boolean, known = false): Promise<boolean> {
   signedIn = account;
-  return account && (await givePlaces());
+  return account && (await givePlaces(!known));
 }
 
 // --- playing -------------------------------------------------------------------------------
@@ -123,6 +187,8 @@ function announce(track: Track) {
 
 function load(track: Track, position: number) {
   save(); // the one that played
+  heard = moved = false;
+  catching = null;
   usePlayer.setState({ track, time: position, duration: 0, buffered: 0, failed: false, waiting: false });
   local.set("track", track);
   startAt = position > 0 ? position : null;
@@ -141,26 +207,40 @@ function start() {
 }
 
 export const player = {
-  /** Play this episode, from `position` or from where its listener stopped. The same one: pause or go on. */
+  /** Play or pause; an episode that does not stand in the player starts where its listener stopped, `position`. */
+  goOn(track: Track, position?: number) {
+    const now = usePlayer.getState().track;
+    if (now && placeName(now) === placeName(track)) return player.toggle();
+    player.play(track, position);
+    moved = false; // nobody chose it
+    void catchUp();
+  },
+  /** Play this episode from `position`, by choice. */
   play(track: Track, position?: number) {
     const now = usePlayer.getState();
     const same = now.track && placeName(now.track) === placeName(track);
     if (!same || now.failed || !audio.src) load(track, position ?? (same ? now.time : guestPlaces()[placeName(track)]?.position) ?? 0);
     else if (position !== undefined) player.seek(position);
+    moved ||= position !== undefined;
     start();
   },
   toggle() {
     const { track, playing, time, failed } = usePlayer.getState();
     if (!track) return;
     if (playing) audio.pause();
-    else player.play(track, failed || !audio.src ? time : undefined);
+    else {
+      const chosen = moved;
+      player.play(track, failed || !audio.src ? time : undefined);
+      moved = chosen;
+      void catchUp();
+    }
   },
   seek(position: number) {
     const { duration } = usePlayer.getState();
     const at = Math.max(0, duration ? Math.min(position, duration) : position);
-    usePlayer.setState({ time: at });
-    if (audio.readyState >= HTMLMediaElement.HAVE_METADATA) audio.currentTime = at;
-    else startAt = at;
+    moved = true;
+    catching = null;
+    go(at);
   },
   skip(seconds: number) {
     player.seek(usePlayer.getState().time + seconds);
@@ -212,6 +292,7 @@ audio.addEventListener("durationchange", () =>
 audio.addEventListener("timeupdate", () => {
   if (startAt !== null || !audio.currentTime) return;
   usePlayer.setState({ time: audio.currentTime });
+  if (!audio.paused) heard = true;
   if (Date.now() - savedAt > SAVE_SECONDS * 1000) save();
   const { sleep } = usePlayer.getState();
   if (sleep && Date.now() >= sleep.until) {
@@ -245,6 +326,13 @@ audio.addEventListener("ended", () => {
 // a closed tab or a phone put away: the last seconds are kept too
 document.addEventListener("visibilitychange", () => {
   if (document.visibilityState === "hidden" && usePlayer.getState().playing) save();
+});
+// back at this page: it shows where the other device stopped before anything is pressed
+window.addEventListener("focus", () => {
+  if (!usePlayer.getState().playing) void catchUp();
+});
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "visible" && !usePlayer.getState().playing) void catchUp();
 });
 
 if ("mediaSession" in navigator) {

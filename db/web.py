@@ -299,17 +299,26 @@ def web_latest(show_keys, stale_seconds, database=None) -> tuple[list[dict], lis
 
 # --- listening positions -------------------------------------------------------------
 
-def save_progress(account_id, show_key, episode, snapshot, position, duration, done, database=None):
-    """snapshot: {title, show_title, image, audio}, or None to move a position already kept."""
+def save_progress(account_id, show_key, episode, snapshot, position, duration, done, ago=0, guest=False, database=None):
+    """snapshot: {title, show_title, image, audio}, or None to move a position already kept (False: there is none).
+    A position heard `ago` seconds before it came (no network then) gives way to a later one. guest: heard before the
+    person signed in, without knowing of the account's own: the further of the two stays."""
     now = time.time()
+    heard = now - ago
     with transaction(database) as c:
+        row = c.execute('SELECT position, done, updated_at FROM web_progress WHERE account_id=? AND show_key=? AND episode=?',
+                        (account_id, show_key, episode)).fetchone()
+        if row is not None:
+            if (int(done), position) > (row[1], row[0]) if guest else heard >= row[2]:
+                c.execute('UPDATE web_progress SET position=?, duration=?, done=?, updated_at=? '
+                          'WHERE account_id=? AND show_key=? AND episode=?',
+                          (position, duration, int(done), max(heard, row[2]), account_id, show_key, episode))
+            return True
         if snapshot is None:
-            return c.execute('UPDATE web_progress SET position=?, duration=?, done=?, updated_at=? '
-                             'WHERE account_id=? AND show_key=? AND episode=?',
-                             (position, duration, int(done), now, account_id, show_key, episode)).rowcount > 0
-        c.execute('INSERT OR REPLACE INTO web_progress VALUES (?,?,?,?,?,?,?,?,?,?,?)',
+            return False
+        c.execute('INSERT INTO web_progress VALUES (?,?,?,?,?,?,?,?,?,?,?)',
                   (account_id, show_key, episode, snapshot['title'], snapshot['show_title'], snapshot['image'],
-                   snapshot['audio'], position, duration, int(done), now))
+                   snapshot['audio'], position, duration, int(done), heard))
         c.execute('DELETE FROM web_progress WHERE account_id=? AND rowid NOT IN (SELECT rowid FROM web_progress '
                   'WHERE account_id=? ORDER BY updated_at DESC LIMIT ?)', (account_id, account_id, PROGRESS_KEEP))
         return True

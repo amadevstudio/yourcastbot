@@ -1386,6 +1386,11 @@ one it came to (`site.at_host`), with its own cookies, and takes writes of that 
   API of another shape are dropped (a hash of `openapi.json`). A screen shows an error only when it has nothing
   (`isLoadingError`, never `isError`). Inside Telegram the "Open" button itself needs the network: Telegram asks its own
   server for the app's address at every tap.
+- Where a person stopped is the account's (`web_progress`, the last 500 episodes), saved every 15 s of playing, at a pause
+  and when the page goes. An old place never replaces a newer one (2026-12-24): a paused player asks the server when the
+  page is looked at again and at Play (`player.ts` `catchUp`: plays at once, moves when the answer comes, saves nothing
+  until then), and saves only what was heard or chosen since. A place heard without a network comes with its age (`ago`)
+  and gives way to a later one; one heard before signing in (`guest`) only to a further one.
 - Share gives the bot's link (`links.py`), as the bot's own Share. The podcast's page in the bot has "Open in the app"
   (`app/service/web_link.py`: private chats, https only).
 - Inside Telegram Share is Telegram's own dialog (`shareMessage` with a message the server prepared for that person,
