@@ -603,7 +603,7 @@ anything else is English). Persian (`app/i18n/fa.py`, 2026-10-30) holds every
 text of every table and is merged last in `messages.py`: Persian-speaking
 newcomers were the most engaged group and read the bot in English. A new
 text needs all seven; the welcome list reads Persian names in Arabic or Latin
-letters only (`onboarding.SCRIPTS`). Persian copy uses Latin digits, as the
+letters only (`app/service/podcast/scripts.py`). Persian copy uses Latin digits, as the
 numbers the bot inserts do. Lock: `python app/i18n/test_translations_complete.py`,
 `python app/i18n/test_routed_fallback.py`.
 

@@ -240,6 +240,12 @@ def run_jobs():
         t_studio_watcher.start()
         watched.append(t_studio_watcher)
 
+    # podcasts advised to people: what is heard together is counted once a night
+    from app.jobs.recommendations import recommendations_watcher
+    t_recommendations = threading.Thread(target=recommendations_watcher, name="Recommendations", daemon=True)
+    t_recommendations.start()
+    watched.append(t_recommendations)
+
     # what a payment sets off once credited (db/payment_effects.py): better AI models on...
     from app.jobs.payment_effects import effects_watcher
     t_payment_effects = threading.Thread(target=effects_watcher, name="Payment effects", daemon=True)

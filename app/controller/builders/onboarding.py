@@ -34,9 +34,9 @@ MIN_LISTENERS listeners: a dead or private feed is a bad first subscription.
 "Done" shows once something is ticked: "Done (0)" read as a button to press.
 """
 import json
-import unicodedata
 
 from app.i18n.messages import get_message
+from app.service.podcast.scripts import readable
 from app.service.podcast.subscription import add_sub
 from config import db_path, max_subscriptions_without_tariff
 from db.connection import connect_sqlite
@@ -46,26 +46,12 @@ from lib.tools.logger import logger
 from lib.telegram.general.message_master import MessageStructuresInterface
 
 PICKS = 5  # a few: the screen leads with typing the chat's own show (the owner's call, 2026-12-13)
-# the scripts a language's own listeners read; other languages are not filtered
-SCRIPTS = {'en': {'LATIN'}, 'pt': {'LATIN'}, 'es': {'LATIN'}, 'de': {'LATIN'},
-           'ru': {'CYRILLIC', 'LATIN'}, 'he': {'HEBREW', 'LATIN'}, 'fa': {'ARABIC', 'LATIN'}}
 PICK_ACTION = 'wPick'
 SUBSCRIBE_ACTION = 'wSub'
 WELCOME_SOURCE = 'w'  # the `s` key of the first screen's buttons: a redraw keeps the intro over the list
 NAME_LIMIT = 48
 MIN_LISTENERS = 3
 FRESH_DAYS = 60
-
-
-def name_scripts(name) -> set:
-    """The scripts the letters of `name` are written in ({'LATIN', 'ARABIC'}...)."""
-    return {unicodedata.name(char, '').split(' ')[0] for char in str(name or '') if char.isalpha()}
-
-
-def readable(name, language_code) -> bool:
-    """Every letter in a script the language's readers read ('پادکست WonderLand' is not English)."""
-    scripts = SCRIPTS.get(str(language_code or '').split('-')[0].lower())
-    return scripts is None or name_scripts(name) <= scripts
 
 
 def popular_podcasts(language_code, lang_top, limit, database=None, chat_id=None) -> list[dict]:
