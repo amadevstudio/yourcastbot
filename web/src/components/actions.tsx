@@ -44,6 +44,7 @@ export function FollowButton({ show, followed }: { show: ShowCard; followed: boo
       const now = result === "added";
       queries.setQueryData<ShowPage>(["show", show.show_key], (page) => page && { ...page, followed: now });
       queries.setQueriesData<EpisodePage>({ queryKey: ["episode", show.show_key] }, (page) => page && { ...page, followed: now });
+      void queries.invalidateQueries({ queryKey: ["show", show.show_key] }); // the chat's choices come and go with it
       void queries.invalidateQueries({ queryKey: ["library"] });
     },
     onError: (error) => toast.error(problem(error)),
