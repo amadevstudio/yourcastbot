@@ -16,6 +16,7 @@ export const es: Messages = {
   popular: "Populares entre los oyentes",
   forYou: "Para ti",
   forYouText: "Según los pódcasts que sigues y los episodios que escuchas.",
+  forYouPopularText: "Estos son populares entre los oyentes. Sigue un pódcast que te guste y la lista será tuya.",
   forYouEmpty: "Aún no hay sugerencias",
   forYouEmptyText: "Sigue un par de pódcasts y aquí aparecerán otros parecidos.",
   adviceNew: "Nuevo",

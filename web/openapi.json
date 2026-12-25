@@ -603,6 +603,11 @@
       "title": "Open",
       "type": "boolean"
      },
+     "personal": {
+      "default": false,
+      "title": "Personal",
+      "type": "boolean"
+     },
      "seen": {
       "default": [],
       "items": {
@@ -1996,6 +2001,7 @@
     "summary": "Choose"
    },
    "put": {
+    "description": "`source`: the list of advised podcasts whose button it was.",
     "operationId": "follow_api_library__key__put",
     "parameters": [
      {
@@ -2006,6 +2012,26 @@
        "pattern": "^[ic][1-9][0-9]{0,14}$",
        "title": "Key",
        "type": "string"
+      }
+     },
+     {
+      "in": "query",
+      "name": "source",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "enum": [
+          "similar",
+          "for_you"
+         ],
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Source"
       }
      }
     ],

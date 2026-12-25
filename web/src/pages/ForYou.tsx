@@ -30,7 +30,7 @@ export function ForYou() {
     <>
       <title>{`${t("forYou")} – Yourcast`}</title>
       <h1 className="text-3xl font-bold">{t("forYou")}</h1>
-      <p className="mt-2 mb-6 text-ink-soft">{t("forYouText")}</p>
+      <p className="mt-2 mb-6 text-ink-soft">{t(advice.data && !advice.data.personal ? "forYouPopularText" : "forYouText")}</p>
       {advice.isPending ? (
         <RowBones />
       ) : advice.isLoadingError ? (

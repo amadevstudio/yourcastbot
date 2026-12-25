@@ -1430,13 +1430,14 @@ class SQLighter:
                 self.cursor.execute(
                     'DELETE FROM users WHERE telegramId = ?',
                     (str(telegramId),))
-                # queued digest episodes (db/listening.py); older databases have no table yet
-                try:
-                    self.cursor.execute(
-                        'DELETE FROM digest_episodes WHERE user_telegram_id = ?',
-                        (telegramId,))
-                except sqlite3.OperationalError:
-                    pass
+                # queued digest episodes (db/listening.py), advised podcasts (db/recommendations.py);
+                # older databases have no such tables yet
+                for sql, whose in (('DELETE FROM digest_episodes WHERE user_telegram_id = ?', telegramId),
+                                   ('DELETE FROM advice WHERE person = ?', 'c%d' % int(telegramId))):
+                    try:
+                        self.cursor.execute(sql, (whose,))
+                    except sqlite3.OperationalError:
+                        pass
                 self.connection.commit()
 
             print(

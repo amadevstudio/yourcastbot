@@ -707,6 +707,9 @@ its `__init__` is the map). Who sees it is `config.recommendations`: `off`, `cre
   good; 14 days grey without a tap, then 90 at rest. Seen is what was drawn in the bot, what stood on the screen for a
   second in the app.
 - **Only what is true is said**: "because you listen to" needs 3 people in common; fewer rank a show, not explain it.
+- **Popular is not called personal** (`Feed.personal`): 159 of 340 active people follow no show of their own (2026-12-25); their
+  list says that it is what is popular and how to make it theirs, and the app's Home has no shelf of it beside "Popular". A
+  language few people here speak gets the world's (`EVERYBODY`).
 - **Never advised**: a show by a bare RSS link (it may be private), one without an episode for 60 days or without a known
   episode, a name in letters the person does not read, the welcome show; nor, unless they follow one of the kind, a show whose
   audience speaks another language (`home_languages`: Germans with an English Telegram made Quarks Daily "popular in
@@ -716,7 +719,7 @@ its `__init__` is the map). Who sees it is `config.recommendations`: `off`, `cre
 - Screens: the bot's menu row and `forYou`, `similar` on a podcast's page (`recommendModule`; two lists deep each keeps the
   page it came from, for Back); the app's shelf on Home, `/for-you`, a shelf on a show's page (`app/web/advice.py`). An episode
   taken there is an ordinary click, the free limit counts it.
-- Read it by `advice_shown {place, count}`, `advice_hidden`, taps with source `for_you` / `similar`. Rule, set before the
+- Read it by `advice_shown {place, count}`, `advice_hidden`, `web_follow {source}`, taps with source `for_you` / `similar`. Rule, set before the
   launch: of the first 100 chats shown "similar" 10+ follow one of them: keep it; 0-3: it goes; between: read on to 200.
 Locks: `python app/service/recommend/test_recommend.py`, `python app/service/recommend/test_feed.py` (CD gates),
 `python tools/botsim/test_recommendations.py`, `python app/web/test_web.py` (bot requirements).

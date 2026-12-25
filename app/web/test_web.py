@@ -869,12 +869,13 @@ def test_for_you():
         sql("INSERT INTO users (telegramId, lang) VALUES (?, 'en')", person)
     catalogue.forget()
     with patch.object(config, 'recommendations', 'off'):
-        _assert(browser.get('/for-you').json() == {'open': False, 'new': [], 'seen': []} and browser.get('/shows/i800/similar').json() == [],
+        _assert(browser.get('/for-you').json() == {'open': False, 'personal': False, 'new': [], 'seen': []} and browser.get('/shows/i800/similar').json() == [],
                 "closed: no section")
     with patch.object(config, 'recommendations', 'all'):
         found = browser.get('/for-you').json()
         first = found['new'][0]
         _assert(found['open'] and len(found['new']) == feed.FIRST and not found['seen'], "the first visit: five new ones")
+        _assert(not found['personal'], "who follows nothing of their own is told that these are popular")
         _assert(first['title'] == 'Fresh & new' and first['show']['image'].startswith('https://img.example/')
                 and first['audio'].startswith('https://cdn.example/') and first['reason'] == 'popular', "a cover, an episode to play, why")
         _assert(feed.unseen(people.chat(7850)) == feed.FIRST, "asked for is not seen")
@@ -888,6 +889,10 @@ def test_for_you():
                 and [item['show']['show_key'] for item in browser.get('/for-you').json()['new']][:len(left)] == left, "more, below those")
         alike = [item['show']['show_key'] for item in browser.get('/shows/i%d/similar' % (800 + 5)).json()]
         _assert(keys[0] not in alike and 'i805' not in alike, "similar ones: without itself and what is not wanted")
+        with patch.object(server.analytics_events, 'track') as told:
+            browser.ask('PUT', '/library/i806?source=similar')
+        _assert(('web_follow', {'source': 'similar'}) in [call.args[1:3] for call in told.call_args_list], "a follow says which list it came from")
+        _assert(browser.ask('PUT', '/library/i806?source=elsewhere').status_code == 422, "of the lists there are")
         _assert(guest.get('/shows/i805/similar').status_code == 200, "a guest sees them too")
         _assert(browser.ask('PUT', '/for-you/hidden/c900').status_code == 204
                 and browser.ask('POST', '/for-you/seen', {'shows': ['c900']}).status_code == 422, "a show by its feed is never here")

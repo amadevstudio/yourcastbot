@@ -6,6 +6,14 @@ _COPY = {
     'forYouButton': ('✨ For you', '✨ Для вас', '✨ Para você', '✨ Para ti', '✨ Für dich', '✨ בשבילך', '✨ برای شما'),
     'forYouTitle': ('✨ <b>For you</b>', '✨ <b>Для вас</b>', '✨ <b>Para você</b>', '✨ <b>Para ti</b>', '✨ <b>Für dich</b>',
                     '✨ <b>בשבילך</b>', '✨ <b>برای شما</b>'),
+    'forYouPopular': (
+        'These are popular with listeners. Subscribe to a podcast you like, and the list becomes yours.',
+        'Это популярное у слушателей. Подпишитесь на подкаст, который вам нравится, и советы станут вашими.',
+        'Estes são populares entre os ouvintes. Assine um podcast de que goste, e a lista passa a ser sua.',
+        'Estos son populares entre los oyentes. Suscríbete a un pódcast que te guste y la lista será tuya.',
+        'Das ist bei Hörern beliebt. Abonniere einen Podcast, den du magst, und die Liste wird deine.',
+        'אלה פופולריים בקרב המאזינים. הירשמו לפודקאסט שאתם אוהבים, והרשימה תהיה שלכם.',
+        'این‌ها میان شنوندگان محبوب‌اند. پادکستی را که دوست دارید دنبال کنید تا فهرست مال خودتان شود.'),
     'forYouNew': ('🆕 New', '🆕 Новое', '🆕 Novo', '🆕 Nuevo', '🆕 Neu', '🆕 חדש', '🆕 تازه'),
     'forYouSeen': ('Seen before', 'Уже видели', 'Já vistos', 'Ya vistos', 'Schon gesehen', 'כבר ראית', 'قبلاً دیده‌اید'),
     'forYouHint': (

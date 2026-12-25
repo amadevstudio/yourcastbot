@@ -18,7 +18,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import config  # noqa: E402
 from app.service.payment.plan_end import WELCOME_CHANNEL_ID  # noqa: E402
 from app.service.recommend import neighbours  # noqa: E402
-from app.service.recommend.algorithm import Catalogue, Person, advise, home_languages  # noqa: E402
+from app.service.recommend.algorithm import EVERYBODY, Catalogue, Person, advise, home_languages  # noqa: E402
 from db.connection import connect_sqlite  # noqa: E402
 from db import recommendations as storage  # noqa: E402
 
@@ -47,11 +47,11 @@ def check(all_weights, database=None, seed=1, people=PEOPLE):
     known = {person: set(shows) - {hidden.get(person)} for person, shows in follows.items()}
     every = {show for shows in follows.values() for show in shows}  # a dead show is a fair question too
     near = dict(neighbours.count(known, every))
-    listeners = {}
+    listeners = {EVERYBODY: {}}
     for person, shows in known.items():
-        audience = listeners.setdefault(speaks.get(person, 'en'), {})
-        for show in shows:
-            audience[show] = audience.get(show, 0) + 1
+        for audience in (listeners.setdefault(speaks.get(person, 'en'), {}), listeners[EVERYBODY]):
+            for show in shows:
+                audience[show] = audience.get(show, 0) + 1
     kinds, homes = {show: genres.get(show, frozenset()) for show in every}, home_languages(listeners)
 
     def catalogue(person):  # as catalogue.py: no show of a language the person does not follow

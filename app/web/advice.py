@@ -29,7 +29,7 @@ def look(account, remember) -> SimpleNamespace:
     """`remember`: keeps an episode's audio (server._remember_opened), for the ones whose feed did not say it yet."""
     found = feed.look(person(account), library.language(account))
     _learn_audio([card for card in found.new + found.seen if not card.audio], remember)
-    return SimpleNamespace(new=cards(found.new), seen=cards(found.seen))
+    return SimpleNamespace(new=cards(found.new), seen=cards(found.seen), personal=found.personal)
 
 
 def similar(show, account, language) -> list[dict]:

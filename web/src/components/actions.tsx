@@ -4,7 +4,7 @@ import { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { toast } from "sonner";
 import { useText } from "@/i18n";
-import { api, type EpisodePage, type SendResult, type ShowCard, type ShowPage } from "@/lib/api";
+import { api, type AdviceSource, type EpisodePage, type SendResult, type ShowCard, type ShowPage } from "@/lib/api";
 import { usePlayer } from "@/lib/player";
 import { askSignIn, useMe, useSettings } from "@/lib/session";
 import { buzz, share, showChat } from "@/lib/telegram";
@@ -27,7 +27,7 @@ function FollowLimit({ open, onOpenChange }: { open: boolean; onOpenChange: (ope
 }
 
 /** Follow or leave a show, whatever button asks. `onChange`: for a list whose own answer does not say who is followed. */
-function useFollow(show: ShowCard, followed: boolean, onChange?: (followed: boolean) => void) {
+function useFollow(show: ShowCard, followed: boolean, onChange?: (followed: boolean) => void, source?: AdviceSource) {
   const { t } = useText();
   const { data: me } = useMe();
   const queries = useQueryClient();
@@ -36,7 +36,7 @@ function useFollow(show: ShowCard, followed: boolean, onChange?: (followed: bool
   const change = useMutation({
     mutationFn: async () => {
       if (followed) await api.unfollow(show.show_key);
-      return followed ? "removed" : (await api.follow(show.show_key)).result;
+      return followed ? "removed" : (await api.follow(show.show_key, source)).result;
     },
     onSuccess: (result) => {
       buzz(result === "limit" || result === "failed" ? "wrong" : "done");
@@ -68,15 +68,17 @@ export function FollowButton({
   size,
   look = "brand",
   onChange,
+  source,
 }: {
   show: ShowCard;
   followed: boolean;
   size?: "sm";
   look?: "brand" | "plain";
   onChange?: (followed: boolean) => void;
+  source?: AdviceSource;
 }) {
   const { t } = useText();
-  const { button, dialog } = useFollow(show, followed, onChange);
+  const { button, dialog } = useFollow(show, followed, onChange, source);
   return (
     <>
       <Button size={size} look={followed ? "outline" : look} {...button}>
@@ -92,7 +94,7 @@ export function FollowButton({
 export function FollowPlus({ show }: { show: ShowCard }) {
   const { t } = useText();
   const [followed, setFollowed] = useState(false);
-  const { button, dialog } = useFollow(show, followed, setFollowed);
+  const { button, dialog } = useFollow(show, followed, setFollowed, "similar");
   return (
     <>
       <Button size="icon" look={followed ? "plain" : "brand"} aria-label={`${followed ? t("following") : t("follow")}: ${show.title}`} {...button}>

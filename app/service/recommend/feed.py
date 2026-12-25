@@ -58,6 +58,12 @@ class Feed(NamedTuple):
     new: list
     seen: list
 
+    @property
+    def personal(self) -> bool:
+        """Something here is chosen by the person's own shows. Half of the people who use the bot follow none of their
+        own (159 of 340 on 2026-12-25): theirs is what is popular, and the screens say so instead of "for you"."""
+        return any(card.reason not in (algorithm.POPULAR, algorithm.UNSAID) for card in self.new + self.seen)
+
 
 def look(person, language, now=None, database=None) -> Feed:
     """The person's list as of now; the first look of a day adds the day's shows to it."""
