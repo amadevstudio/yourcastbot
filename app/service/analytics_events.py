@@ -18,7 +18,7 @@ winback_sent {stage, offer}, payment {method, amount_cents, charged_cents,
 plan, months, offer, recurring}, summary_ready {cached, seconds},
 episode_delivered {mode: rec | circle, format} (one per user chat that got
 the audio: most listeners never tap, they get episodes; without it Amplitude
-saw them as gone), advice_shown {place: for_you | similar | home, count}
+saw them as gone), advice_shown {place: for_you | similar | home | similar_app, count}
 and advice_hidden {place} (podcasts advised, app/service/recommend). Each carries the user's running plan level as the user
 property `plan` (0: none), so any chart can be split by plan.
 """

@@ -117,7 +117,7 @@ export function AdviceRow({ item, fresh }: { item: Advised; fresh: boolean }) {
         {reason(item)}
       </p>
       <div className="mt-2 flex flex-wrap gap-2">
-        <FollowButton show={item.show} followed={followed} size="sm" look="plain" onChange={setFollowed} />
+        <FollowButton show={item.show} followed={followed} size="sm" look="plain" onChange={setFollowed} source="for_you" />
         <Button size="sm" look="ghost" className="text-ink-soft" disabled={hide.isPending} onClick={() => hide.mutate()}>
           {t("notInterested")}
         </Button>

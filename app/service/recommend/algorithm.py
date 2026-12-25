@@ -27,6 +27,7 @@ from typing import Callable, Iterable, Mapping, NamedTuple
 
 SMOOTH = 20
 DEPTH = 50  # places of a list that count: the 51st says nothing any more
+EVERYBODY = '*'  # in `listeners`: the audience of all languages together
 HOME_CROWD = 3  # listeners of one language from which a show belongs to it (home_languages)
 SURE = 3  # listeners in common from which "because you listen to..." is a fact and not a coincidence
 
@@ -50,7 +51,7 @@ class Near(NamedTuple):
 class Catalogue(NamedTuple):
     """What is known of the shows. Only the ones that may be advised are in `genres`."""
     genres: Mapping[int, frozenset]
-    listeners: Mapping[str, Mapping[int, int]]  # language -> show -> people of it who follow the show
+    listeners: Mapping[str, Mapping[int, int]]  # language (or EVERYBODY) -> show -> people of it who follow the show
     near: Callable[[int], Iterable[Near]]
     all_genres: Mapping[int, frozenset]  # of every show, advised or not: a person's own may be a dead one
 
@@ -94,7 +95,10 @@ def genre(person: Person, catalogue: Catalogue) -> list:
     if not taste:
         return []
     scores, because = {}, {}
-    for show, people in catalogue.listeners.get(person.language, {}).items():
+    audience = catalogue.listeners.get(person.language, {})
+    if len(audience) < DEPTH:  # too few people speak it here to say what is good of a genre
+        audience = catalogue.listeners.get(EVERYBODY, audience)
+    for show, people in audience.items():
         shared = [name for name in catalogue.genres.get(show, ()) if name in taste]
         if shared:
             # a show of one genre, the right one, says more than one filed under six; and the hundredth
@@ -105,7 +109,10 @@ def genre(person: Person, catalogue: Catalogue) -> list:
 
 
 def popular(person: Person, catalogue: Catalogue) -> list:
-    return [Found(show) for show in _ranked(catalogue.listeners.get(person.language, {}))]
+    """The language's own first; the world's after them, for languages few people here speak."""
+    own = _ranked(catalogue.listeners.get(person.language, {}))
+    known = set(own)
+    return [Found(show) for show in own + [show for show in _ranked(catalogue.listeners.get(EVERYBODY, {})) if show not in known]]
 
 
 SOURCES: dict[str, Source] = {'together': together, 'genre': genre, 'popular': popular}
@@ -133,6 +140,7 @@ def home_languages(listeners: Mapping[str, Mapping[int, int]]) -> dict[int, str]
     67 of 147). A show has a home when half of its listeners share one language, HOME_CROWD people at least. English is
     nobody's home: half of the world has its Telegram in English."""
     total, homes = {}, {}
+    listeners = {language: audience for language, audience in listeners.items() if language != EVERYBODY}
     for audience in listeners.values():
         for show, people in audience.items():
             total[show] = total.get(show, 0) + people

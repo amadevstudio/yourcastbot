@@ -14,6 +14,7 @@ export const en = {
   popular: "Popular with listeners",
   forYou: "For you",
   forYouText: "Chosen by the shows you follow and the episodes you play.",
+  forYouPopularText: "These are popular with listeners. Follow a show you like, and the list becomes yours.",
   forYouEmpty: "Nothing to suggest yet",
   forYouEmptyText: "Follow a couple of shows, and similar ones will appear here.",
   adviceNew: "New",

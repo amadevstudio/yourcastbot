@@ -82,7 +82,15 @@ class AdviceTest(unittest.TestCase):
         advice = advise(person(), world(), WEIGHTS)
         self.assertEqual([(item.show, item.reason) for item in advice[:2]], [(DARKNET, POPULAR), (TED, POPULAR)])
 
-    def test_an_unknown_language_gets_nothing_rather_than_an_error(self):
+    def test_a_language_of_few_listeners_gets_what_the_world_listens_to(self):
+        """2026-12-25: a newcomer whose language nobody here speaks got an empty list."""
+        lonely = Catalogue({show: frozenset(names) for show, names in GENRES.items()},
+                           {'uz': {LONELY: 1}, algorithm.EVERYBODY: {DARKNET: 3, HARD_FORK: 2, TED: 3, LONELY: 1}},
+                           lambda show: (), {show: frozenset(names) for show, names in GENRES.items()})
+        self.assertEqual([item.show for item in advise(person(language='uz'), lonely, WEIGHTS)], [LONELY, DARKNET, TED, HARD_FORK])
+        self.assertEqual(advise(person(DARKNET, language='xx'), lonely, {'genre': 1})[0].show, HARD_FORK)
+
+    def test_a_world_of_nobody_is_no_error(self):
         self.assertEqual(advise(person(language='xx'), world(), {'popular': 1, 'genre': 1}), [])
 
     def test_a_source_of_no_weight_is_not_asked(self):
@@ -96,7 +104,8 @@ class AdviceTest(unittest.TestCase):
 
 class HomeTest(unittest.TestCase):
     def test_half_of_one_language_is_a_home_and_english_is_nobodys(self):
-        listeners = {'de': {1: 5, 2: 2, 3: 3}, 'en': {1: 5, 3: 9, 4: 20}, 'es': {4: 2}}
+        listeners = {'de': {1: 5, 2: 2, 3: 3}, 'en': {1: 5, 3: 9, 4: 20}, 'es': {4: 2},
+                     algorithm.EVERYBODY: {1: 10, 2: 2, 3: 12, 4: 22}}
         self.assertEqual(algorithm.home_languages(listeners), {1: 'de'})
 
 

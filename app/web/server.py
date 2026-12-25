@@ -134,6 +134,7 @@ class Advised(BaseModel):
 
 class ForYou(BaseModel):
     open: bool  # the section is there for this person
+    personal: bool = False  # chosen by the person's own shows; else it is what is popular
     new: list[Advised] = []
     seen: list[Advised] = []
 
@@ -719,7 +720,10 @@ def episode_page(key: ShowKey, episode_id: EpisodeId, who: Anyone) -> EpisodePag
 
 @api.get('/shows/{key}/similar')
 def similar_shows(key: ShowKey, who: Anyone, lang: Language = 'en') -> list[Advised]:
-    return [Advised(**item) for item in advice.similar(_load(who, key), who.account, lang)]
+    found = advice.similar(_load(who, key), who.account, lang)
+    if found:
+        _track(who.account, 'advice_shown', {'place': 'similar_app', 'count': len(found)})
+    return [Advised(**item) for item in found]
 
 
 @api.get('/for-you')
@@ -727,7 +731,7 @@ def for_you(who: Member) -> ForYou:
     if not advice.opened(who.account):
         return ForYou(open=False)
     found = advice.look(who.account, _remember_opened)
-    return ForYou(open=True, new=[Advised(**item) for item in found.new], seen=[Advised(**item) for item in found.seen])
+    return ForYou(open=True, personal=found.personal, new=[Advised(**item) for item in found.new], seen=[Advised(**item) for item in found.seen])
 
 
 @api.post('/for-you/more')
@@ -802,13 +806,14 @@ def follow_feed(body: FeedAddress, who: Member) -> FollowedFeed:
 
 
 @api.put('/library/{key}')
-def follow(key: ShowKey, who: Member) -> FollowResult:
+def follow(key: ShowKey, who: Member, source: Optional[Literal['similar', 'for_you']] = None) -> FollowResult:
+    """`source`: the list of advised podcasts whose button it was."""
     _act(who)
     show = _load(who, key)
     with _turn(who):
         result = library.follow(who.account, show)
     if result == library.ADDED:
-        _track(who.account, 'web_follow')
+        _track(who.account, 'web_follow', {'source': source} if source else None)
     return FollowResult(result=result)
 
 

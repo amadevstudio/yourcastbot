@@ -173,6 +173,22 @@ class FeedTest(unittest.TestCase):
         c.close()
         catalogue.forget()
 
+    def test_popular_is_not_called_personal(self):
+        self.assertTrue(feed.look(ME, 'en', MONDAY, self.db).personal)
+        self.assertFalse(feed.look(storage.chat(777), 'en', MONDAY, self.db).personal, "follows nothing: popular ones, and it is said")
+        self.assertFalse(feed.look(storage.chat(778), 'uz', MONDAY, self.db).personal)
+        self.assertEqual(len(feed.look(storage.chat(778), 'uz', MONDAY, self.db).new), feed.FIRST, "a language nobody speaks here")
+
+    def test_a_person_deleted_for_good_leaves_nothing(self):
+        from db.sqliteAdapter import SQLighter
+        feed.look(ME, 'en', MONDAY, self.db)
+        db = SQLighter(self.db)
+        try:
+            db.delete_user_tg(ANN, hard=True)
+        finally:
+            db.close()
+        self.assertEqual(storage.rows_of(ME, self.db), [])
+
     def test_a_show_of_another_language_is_for_who_follows_that_language(self):
         self._audience(30, 'de', 50)  # loved by Germans, and followed by a few with Telegram in English
         self._audience(31, 'de', 50)

@@ -168,7 +168,10 @@ export interface paths {
             cookie?: never;
         };
         get?: never;
-        /** Follow */
+        /**
+         * Follow
+         * @description `source`: the list of advised podcasts whose button it was.
+         */
         put: operations["follow_api_library__key__put"];
         post?: never;
         /** Unfollow */
@@ -816,6 +819,11 @@ export interface components {
             new: components["schemas"]["Advised"][];
             /** Open */
             open: boolean;
+            /**
+             * Personal
+             * @default false
+             */
+            personal: boolean;
             /**
              * Seen
              * @default []
@@ -1494,7 +1502,9 @@ export interface operations {
     };
     follow_api_library__key__put: {
         parameters: {
-            query?: never;
+            query?: {
+                source?: ("similar" | "for_you") | null;
+            };
             header?: never;
             path: {
                 key: string;

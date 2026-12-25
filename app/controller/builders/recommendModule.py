@@ -89,7 +89,7 @@ def _draw(data, page, hiding=False):
     pages = max(1, (len(cards) + PER_PAGE - 1) // PER_PAGE)
     page = min(max(page, 1), pages)
     shown = cards[(page - 1) * PER_PAGE:page * PER_PAGE]
-    render_messages(chat_id, [for_you_message(shown, page, pages, hiding, language_code)], resending=data['is_command'])
+    render_messages(chat_id, [for_you_message(shown, page, pages, hiding, language_code, found.personal)], resending=data['is_command'])
     storage.set_user_state_data(chat_id, FOR_YOU, {'p': page})  # Back from a podcast comes to the same page
     # seen is what was drawn, not what was chosen: the rest waits, new, on its page
     fresh = feed.seen(person, [card.show_id for card in shown])
@@ -97,11 +97,13 @@ def _draw(data, page, hiding=False):
         analytics_events.track(chat_id, 'advice_shown', {'place': 'for_you', 'count': fresh})
 
 
-def for_you_message(cards, page, pages, hiding, language_code) -> dict:
+def for_you_message(cards, page, pages, hiding, language_code, personal=True) -> dict:
     text = get_message('forYouTitle', language_code)
     if not cards:
         return {'type': 'text', 'text': text + '\n\n' + get_message('forYouEmpty', language_code),
                 'reply_markup': go_back_inline_markup(language_code)}
+    if not personal:  # who follows nothing of their own: what is popular, and how to make it theirs
+        text += '\n\n' + get_message('forYouPopular', language_code)
     first, group, gap = (page - 1) * PER_PAGE + 1, None, ''
     for number, card in enumerate(cards, first):
         if card.new is not group:

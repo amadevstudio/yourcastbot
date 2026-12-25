@@ -10,7 +10,7 @@ import time
 
 from app.service.payment.plan_end import WELCOME_CHANNEL_ID
 from app.service.podcast.scripts import name_scripts, readable
-from app.service.recommend.algorithm import Catalogue, Near, home_languages
+from app.service.recommend.algorithm import EVERYBODY, Catalogue, Near, home_languages
 from db import recommendations as storage
 
 KEEP_SECONDS = 3600
@@ -28,15 +28,22 @@ class Shelf:
         self.names = {row['id']: row['name'] for row in storage.shows(database, without=(WELCOME_CHANNEL_ID,))}
         self.genres = storage.genres(database)
         self.scripts = {show: name_scripts(name) for show, name in self.names.items()}
-        self.listeners: dict = {}
+        self.listeners: dict = {EVERYBODY: {}}
+        self._readable: dict = {}  # language -> the shows with names in its letters
         speaks = storage.languages(database)
         for person, shows in storage.follows(database, without=(WELCOME_CHANNEL_ID,)).items():
-            audience = self.listeners.setdefault(speaks.get(person, 'en'), {})
-            for show in shows:
-                if show in self.names:
-                    audience[show] = audience.get(show, 0) + 1
+            for audience in (self.listeners.setdefault(speaks.get(person, 'en'), {}), self.listeners[EVERYBODY]):
+                for show in shows:
+                    if show in self.names:
+                        audience[show] = audience.get(show, 0) + 1
 
         self.homes = home_languages(self.listeners)
+
+    def readable(self, language) -> frozenset:
+        """Looked at letter by letter once an hour a language: it was four fifths of every request."""
+        if language not in self._readable:
+            self._readable[language] = frozenset(show for show, name in self.names.items() if readable(name, language))
+        return self._readable[language]
 
     def catalogue(self, language, own) -> Catalogue:
         """The shows for this person. What they follow already widens it: a Persian show followed by somebody whose
@@ -44,8 +51,8 @@ class Shelf:
         letters = {'LATIN'}.union(*(name_scripts(name) for name in storage.names(own, self.database).values()))
         speaks = {language, *(self.homes[show] for show in own if show in self.homes)}
         open_to = {kind for show in own for kind in self.genres.get(show, ())}
-        may = {show: self.genres.get(show, frozenset()) for show, name in self.names.items()
-               if (readable(name, language) or self.scripts[show] <= letters)
+        may = {show: self.genres.get(show, frozenset()) for show in self.names
+               if (show in self.readable(language) or self.scripts[show] <= letters)
                and self.homes.get(show, language) in speaks
                and not (self.genres.get(show, frozenset()) & DELICATE) - open_to}
         near = storage.near(own, self.database)

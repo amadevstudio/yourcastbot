@@ -19,7 +19,8 @@ export function Home() {
   const listening = useQuery({ queryKey: ["progress"], queryFn: api.progress, enabled: signedIn, staleTime: 0 });
   const library = useLibrary();
   const advice = useAdvice().data;
-  const advised = advice?.open ? [...advice.new, ...advice.seen].slice(0, 12) : [];
+  // popular ones have a shelf of their own right below
+  const advised = advice?.personal ? [...advice.new, ...advice.seen].slice(0, 12) : [];
   const popular = useQuery({ queryKey: ["popular", language], queryFn: () => api.popular(language), staleTime: Infinity });
   const going = (listening.data ?? []).slice(0, 4).map((item) => ({
     ...item,
