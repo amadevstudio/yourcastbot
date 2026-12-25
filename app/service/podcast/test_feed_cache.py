@@ -138,6 +138,7 @@ def test_rss(db, folder):
         before = len(calls)
         _assert(titles(rss.get_rss_root(url, cached=True)) == ['One'] and len(calls) == before, "following reads the page's copy")
 
+        saved[4](url, database=db, directory=folder)
         answers[:] = [ok(FEED, 'e1')]
         rss.get_rss_root_with_status(url, etag='e0', cached=True)
         _assert(saved[1](url, database=db, directory=folder) is None,
