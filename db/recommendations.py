@@ -52,11 +52,12 @@ def shows(database=None, without=()) -> list[dict]:
 
 
 def genres(database=None) -> dict[int, frozenset]:
-    """show -> the names of its genres."""
+    """show -> the names of its genres, lower case; of shows we have (rows of old ones were left behind)."""
     found = {}
     with _connected(database) as c:
-        for show, name in c.execute('SELECT p.podcast_id, g.name FROM genre_to_podcast p JOIN genres g ON g.id = p.genre_id'):
-            found.setdefault(show, set()).add(name)
+        for show, name in c.execute('SELECT p.podcast_id, g.name FROM genre_to_podcast p JOIN genres g ON g.id = p.genre_id '
+                                    'JOIN channels ch ON ch.id = p.podcast_id'):
+            found.setdefault(show, set()).add(str(name).lower())
     return {show: frozenset(names) for show, names in found.items()}
 
 
@@ -134,12 +135,13 @@ def rows_of(person, database=None) -> list[dict]:
 
 
 def add(person, rows, algorithm, now=None, database=None):
-    """`rows`: (show, reason, because), the best first. A show advised before keeps its row."""
+    """`rows`: (show, reason, because), the best first. A show advised before keeps its row. One that left while it
+    was being chosen is passed over; a reason may speak of a show we have no more (an episode taken long ago)."""
     now = time.time() if now is None else now
     with _connected(database) as c:
         c.executemany('INSERT OR IGNORE INTO advice (person, show_id, reason, because_id, algorithm, place, added_at) '
-                      'VALUES (?,?,?,?,?,?,?)',
-                      ((person, show, reason, because, algorithm, place, now) for place, (show, reason, because)
+                      'SELECT ?, ch.id, ?, (SELECT id FROM channels WHERE id=?), ?, ?, ? FROM channels ch WHERE ch.id=?',
+                      ((person, reason, because, algorithm, place, now, show) for place, (show, reason, because)
                        in enumerate(rows, 1)))
 
 

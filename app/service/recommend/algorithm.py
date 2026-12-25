@@ -27,6 +27,7 @@ from typing import Callable, Iterable, Mapping, NamedTuple
 
 SMOOTH = 20
 DEPTH = 50  # places of a list that count: the 51st says nothing any more
+HOME_CROWD = 3  # listeners of one language from which a show belongs to it (home_languages)
 SURE = 3  # listeners in common from which "because you listen to..." is a fact and not a coincidence
 
 # why a show is advised, as the person reads it (app/i18n/recommend.py)
@@ -123,6 +124,22 @@ def advise(person: Person, catalogue: Catalogue, weights: Mapping[str, float]) -
             points[item.show] = points.get(item.show, 0.0) + weight / (SMOOTH + place)
             found.setdefault(item.show, {})[name] = item
     return [Advice(show, points[show], *_reason(found[show])) for show in _ranked(points)]
+
+
+def home_languages(listeners: Mapping[str, Mapping[int, int]]) -> dict[int, str]:
+    """show -> the language most of its audience speaks, for shows where that says something.
+
+    Quarks Daily is German, and Germans with Telegram in English made it "popular in English" (2026-12-25: advised to
+    67 of 147). A show has a home when half of its listeners share one language, HOME_CROWD people at least. English is
+    nobody's home: half of the world has its Telegram in English."""
+    total, homes = {}, {}
+    for audience in listeners.values():
+        for show, people in audience.items():
+            total[show] = total.get(show, 0) + people
+    for language, audience in listeners.items():
+        if language != 'en':
+            homes.update({show: language for show, people in audience.items() if people >= HOME_CROWD and 2 * people >= total[show]})
+    return homes
 
 
 def _reason(found: Mapping[str, Found]) -> tuple:
