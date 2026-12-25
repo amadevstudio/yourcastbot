@@ -239,6 +239,7 @@ class FeedTest(unittest.TestCase):
         night = MONDAY - 9 * 3600 + 3 * 3600 + 20 * 60  # 03:20 UTC
         self.assertTrue(job.due(None, MONDAY), "never counted: at once")
         self.assertTrue(job.due(night - DAY, night))
+        self.assertTrue(job.due(night - 10 * 3600, night), "counted in the evening by a first start: the night is still a night")
         self.assertFalse(job.due(night, night + 600))
         self.assertFalse(job.due(night - DAY, night - 20 * 60), "at 03:00 the tariffs tick")
         self.assertTrue(job.due(night, night + 2 * DAY + 5 * 3600), "a server that slept through it")

@@ -691,7 +691,8 @@ Locks: `python app/service/podcast/test_episode_subscribe.py` (CD gate),
 ## Recommendations
 
 Podcasts advised to a person, one list for the bot and the app (the owner's calls, 2026-12-25; `app/service/recommend`,
-its `__init__` is the map). Who sees it is `config.recommendations`: `off`, `creator`, `all`.
+its `__init__` is the map). Who sees it is `config.recommendations`: `off`, `creator`, `all` (everybody since
+2026-12-25, the owner's call: the growth hypotheses read on 2027-01-18 share these weeks with it, say so there).
 
 - **The algorithm is made to be replaced** (`algorithm.py`, pure): several lists (`together`, `genre`, `popular`), joined by
   places, `weight / (20 + place)`, never by scores. Another list is another Source, another taste other weights

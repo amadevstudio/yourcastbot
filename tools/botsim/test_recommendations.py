@@ -76,7 +76,7 @@ def world(sim):
     c.close()
     for n, feed_root in feeds.items():
         listening.remember_latest(feed_root, {'id': n + 100, 'name': 'Show %d' % n})
-    config.creatorId = USER
+    config.creatorId, config.recommendations = USER, 'creator'
     catalogue.forget()
     job.night()
 
