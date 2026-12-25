@@ -93,6 +93,7 @@ def test_rss(db, folder):
         url, content, etag, lm, database=db, directory=folder, disk_free=PLENTY)
     feed_cache.touch = lambda url, **k: saved[3](url, database=db)
     feed_cache.forget = lambda url, **k: saved[4](url, database=db, directory=folder)
+    place, feed_cache.DATABASE = feed_cache.DATABASE, db
     url = 'https://feeds.example/big.xml'
 
     def titles(root):
@@ -123,8 +124,19 @@ def test_rss(db, folder):
 
         answers[:] = [ok(NEWER, 'e3')]
         rss.get_rss_root_with_status(url)
-        _assert(saved[1](url, database=db, directory=folder) is None,
-                "the updater fetching a new version drops the copy: no new episode hides behind it")
+        kept = saved[1](url, database=db, directory=folder)
+        _assert(kept.content == NEWER and kept.etag == 'e3' and kept.fresh,
+                "the updater fetching a new version puts it in the copy's place: no new episode hides, no second download")
+        saved[4](url, database=db, directory=folder)
+        answers[:] = [ok(NEWER, 'e3')]
+        rss.get_rss_root_with_status(url)
+        _assert(saved[1](url, database=db, directory=folder) is None, "a feed nobody opened is not kept for the updater's sake")
+
+        # subscribing right after the page was opened (2026-12-25: a host that gives its feed in 21 s, asked twice)
+        answers[:] = [ok(FEED, 'e1')]
+        rss.get_rss_root_with_status(url, cached=True)
+        before = len(calls)
+        _assert(titles(rss.get_rss_root(url, cached=True)) == ['One'] and len(calls) == before, "following reads the page's copy")
 
         answers[:] = [ok(FEED, 'e1')]
         rss.get_rss_root_with_status(url, etag='e0', cached=True)
@@ -133,6 +145,7 @@ def test_rss(db, folder):
     finally:
         setattr(rss, '__load_rss_root', saved[0])
         feed_cache.get, feed_cache.put, feed_cache.touch, feed_cache.forget = saved[1:]
+        feed_cache.DATABASE = place
 
 
 def main():

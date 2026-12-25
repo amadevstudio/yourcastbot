@@ -67,6 +67,10 @@ def apple(number):
             'genres': ['Podcasts', 'Comedy'], 'primaryGenreName': 'Comedy'}
 
 
+def _again(url):
+    raise AssertionError('following downloads the feed the page has just read: %s' % url)
+
+
 def fake_network():
     def results(url, params, get=None):
         if 'catalog' in down:
@@ -88,7 +92,7 @@ def fake_network():
 
     catalog._results = results
     podcast.get_rss_root_with_status = feed
-    subscription.get_rss_root = lambda url: feed(url)[0]
+    subscription.get_rss_root = lambda url, cached=False: feed(url)[0] if cached else _again(url)
     record_request.outbox.enqueue_user_rec = lambda job: sent.append(job)
 
 

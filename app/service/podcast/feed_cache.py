@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 """The last copy of a feed a person opened: the podcast page, the episode list and
-a click on an episode read the same feed one after another.
+a click on an episode read the same feed one after another; so does following it.
 
 Each of them used to download the whole feed: 12 s for a 66 MB feed of 10k
 episodes, 1.8 s for a slow host, every tap. Now (rss.get_rss_root_with_status,
@@ -10,8 +10,10 @@ cached=True; interactive paths only, never the updater or feed recovery):
 - an older one is asked for with its ETag / Last-Modified: a 304 reads it from
   disk, anything else is the usual fetch, whose result replaces the copy;
 - any other full fetch of the feed (the updater found a new version, a manual
-  refresh, feed recovery) drops the copy: a new episode is never hidden
-  behind it, so the digest's "Listen" finds it.
+  refresh, feed recovery) takes the copy's place (renew): a new episode is
+  never hidden behind an old one, so the digest's "Listen" finds it, and the
+  next person does not download again what we have just read. A feed nobody
+  opened is not kept.
 
 Copies live in work_dir/feed_cache, at most TOTAL_BYTES (the least recently
 used go first), and only while the disk keeps MIN_FREE_BYTES plus room for
@@ -135,6 +137,17 @@ def put(url, content, etag=None, last_modified=None, now=None, database=None,
     finally:
         c.close()
     return True
+
+
+def renew(url, content, etag=None, last_modified=None):
+    """A newer version, read by who does not read copies: in the place of the one somebody opened, if there is one."""
+    c = _connect()
+    try:
+        kept = c.execute('SELECT 1 FROM feed_cache WHERE url=?', (url,)).fetchone()
+    finally:
+        c.close()
+    if kept:
+        put(url, content, etag, last_modified)
 
 
 def forget(url, database=None, directory=None):

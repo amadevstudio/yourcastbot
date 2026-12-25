@@ -62,9 +62,9 @@ def feed_status_counts_as_failure(status: FeedStatus) -> bool:
     return status in (FEED_STATUS_GONE, FEED_STATUS_UNAVAILABLE)
 
 
-def get_rss_root(feed_url, etag=None, last_modified=None):
+def get_rss_root(feed_url, etag=None, last_modified=None, cached=False):
     root, _status, _validators = get_rss_root_with_status(
-        feed_url, etag=etag, last_modified=last_modified)
+        feed_url, etag=etag, last_modified=last_modified, cached=cached)
     return root
 
 
@@ -157,7 +157,8 @@ def get_rss_root_with_status(
                             feed_cache.put(feed_url, content, last_validators.get('etag'),
                                            last_validators.get('last_modified'))
                         else:  # a new version reached the updater: an old copy must not hide it
-                            feed_cache.forget(feed_url)
+                            feed_cache.renew(feed_url, content, last_validators.get('etag'),
+                                             last_validators.get('last_modified'))
                     except Exception as e:
                         logger.warn('feed cache:', feed_url, e)
                     return root, FEED_STATUS_OK, last_validators
