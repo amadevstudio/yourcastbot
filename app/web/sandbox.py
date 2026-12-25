@@ -8,6 +8,8 @@ back (no_new_privs). It may
 - read and write the database, by the group of its files alone. Their folder is code too (db/*.py): it may pass
   through it, never write in it. SQLite needs to make -wal and -shm there when nobody has the database open, so one
   connection opened as root stays open for the life of the process: they are always there;
+  Nor may it list that folder, and Python finds a module by listing: every module of db/ is imported before, or a
+  handler that imports one later answers 500 (/api/me/ai did, 2026-12-23);
 - write in web_data/, its own folder, where root never reads: its copies of feeds.
 Its log lines go to stdout (the supervisor's out.log): a log folder it could write would let it point a log's name at
 a file of root's.
@@ -15,14 +17,16 @@ Not as root (a developer's machine, the tests): nothing happens.
 Lock: python app/web/test_sandbox.py (as root)
 """
 import ctypes
-import logging
+import importlib
 import os
+import pkgutil
 import pwd
 
 import config
+import db
 from app.service.podcast import feed_cache
 from db.connection import connect_sqlite
-from lib.tools.logger import logger
+from lib.tools.logger import Logger, logger
 
 USER = 'yourcast-web'
 PR_SET_NO_NEW_PRIVS = 38
@@ -37,6 +41,12 @@ def share_database(database, group):
         if os.path.exists(path):  # SQLite gives new ones the owner, group and mode of the database
             os.chown(path, -1, group)
             os.chmod(path, 0o660)
+
+
+def import_database_code():
+    for module in pkgutil.iter_modules(db.__path__):
+        if not module.name.startswith('test_'):
+            importlib.import_module('db.' + module.name)
 
 
 def enter(user=USER) -> bool:
@@ -60,10 +70,8 @@ def enter(user=USER) -> bool:
     share_database(config.db_path, account.pw_gid)
 
     feed_cache.use(own)
-    logger.file = None
-    for handler in logging.getLogger().handlers:
-        if hasattr(handler, 'target'):  # lib/tools/runtime_logging.RuntimeHandler
-            handler.target.file = None
+    Logger.to_files = False
+    import_database_code()
 
     os.setgroups([])
     os.setresgid(account.pw_gid, account.pw_gid, account.pw_gid)

@@ -25,6 +25,7 @@ from starlette.middleware.gzip import GZipMiddleware
 import config
 from app.i18n.messages import get_language
 from app.service import analytics_events
+from app.service.ai import preferences, summary
 from app.service.plan import entitlements, features
 from app.web import ask, latest, library, links, rich, shows, signin, top
 from app.web.site import Site, at_host, for_browser, local_path, parse_all
@@ -464,7 +465,6 @@ api = APIRouter(prefix='/api')
 
 @api.get('/settings')
 def settings(request: Request) -> Settings:
-    from app.service.ai import summary
     return Settings(bot=config.botName, ai=summary.enabled(), free_shows=config.max_subscriptions_without_tariff,
                     contact=config.channel_direct_url,
                     sites=for_browser(request.app.state.sites, config.web_browser_url),
@@ -584,7 +584,6 @@ def change_me(body: LanguageChoice, who: Member) -> Me:
 
 def _ai_chat(who: Visitor) -> int:
     """The chat whose AI choices these are; 404 while there is no chat or no AI."""
-    from app.service.ai import summary
     if who.chat_id is None or not summary.enabled():
         raise HTTPException(404, 'no chat')
     return who.chat_id
@@ -592,14 +591,12 @@ def _ai_chat(who: Visitor) -> int:
 
 @api.get('/me/ai')
 def ai_choices(who: Member) -> AiChoices:
-    from app.service.ai import preferences
     chat_id = _ai_chat(who)
     return AiChoices(**preferences.read(chat_id)._asdict(), plan=entitlements.of(chat_id).ai)
 
 
 @api.patch('/me/ai')
 def change_ai(body: AiChange, who: Member) -> AiChoices:
-    from app.service.ai import preferences
     _act(who)
     preferences.change(_ai_chat(who), body.languages, body.auto, body.models)
     return ai_choices(who)
