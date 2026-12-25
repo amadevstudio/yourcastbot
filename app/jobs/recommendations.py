@@ -18,6 +18,7 @@ from lib.tools.logger import logger
 EVERY = 24 * 3600
 HOUR = 3  # UTC: the quiet hours, away from the backup (23:15 UTC in winter)
 MINUTES = range(10, 50)  # away from the tariff tick at the hour
+ONCE = 2 * 3600  # longer than the window
 CHECK_SECONDS = 300
 ACTIVE_DAYS = 30
 MARK = 'recommendations_night'
@@ -27,7 +28,8 @@ def due(last, now) -> bool:
     if last is None or now - last > 2 * EVERY:
         return True
     moment = time.gmtime(now)
-    return now - last > EVERY / 2 and moment.tm_hour == HOUR and moment.tm_min in MINUTES
+    # once a window, whatever was counted by day: a deploy in the evening does not cost the night
+    return now - last > ONCE and moment.tm_hour == HOUR and moment.tm_min in MINUTES
 
 
 def night(database=None, now=None) -> dict:

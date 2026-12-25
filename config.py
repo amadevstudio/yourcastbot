@@ -175,7 +175,7 @@ winback_offer_discount = 30
 # chosen: the lists that are asked and what the word of each weighs (0: not asked). Name a new choice of weights or
 # lists in recommend_algorithm: every advice remembers what chose it, so the two can be compared on people.
 # Before a change: python scripts/recommend_check.py
-recommendations = 'creator'
+recommendations = 'all'  # everybody since 2026-12-25 (the owner's call)
 recommend_algorithm = 'mix1'
 recommend_weights = {'together': 1.0, 'genre': 0.5, 'popular': 0.5}
 
