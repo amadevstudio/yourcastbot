@@ -12,6 +12,7 @@ import { useDark } from "@/lib/theme";
 import { Account } from "@/pages/Account";
 import { Downloads } from "@/pages/Downloads";
 import { Episode } from "@/pages/Episode";
+import { ForYou } from "@/pages/ForYou";
 import { Home } from "@/pages/Home";
 import { Install } from "@/pages/Install";
 import { Library } from "@/pages/Library";
@@ -62,6 +63,7 @@ const router = createBrowserRouter(
           children: [
             { path: "/", element: <Home /> },
             { path: "/top", element: <Top /> },
+            { path: "/for-you", element: <ForYou /> },
             { path: "/search", element: <Search /> },
             { path: "/downloads", element: <Downloads /> },
             { path: "/show/:show", element: <Show /> },

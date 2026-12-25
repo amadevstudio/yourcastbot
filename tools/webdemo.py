@@ -27,7 +27,8 @@ from app.web import fixture  # noqa: E402
 PEOPLE = {'ann': {'telegram': 5001, 'google': 'g-ann', 'name': 'Ann Demo', 'note': 'has a chat with the bot, no plan'},
           'bob': {'telegram': 5002, 'google': 'g-bob', 'name': 'Bob Demo', 'note': 'has a chat with the bot and a plan'},
           'eve': {'telegram': 5003, 'google': 'g-eve', 'name': 'Eve Demo', 'note': 'never opened the bot'}}
-POPULAR = (1200361736, 160904630, 863897795, 1296350485, 1434243584, 1222114325)
+POPULAR = (1200361736, 160904630, 863897795, 1296350485, 1434243584, 1222114325, 1050462261, 1528594034, 1567659047, 1291423644,
+           1545953110, 1502871393, 1192761536, 1119389968)
 
 
 def init_data(person) -> str:
@@ -70,6 +71,19 @@ def provider_app(keys):
     def published():
         return keys.keys
     return app
+
+
+def advised_podcasts(server):
+    """What the updater and the night do in production: the shows' newest episodes, then who listens to what together."""
+    from app.jobs import recommendations
+    from app.web import shows
+    for number in POPULAR:
+        try:
+            show = shows.load('i%d' % number)
+            server._remember_opened(show, show.episodes[0], latest=True)
+        except (shows.NotFound, shows.Unavailable, IndexError):
+            print('no episodes of', number, flush=True)
+    print('advice', recommendations.night(), flush=True)
 
 
 def made_up_ai():
@@ -119,13 +133,15 @@ def main():
             conn.execute("INSERT INTO channels (id, itunes_id, name, last_date) VALUES (?,?,?,datetime('now'))",
                          (100 + index, number, 'Show %d' % number))
             conn.execute('INSERT INTO genre_to_podcast (podcast_id, genre_id) VALUES (?,?)', (100 + index, 1 + index % 2))
-            for listener in range(3 + index):
+            for listener in {(index * step + step) % 20 for step in range(3 + index)}:
                 conn.execute('INSERT INTO user_channel_cs (user_telegram_id, channel_id, notify, rate) VALUES (?,?,1,?)',
                              (9000 + listener, 100 + index, 3 + (listener + index) % 3))
         for listener in range(20):
             conn.execute("INSERT INTO users (telegramId, lang) VALUES (?, 'en')", (9000 + listener,))
     conn.close()
 
+    config.recommendations = 'all'
+    threading.Thread(target=advised_podcasts, args=(server,), daemon=True).start()
     summary.enabled = lambda: True
     summary.answer = lambda text, title, show, question, model=None: ('A made-up answer. See 0:40 for more.', 0.0)
     show_ask.answer = lambda context, show, question, model=None: ('A made-up answer [E2], and one more [E1].', 0.0)

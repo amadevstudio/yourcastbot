@@ -100,6 +100,7 @@ def _merge(c, keep, gone):
               'position, duration, done, updated_at FROM web_progress WHERE account_id=?', (keep, gone))
     for table in ('web_subs', 'web_progress', 'web_logins'):
         c.execute('DELETE FROM %s WHERE account_id=?' % table, (gone,))
+    c.execute('DELETE FROM advice WHERE person=?', ('w%d' % gone,))  # made again for who they are together
     c.execute('DELETE FROM web_accounts WHERE id=?', (gone,))
 
 
@@ -157,6 +158,7 @@ def delete_account(account_id, database=None):
     with transaction(database) as c:
         for table in ('web_identities', 'web_sessions', 'web_logins', 'web_subs', 'web_progress'):
             c.execute('DELETE FROM %s WHERE account_id=?' % table, (account_id,))
+        c.execute('DELETE FROM advice WHERE person=?', ('w%d' % account_id,))  # db/recommendations.py
         c.execute('DELETE FROM web_accounts WHERE id=?', (account_id,))
 
 

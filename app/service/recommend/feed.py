@@ -86,7 +86,7 @@ def similar(show_id, person, language, database=None) -> list:
     unwanted = storage.followed_by(person, database) | {row['show_id'] for row in storage.rows_of(person, database) if row['hidden_at']}
     advice = [item for item in algorithm.advise(alike, shelf.catalogue(alike.language, alike.own), config.recommend_weights)
               if item.show not in unwanted and item.reason != algorithm.POPULAR]  # popular is not similar
-    return _cards([(item.show, item.reason, item.because, True) for item in advice[:SIMILAR]], database)
+    return _cards([(item.show, item.reason, item.because, True) for item in advice], database)[:SIMILAR]
 
 
 def seen(person, shows, now=None, database=None) -> int:
@@ -137,9 +137,8 @@ def _pick(person, language, count, now, database) -> int:
     told = {row['show_id'] for row in storage.rows_of(person, database)} | followed
     left = [item for item in algorithm.advise(who, shelf.catalogue(who.language, liked), config.recommend_weights)
             if item.show not in told]
-    chosen = _varied(left, shelf.genres, count)
-    has_episode = storage.cards([item.show for item in chosen], database)
-    chosen = [item for item in chosen if item.show in has_episode]
+    playable = storage.cards([item.show for item in left], database)  # before choosing: one without an episode holds no place
+    chosen = _varied([item for item in left if item.show in playable], shelf.genres, count)
     storage.add(person, [(item.show, item.reason, item.because) for item in chosen], config.recommend_algorithm, now, database)
     return len(chosen)
 

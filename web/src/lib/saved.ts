@@ -13,7 +13,7 @@ import { nameOf, useDownloads } from "./downloads";
  * What the server answered, kept in this browser: the app opens with it at once, and without a network. Every answer is
  * asked for again when there is one. The page itself is kept by public/sw.js.
  */
-const KINDS = ["me", "settings", "popular", "library", "progress", "show", "episodes", "episode", "ai", "transcript", "genres", "top"];
+const KINDS = ["me", "settings", "popular", "library", "progress", "show", "episodes", "episode", "ai", "transcript", "genres", "top", "advice", "similar"];
 /** The same for everyone: not taken away with the person who leaves. */
 const EVERYONES = ["me", "settings", "popular", "search", "genres", "top"];
 const DAY = 24 * 60 * 60_000;

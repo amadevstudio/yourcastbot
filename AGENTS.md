@@ -688,6 +688,35 @@ moment; 0-3: it goes, the row is Next's alone.
 Locks: `python app/service/podcast/test_episode_subscribe.py` (CD gate),
 `python tools/botsim/test_share_link.py` (bot requirements).
 
+## Recommendations
+
+Podcasts advised to a person, one list for the bot and the app (the owner's calls, 2026-12-25; `app/service/recommend`,
+its `__init__` is the map). Who sees it is `config.recommendations`: `off`, `creator`, `all`.
+
+- **The algorithm is made to be replaced** (`algorithm.py`, pure): several lists (`together`, `genre`, `popular`), joined by
+  places, `weight / (20 + place)`, never by scores. Another list is another Source, another taste other weights
+  (`config.recommend_weights`; name it anew in `recommend_algorithm`, every advice keeps what chose it). Screens and rules
+  do not know it. Before a change run `python scripts/recommend_check.py` (hides the show a person followed last, looks for
+  it among five): on 2026-12-25 11%, popular alone 6%; EASE and ALS tried on the same data gave 10.6% and 9.9%.
+- **The night** (`app/jobs/recommendations.py`, jobs role, 03:10-03:50 UTC, at once when it never ran) counts which shows
+  are heard together (`neighbours.py`, 0.3 s, 17 MB) and prepares the day's advice of chats active in 30 days, so the menu can
+  say how many are new.
+- **The rules** (`feed.py`): new on top, seen on an earlier day below, grey; a day adds 3 (5 the first time), only when
+  somebody comes; "pick more" adds 5 right under the new ones; followed and "not interested" leave at once, hidden for
+  good; 14 days grey without a tap, then 90 at rest. Seen is what was drawn in the bot, what stood on the screen for a
+  second in the app.
+- **Only what is true is said**: "because you listen to" needs 3 people in common; fewer rank a show, not explain it.
+- **Never advised**: a show by a bare RSS link (it may be private), one without an episode for 60 days or without a known
+  episode, a name in letters the person does not read, the welcome show.
+- An advice names a show, never an episode: its card shows the newest one at the moment (`channel_episode`).
+- Screens: the bot's menu row and `forYou`, `similar` on a podcast's page (`recommendModule`; two lists deep each keeps the
+  page it came from, for Back); the app's shelf on Home, `/for-you`, a shelf on a show's page (`app/web/advice.py`). An episode
+  taken there is an ordinary click, the free limit counts it.
+- Read it by `advice_shown {place, count}`, `advice_hidden`, taps with source `for_you` / `similar`. Rule, set before the
+  launch: of the first 100 chats shown "similar" 10+ follow one of them: keep it; 0-3: it goes; between: read on to 200.
+Locks: `python app/service/recommend/test_recommend.py`, `python app/service/recommend/test_feed.py` (CD gates),
+`python tools/botsim/test_recommendations.py`, `python app/web/test_web.py` (bot requirements).
+
 ## Adding by link
 
 The menu's long button (`add_by_rss`, route `addChByRss`) opens the link

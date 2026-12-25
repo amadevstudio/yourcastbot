@@ -4,10 +4,11 @@ import { useDeferredValue, useState } from "react";
 import { useParams } from "react-router-dom";
 import { toast } from "sonner";
 import { FollowButton, ShareButton } from "@/components/actions";
+import { AdviceShelf } from "@/components/Advice";
 import { Ask } from "@/components/Ask";
 import { EpisodeRow } from "@/components/EpisodeRow";
 import { More } from "@/components/More";
-import { Bone, Cover, Folded, Problem, RichText, RowBones, useProblem } from "@/components/parts";
+import { Bone, Cover, Folded, Problem, RichText, RowBones, Section, useProblem } from "@/components/parts";
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
 import { useText } from "@/i18n";
@@ -113,11 +114,13 @@ function InChat({ show, choice }: { show: ShowPage; choice: Choice }) {
 }
 
 export function Show() {
-  const { t } = useText();
+  const { t, language } = useText();
   const { show: key = "" } = useParams();
   const { data: settings } = useSettings();
   const [asking, setAsking] = useState(false);
   const page = useQuery({ queryKey: ["show", key], queryFn: () => api.show(key) });
+  // kept while the page is open: a show followed from the shelf stays there with its tick
+  const alike = useQuery({ queryKey: ["similar", key, language], queryFn: () => api.similar(key, language), enabled: page.isSuccess, staleTime: Infinity });
   if (page.isPending)
     return (
       <div className="space-y-8">
@@ -167,6 +170,11 @@ export function Show() {
         </div>
       ) : null}
       {show.in_chat ? <InChat key={"chat" + key} show={show} choice={show.in_chat} /> : null}
+      {alike.data?.length ? (
+        <Section title={t("similarShows")}>
+          <AdviceShelf key={"similar" + key} items={alike.data} shows />
+        </Section>
+      ) : null}
       {settings?.ai ? (
         <section className="mt-8 max-w-3xl">
           <button

@@ -55,6 +55,77 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/for-you": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** For You */
+        get: operations["for_you_api_for_you_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/for-you/hidden/{key}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Not Interested */
+        put: operations["not_interested_api_for_you_hidden__key__put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/for-you/more": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Pick More */
+        post: operations["pick_more_api_for_you_more_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/for-you/seen": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Advice Seen
+         * @description The cards that stood on the person's screen for a second.
+         */
+        post: operations["advice_seen_api_for_you_seen_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/library": {
         parameters: {
             query?: never;
@@ -459,6 +530,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/shows/{key}/similar": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Similar Shows */
+        get: operations["similar_shows_api_shows__key__similar_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/top": {
         parameters: {
             query?: never;
@@ -504,6 +592,32 @@ export interface components {
         Address: {
             /** Url */
             url: string;
+        };
+        /**
+         * Advised
+         * @description A show advised to the person, by its newest episode.
+         */
+        Advised: {
+            /** Audio */
+            audio: string;
+            /** Because */
+            because: string;
+            /** Episode */
+            episode: string;
+            /** Image */
+            image: string;
+            /** Published */
+            published: string;
+            /**
+             * Reason
+             * @enum {string}
+             */
+            reason: "because" | "genre" | "similar" | "popular" | "";
+            /** Seconds */
+            seconds: number;
+            show: components["schemas"]["ShowCard"];
+            /** Title */
+            title: string;
         };
         /** AiChange */
         AiChange: {
@@ -693,6 +807,21 @@ export interface components {
             /** Show Key */
             show_key?: string | null;
         };
+        /** ForYou */
+        ForYou: {
+            /**
+             * New
+             * @default []
+             */
+            new: components["schemas"]["Advised"][];
+            /** Open */
+            open: boolean;
+            /**
+             * Seen
+             * @default []
+             */
+            seen: components["schemas"]["Advised"][];
+        };
         /** FoundEpisode */
         FoundEpisode: {
             /** Episode */
@@ -863,6 +992,11 @@ export interface components {
             /** Signed In */
             signed_in: boolean;
         };
+        /** Picked */
+        Picked: {
+            /** Added */
+            added: number;
+        };
         /** Position */
         Position: {
             /** Done */
@@ -954,6 +1088,11 @@ export interface components {
             open?: components["schemas"]["LinkTarget"] | null;
             /** Shows */
             shows: components["schemas"]["FoundShow"][];
+        };
+        /** SeenShows */
+        SeenShows: {
+            /** Shows */
+            shows: string[];
         };
         /** SendResult */
         SendResult: {
@@ -1188,6 +1327,106 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["Address"];
                 };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    for_you_api_for_you_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ForYou"];
+                };
+            };
+        };
+    };
+    not_interested_api_for_you_hidden__key__put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                key: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    pick_more_api_for_you_more_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Picked"];
+                };
+            };
+        };
+    };
+    advice_seen_api_for_you_seen_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SeenShows"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Validation Error */
             422: {
@@ -2041,6 +2280,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Prepared"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    similar_shows_api_shows__key__similar_get: {
+        parameters: {
+            query?: {
+                lang?: "en" | "ru" | "pt-BR" | "es" | "de" | "he" | "fa";
+            };
+            header?: never;
+            path: {
+                key: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Advised"][];
                 };
             };
             /** @description Validation Error */

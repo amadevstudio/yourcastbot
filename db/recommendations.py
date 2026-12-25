@@ -183,6 +183,14 @@ def names(show_ids, database=None) -> dict[int, str]:
             'SELECT id, name FROM channels WHERE id IN (%s)' % ','.join('?' * len(ids)), ids))
 
 
+def shows_of(itunes_ids, database=None) -> list[int]:
+    """Our numbers of these shows of Apple's catalog."""
+    ids = [int(number) for number in itunes_ids][:900]
+    with _connected(database) as c:
+        return [row[0] for row in c.execute(
+            'SELECT id FROM channels WHERE itunes_id IN (%s)' % ','.join('?' * len(ids)), ids)]
+
+
 def active_chats(days, database=None) -> list[int]:
     """Chats that used the bot lately and are still here: tomorrow's advice is made for them in the night."""
     with _connected(database) as c:

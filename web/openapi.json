@@ -14,6 +14,66 @@
     "title": "Address",
     "type": "object"
    },
+   "Advised": {
+    "description": "A show advised to the person, by its newest episode.",
+    "properties": {
+     "audio": {
+      "title": "Audio",
+      "type": "string"
+     },
+     "because": {
+      "title": "Because",
+      "type": "string"
+     },
+     "episode": {
+      "title": "Episode",
+      "type": "string"
+     },
+     "image": {
+      "title": "Image",
+      "type": "string"
+     },
+     "published": {
+      "title": "Published",
+      "type": "string"
+     },
+     "reason": {
+      "enum": [
+       "because",
+       "genre",
+       "similar",
+       "popular",
+       ""
+      ],
+      "title": "Reason",
+      "type": "string"
+     },
+     "seconds": {
+      "title": "Seconds",
+      "type": "integer"
+     },
+     "show": {
+      "$ref": "#/components/schemas/ShowCard"
+     },
+     "title": {
+      "title": "Title",
+      "type": "string"
+     }
+    },
+    "required": [
+     "show",
+     "episode",
+     "title",
+     "published",
+     "seconds",
+     "audio",
+     "image",
+     "reason",
+     "because"
+    ],
+    "title": "Advised",
+    "type": "object"
+   },
    "AiChange": {
     "properties": {
      "auto": {
@@ -529,6 +589,35 @@
     "title": "FollowedFeed",
     "type": "object"
    },
+   "ForYou": {
+    "properties": {
+     "new": {
+      "default": [],
+      "items": {
+       "$ref": "#/components/schemas/Advised"
+      },
+      "title": "New",
+      "type": "array"
+     },
+     "open": {
+      "title": "Open",
+      "type": "boolean"
+     },
+     "seen": {
+      "default": [],
+      "items": {
+       "$ref": "#/components/schemas/Advised"
+      },
+      "title": "Seen",
+      "type": "array"
+     }
+    },
+    "required": [
+     "open"
+    ],
+    "title": "ForYou",
+    "type": "object"
+   },
    "FoundEpisode": {
     "properties": {
      "episode": {
@@ -911,6 +1000,19 @@
     "title": "Me",
     "type": "object"
    },
+   "Picked": {
+    "properties": {
+     "added": {
+      "title": "Added",
+      "type": "integer"
+     }
+    },
+    "required": [
+     "added"
+    ],
+    "title": "Picked",
+    "type": "object"
+   },
    "Position": {
     "properties": {
      "done": {
@@ -1118,6 +1220,24 @@
      "episodes"
     ],
     "title": "SearchResult",
+    "type": "object"
+   },
+   "SeenShows": {
+    "properties": {
+     "shows": {
+      "items": {
+       "pattern": "^i[1-9][0-9]{0,14}$",
+       "type": "string"
+      },
+      "maxItems": 50,
+      "title": "Shows",
+      "type": "array"
+     }
+    },
+    "required": [
+     "shows"
+    ],
+    "title": "SeenShows",
     "type": "object"
    },
    "SendResult": {
@@ -1636,6 +1756,107 @@
      }
     },
     "summary": "Sign In Start"
+   }
+  },
+  "/api/for-you": {
+   "get": {
+    "operationId": "for_you_api_for_you_get",
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ForYou"
+        }
+       }
+      },
+      "description": "Successful Response"
+     }
+    },
+    "summary": "For You"
+   }
+  },
+  "/api/for-you/hidden/{key}": {
+   "put": {
+    "operationId": "not_interested_api_for_you_hidden__key__put",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "key",
+      "required": true,
+      "schema": {
+       "pattern": "^[ic][1-9][0-9]{0,14}$",
+       "title": "Key",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "204": {
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Not Interested"
+   }
+  },
+  "/api/for-you/more": {
+   "post": {
+    "operationId": "pick_more_api_for_you_more_post",
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Picked"
+        }
+       }
+      },
+      "description": "Successful Response"
+     }
+    },
+    "summary": "Pick More"
+   }
+  },
+  "/api/for-you/seen": {
+   "post": {
+    "description": "The cards that stood on the person's screen for a second.",
+    "operationId": "advice_seen_api_for_you_seen_post",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/SeenShows"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "204": {
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Advice Seen"
    }
   },
   "/api/library": {
@@ -2820,6 +3041,69 @@
      }
     },
     "summary": "Prepare Share"
+   }
+  },
+  "/api/shows/{key}/similar": {
+   "get": {
+    "operationId": "similar_shows_api_shows__key__similar_get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "key",
+      "required": true,
+      "schema": {
+       "pattern": "^[ic][1-9][0-9]{0,14}$",
+       "title": "Key",
+       "type": "string"
+      }
+     },
+     {
+      "in": "query",
+      "name": "lang",
+      "required": false,
+      "schema": {
+       "default": "en",
+       "enum": [
+        "en",
+        "ru",
+        "pt-BR",
+        "es",
+        "de",
+        "he",
+        "fa"
+       ],
+       "title": "Lang",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "items": {
+          "$ref": "#/components/schemas/Advised"
+         },
+         "title": "Response Similar Shows Api Shows  Key  Similar Get",
+         "type": "array"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Similar Shows"
    }
   },
   "/api/top": {

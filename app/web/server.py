@@ -28,10 +28,10 @@ from app.i18n.messages import get_language
 from app.service import analytics_events
 from app.service.ai import preferences, summary
 from app.service.plan import entitlements, features
-from app.web import ask, latest, library, links, rich, shows, signin, top
+from app.web import advice, ask, latest, library, links, rich, shows, signin, top
 from app.web.site import Site, at_host, for_browser, local_path, parse_all
 from app.web.throttle import Throttle, address_key
-from db import episodes
+from db import episodes, recommendations
 from db import web as storage
 from lib.tools.logger import logger
 
@@ -117,6 +117,33 @@ class SearchResult(BaseModel):
 class Span(BaseModel):
     text: str
     href: Optional[str] = None
+
+
+class Advised(BaseModel):
+    """A show advised to the person, by its newest episode."""
+    show: ShowCard
+    episode: str
+    title: str
+    published: str
+    seconds: int
+    audio: str  # '' while it is not known: the episode's page plays it
+    image: str
+    reason: Literal['because', 'genre', 'similar', 'popular', '']
+    because: str  # the person's own show the reason speaks of
+
+
+class ForYou(BaseModel):
+    open: bool  # the section is there for this person
+    new: list[Advised] = []
+    seen: list[Advised] = []
+
+
+class Picked(BaseModel):
+    added: int
+
+
+class SeenShows(BaseModel):
+    shows: list[Annotated[str, Field(pattern=r'^i[1-9][0-9]{0,14}$')]] = Field(max_length=50)
 
 
 class InChat(BaseModel):
@@ -690,8 +717,47 @@ def episode_page(key: ShowKey, episode_id: EpisodeId, who: Anyone) -> EpisodePag
                        next=after.id if after else None, share=links.episode(show, episode.id))
 
 
-def _remember_opened(show, episode):
-    """An opened episode is one the product has to do with (db/episodes.py), an old one too. Never fails the page."""
+@api.get('/shows/{key}/similar')
+def similar_shows(key: ShowKey, who: Anyone, lang: Language = 'en') -> list[Advised]:
+    return [Advised(**item) for item in advice.similar(_load(who, key), who.account, lang)]
+
+
+@api.get('/for-you')
+def for_you(who: Member) -> ForYou:
+    if not advice.opened(who.account):
+        return ForYou(open=False)
+    found = advice.look(who.account, _remember_opened)
+    return ForYou(open=True, new=[Advised(**item) for item in found.new], seen=[Advised(**item) for item in found.seen])
+
+
+@api.post('/for-you/more')
+def pick_more(who: Member) -> Picked:
+    _act(who)
+    if not advice.opened(who.account):
+        return Picked(added=0)
+    return Picked(added=advice.feed.pick_more(advice.person(who.account), library.language(who.account)))
+
+
+@api.post('/for-you/seen', status_code=204)
+def advice_seen(body: SeenShows, who: Member):
+    """The cards that stood on the person's screen for a second."""
+    ids = recommendations.shows_of([key[1:] for key in body.shows])
+    new = advice.feed.seen(advice.person(who.account), ids)
+    if new:
+        _track(who.account, 'advice_shown', {'place': 'home', 'count': new})
+
+
+@api.put('/for-you/hidden/{key}', status_code=204)
+def not_interested(key: ShowKey, who: Member):
+    _act(who)
+    for show in recommendations.shows_of([key[1:]]) if key[0] == 'i' else ():
+        advice.feed.hide(advice.person(who.account), show)
+    _track(who.account, 'advice_hidden', {'place': 'app'})
+
+
+def _remember_opened(show, episode, latest=False):
+    """An opened episode is one the product has to do with (db/episodes.py), an old one too. Never fails the page.
+    `latest`: the newest of its show; the updater says that in production, tools/webdemo.py here."""
     if episode.id.startswith('apple-'):
         return
     try:
@@ -699,7 +765,7 @@ def _remember_opened(show, episode):
         episodes.remember(
             episode.title, show.title, rec_callback_data_identifier(channel['id'], channel['itunes_id'], 'itunes', episode.id, 1),
             channel_id=channel['id'], published=episode.published or None, seconds=episode.seconds, audio=episode.audio,
-            image=episode.image or None)
+            image=episode.image or None, latest_cursor=episode.guid if latest else None)
     except Exception as e:
         logger.warn('web, opened episode:', type(e).__name__, e)
 
