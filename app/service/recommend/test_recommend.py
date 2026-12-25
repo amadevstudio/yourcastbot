@@ -94,6 +94,12 @@ class AdviceTest(unittest.TestCase):
             algorithm.SOURCES['genre'] = saved
 
 
+class HomeTest(unittest.TestCase):
+    def test_half_of_one_language_is_a_home_and_english_is_nobodys(self):
+        listeners = {'de': {1: 5, 2: 2, 3: 3}, 'en': {1: 5, 3: 9, 4: 20}, 'es': {4: 2}}
+        self.assertEqual(algorithm.home_languages(listeners), {1: 'de'})
+
+
 class ReasonTest(unittest.TestCase):
     """Only what is true is said."""
 

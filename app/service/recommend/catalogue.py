@@ -10,10 +10,12 @@ import time
 
 from app.service.payment.plan_end import WELCOME_CHANNEL_ID
 from app.service.podcast.scripts import name_scripts, readable
-from app.service.recommend.algorithm import Catalogue, Near
+from app.service.recommend.algorithm import Catalogue, Near, home_languages
 from db import recommendations as storage
 
 KEEP_SECONDS = 3600
+# advised only to who follows one of the kind already: nobody wants to be told in public that this is what suits them
+DELICATE = frozenset({'sexuality'})
 _lock = threading.Lock()
 _kept: dict = {}  # database -> (when, Shelf)
 
@@ -34,11 +36,18 @@ class Shelf:
                 if show in self.names:
                     audience[show] = audience.get(show, 0) + 1
 
+        self.homes = home_languages(self.listeners)
+
     def catalogue(self, language, own) -> Catalogue:
-        """Shows with names this person reads: letters of their language, or of a show they follow already."""
-        known = set().union(*(name_scripts(name) for name in storage.names(own, self.database).values())) if own else set()
+        """The shows for this person. What they follow already widens it: a Persian show followed by somebody whose
+        Telegram is in English says that they read Persian."""
+        letters = {'LATIN'}.union(*(name_scripts(name) for name in storage.names(own, self.database).values()))
+        speaks = {language, *(self.homes[show] for show in own if show in self.homes)}
+        open_to = {kind for show in own for kind in self.genres.get(show, ())}
         may = {show: self.genres.get(show, frozenset()) for show, name in self.names.items()
-               if readable(name, language) or self.scripts[show] <= known | {'LATIN'}}
+               if (readable(name, language) or self.scripts[show] <= letters)
+               and self.homes.get(show, language) in speaks
+               and not (self.genres.get(show, frozenset()) & DELICATE) - open_to}
         near = storage.near(own, self.database)
         return Catalogue(genres=may, listeners=self.listeners, all_genres=self.genres,
                          near=lambda show: [Near(*row) for row in near.get(show, ())])

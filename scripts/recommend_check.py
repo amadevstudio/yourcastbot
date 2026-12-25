@@ -18,7 +18,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import config  # noqa: E402
 from app.service.payment.plan_end import WELCOME_CHANNEL_ID  # noqa: E402
 from app.service.recommend import neighbours  # noqa: E402
-from app.service.recommend.algorithm import Catalogue, Person, advise  # noqa: E402
+from app.service.recommend.algorithm import Catalogue, Person, advise, home_languages  # noqa: E402
 from db.connection import connect_sqlite  # noqa: E402
 from db import recommendations as storage  # noqa: E402
 
@@ -52,13 +52,22 @@ def check(all_weights, database=None, seed=1, people=PEOPLE):
         audience = listeners.setdefault(speaks.get(person, 'en'), {})
         for show in shows:
             audience[show] = audience.get(show, 0) + 1
-    catalogue = Catalogue(genres={show: genres.get(show, frozenset()) for show in every}, listeners=listeners,
-                          near=lambda show: near.get(show, ()), all_genres=genres)
+    kinds, homes = {show: genres.get(show, frozenset()) for show in every}, home_languages(listeners)
+
+    def catalogue(person):  # as catalogue.py: no show of a language the person does not follow
+        speaks = {speaks_of(person), *(homes[show] for show in known[person] if show in homes)}
+        return Catalogue(genres={show: names for show, names in kinds.items() if show not in homes or homes[show] in speaks},
+                         listeners=listeners, near=lambda show: near.get(show, ()), all_genres=genres)
+
+    def speaks_of(person):
+        return speaks.get(person, 'en')
+
     result = []
     for weights in all_weights:
         hits, offered = 0, set()
         for person in tested:
-            five = [item.show for item in advise(Person(speaks.get(person, 'en'), frozenset(known[person])), catalogue, weights)[:5]]
+            five = [item.show for item in advise(
+                Person(speaks_of(person), frozenset(known[person])), catalogue(person), weights)[:5]]
             hits += hidden[person] in five
             offered.update(five)
         share = hits / max(1, len(tested))

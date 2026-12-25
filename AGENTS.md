@@ -697,7 +697,7 @@ its `__init__` is the map). Who sees it is `config.recommendations`: `off`, `cre
   places, `weight / (20 + place)`, never by scores. Another list is another Source, another taste other weights
   (`config.recommend_weights`; name it anew in `recommend_algorithm`, every advice keeps what chose it). Screens and rules
   do not know it. Before a change run `python scripts/recommend_check.py` (hides the show a person followed last, looks for
-  it among five): on 2026-12-25 11%, popular alone 6%; EASE and ALS tried on the same data gave 10.6% and 9.9%.
+  it among five): on 2026-12-25 10-11%, popular alone 6%; EASE and ALS tried on the same data gave 10.6% and 9.9%.
 - **The night** (`app/jobs/recommendations.py`, jobs role, 03:10-03:50 UTC, at once when it never ran) counts which shows
   are heard together (`neighbours.py`, 0.3 s, 17 MB) and prepares the day's advice of chats active in 30 days, so the menu can
   say how many are new.
@@ -707,7 +707,10 @@ its `__init__` is the map). Who sees it is `config.recommendations`: `off`, `cre
   second in the app.
 - **Only what is true is said**: "because you listen to" needs 3 people in common; fewer rank a show, not explain it.
 - **Never advised**: a show by a bare RSS link (it may be private), one without an episode for 60 days or without a known
-  episode, a name in letters the person does not read, the welcome show.
+  episode, a name in letters the person does not read, the welcome show; nor, unless they follow one of the kind, a show whose
+  audience speaks another language (`home_languages`: Germans with an English Telegram made Quarks Daily "popular in
+  English") or one filed under Sexuality (`catalogue.DELICATE`). Before opening it wider look at the advice of every
+  language on a copy of the database, totals only: that is how these were found.
 - An advice names a show, never an episode: its card shows the newest one at the moment (`channel_episode`).
 - Screens: the bot's menu row and `forYou`, `similar` on a podcast's page (`recommendModule`; two lists deep each keeps the
   page it came from, for Back); the app's shelf on Home, `/for-you`, a shelf on a show's page (`app/web/advice.py`). An episode

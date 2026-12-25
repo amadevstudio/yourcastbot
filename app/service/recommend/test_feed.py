@@ -151,6 +151,62 @@ class FeedTest(unittest.TestCase):
         self.assertEqual([card.show_id for card in found.new], shown[1:])
         self.assertTrue(all(card.because != 'Show 1' and card.reason in ('', 'popular') for card in found.new))
 
+    def test_a_taste_of_a_show_we_no_longer_have(self):
+        """2026-12-25, on a copy of production's data: an episode taken once, its show gone since, broke the whole list."""
+        c = connect_sqlite(self.db)
+        with c:
+            c.execute('INSERT INTO genre_to_podcast (podcast_id, genre_id) VALUES (777, 3)')  # left behind by an old show
+            c.execute('DELETE FROM user_channel_cs WHERE user_telegram_id=?', (ANN,))
+            self._follow(c, ANN, 777)
+        c.close()
+        catalogue.forget()
+        found = feed.look(ME, 'en', MONDAY, self.db).new
+        self.assertEqual(len(found), feed.FIRST)
+        self.assertTrue(all(card.because is None for card in found))
+
+    def _audience(self, show, language, count):
+        c = connect_sqlite(self.db)
+        with c:
+            for person in range(count):
+                c.execute('INSERT INTO users (telegramId, lang) VALUES (?,?)', (70000 + 100 * show + person, language))
+                self._follow(c, 70000 + 100 * show + person, show)
+        c.close()
+        catalogue.forget()
+
+    def test_a_show_of_another_language_is_for_who_follows_that_language(self):
+        self._audience(30, 'de', 50)  # loved by Germans, and followed by a few with Telegram in English
+        self._audience(31, 'de', 50)
+        said = [row.show_id for row in feed.look(ME, 'en', MONDAY, self.db).new]
+        self.assertFalse({30, 31} & set(said))
+        self.follow(30)
+        while feed.pick_more(ME, 'en', MONDAY, self.db):
+            pass
+        self.assertIn(31, [row['show_id'] for row in storage.rows_of(ME, self.db)])
+
+    def test_a_delicate_show_is_for_who_follows_one(self):
+        c = connect_sqlite(self.db)
+        with c:
+            c.execute("INSERT INTO genres (id, name) VALUES (99, 'Sexuality')")
+            c.executemany('INSERT INTO genre_to_podcast (podcast_id, genre_id) VALUES (?, 99)', ((30,), (31,)))
+        c.close()
+        self._audience(30, 'en', 50)
+        self._audience(31, 'en', 50)
+        self.assertFalse({30, 31} & {row.show_id for row in feed.look(ME, 'en', MONDAY, self.db).new})
+        self.follow(30)
+        feed.pick_more(ME, 'en', MONDAY, self.db)
+        self.assertIn(31, [row['show_id'] for row in storage.rows_of(ME, self.db)])
+
+    def test_a_show_gone_since_the_shelf_was_read(self):
+        catalogue.shelf(self.db)  # kept for an hour
+        c = connect_sqlite(self.db)
+        with c:
+            c.execute('DELETE FROM channels WHERE id BETWEEN 2 AND 20')
+        c.close()
+        found = feed.look(ME, 'en', MONDAY, self.db).new
+        self.assertTrue(found and all(card.show_id > 20 or card.show_id == 1 for card in found))
+        storage.add(ME, [(5, 'popular', None)], 'mix1', MONDAY, self.db)  # chosen, then gone before it was kept
+        self.assertNotIn(5, [row['show_id'] for row in storage.rows_of(ME, self.db)])
+
     def test_two_requests_at_once_add_once(self):
         import threading
         looks = [threading.Thread(target=feed.look, args=(ME, 'en', MONDAY, self.db)) for _ in range(4)]
