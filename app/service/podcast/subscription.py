@@ -88,7 +88,9 @@ def add_sub_rss(
     if additional_info is None:
         additional_info = {}
 
-    root = get_rss_root(rss_link)
+    # who follows has just had the page open: its copy (feed_cache), not the whole feed once more. A host that gives
+    # its feed in 21 s made "Subscribe" wait as long (2026-12-25). An episode out since that copy comes by the circle
+    root = get_rss_root(rss_link, cached=True)
     if root is False:
         logger.warn("mainf/addSub unsuccessful")
         return None, None

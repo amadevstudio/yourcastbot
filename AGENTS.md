@@ -802,8 +802,9 @@ episodes, ~2 s for a slow host.
   A copy checked in the last 5 minutes is read from disk; an older one is
   asked for with its ETag (304: read from disk; changed: that one download
   replaces it). Any uncached full fetch of the feed (the updater found a new
-  version, a manual refresh, feed recovery) drops the copy, so a new episode
-  is never hidden behind it. The updater and recovery never read the copy.
+  version, a manual refresh, feed recovery) takes the copy's place (`feed_cache.renew`, only of a feed somebody opened), so a
+  new episode is never hidden behind it and is not downloaded again. Following reads the copy too (`add_sub_rss`): a host that
+  gives its 0.4 MB in 21 s made "Subscribe" and then "Get in Telegram" wait as long each (2026-12-25). The updater and recovery never read the copy.
   At most 300 MB, least recently used first, and only while the disk keeps
   512 MB + room for episode downloads.
 - A cover Telegram refuses (`failed to get HTTP URL content`, cdn.mave.digital
