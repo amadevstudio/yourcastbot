@@ -26,7 +26,8 @@ function FollowLimit({ open, onOpenChange }: { open: boolean; onOpenChange: (ope
   );
 }
 
-export function FollowButton({ show, followed }: { show: ShowCard; followed: boolean }) {
+/** Follow or leave a show, whatever button asks. `onChange`: for a list whose own answer does not say who is followed. */
+function useFollow(show: ShowCard, followed: boolean, onChange?: (followed: boolean) => void) {
   const { t } = useText();
   const { data: me } = useMe();
   const queries = useQueryClient();
@@ -42,6 +43,7 @@ export function FollowButton({ show, followed }: { show: ShowCard; followed: boo
       if (result === "limit") return setLimit(true);
       if (result === "failed") return void toast.error(t("followFailed"));
       const now = result === "added";
+      onChange?.(now);
       queries.setQueryData<ShowPage>(["show", show.show_key], (page) => page && { ...page, followed: now });
       queries.setQueriesData<EpisodePage>({ queryKey: ["episode", show.show_key] }, (page) => page && { ...page, followed: now });
       void queries.invalidateQueries({ queryKey: ["show", show.show_key] }); // the chat's choices come and go with it
@@ -49,19 +51,54 @@ export function FollowButton({ show, followed }: { show: ShowCard; followed: boo
     },
     onError: (error) => toast.error(problem(error)),
   });
+  return {
+    button: {
+      "aria-pressed": followed,
+      "aria-busy": change.isPending,
+      disabled: change.isPending,
+      onClick: () => (me?.signed_in ? change.mutate() : askSignIn()),
+    },
+    dialog: <FollowLimit open={limit} onOpenChange={setLimit} />,
+  };
+}
+
+export function FollowButton({
+  show,
+  followed,
+  size,
+  look = "brand",
+  onChange,
+}: {
+  show: ShowCard;
+  followed: boolean;
+  size?: "sm";
+  look?: "brand" | "plain";
+  onChange?: (followed: boolean) => void;
+}) {
+  const { t } = useText();
+  const { button, dialog } = useFollow(show, followed, onChange);
   return (
     <>
-      <Button
-        look={followed ? "outline" : "brand"}
-        aria-pressed={followed}
-        aria-busy={change.isPending}
-        disabled={change.isPending}
-        onClick={() => (me?.signed_in ? change.mutate() : askSignIn())}
-      >
+      <Button size={size} look={followed ? "outline" : look} {...button}>
         {followed ? <Check /> : <Plus />}
         {followed ? t("following") : t("follow")}
       </Button>
-      <FollowLimit open={limit} onOpenChange={setLimit} />
+      {dialog}
+    </>
+  );
+}
+
+/** The same as a mark on a cover. */
+export function FollowPlus({ show }: { show: ShowCard }) {
+  const { t } = useText();
+  const [followed, setFollowed] = useState(false);
+  const { button, dialog } = useFollow(show, followed, setFollowed);
+  return (
+    <>
+      <Button size="icon" look={followed ? "plain" : "brand"} aria-label={`${followed ? t("following") : t("follow")}: ${show.title}`} {...button}>
+        {followed ? <Check /> : <Plus />}
+      </Button>
+      {dialog}
     </>
   );
 }

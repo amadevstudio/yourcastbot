@@ -2,7 +2,7 @@ from typing import TypedDict, Callable, Literal, Dict, Optional, Required
 
 from app.controller.builders import welcomeModule, menuModule, subsModule, searchModule, podcastModule, recsModule, \
     helpModule, channelModule, topModule, adminModule, settingsModule, summaryModule, episodeTextModule, \
-    showAskModule, whySurveyModule, planGrantModule, studioModule
+    showAskModule, recommendModule, whySurveyModule, planGrantModule, studioModule
 from app.jobs import podcastsUpdater
 from app.routes.routes_list import AvailableCommands, AvailableRoutes, AvailableActions
 from app.routes.ptypes import ControllerParams
@@ -59,7 +59,7 @@ class RouteMap:
             'method': menuModule.send_menu_message,
             'available_from': ['command', 'call'],
             'routes': ['subs', 'search', 'another', 'update', 'botSub', 'help', 'addChByRss', 'myTgChannels', 'setts',
-                       'studio'],
+                       'studio', recommendModule.FOR_YOU],
         },
 
         'search': {
@@ -83,7 +83,7 @@ class RouteMap:
         'podcast': {
             'method': podcastModule.channel_query,
             'available_from': ['call'],
-            'routes': ['recs', ai_show_ask.ACTION],
+            'routes': ['recs', ai_show_ask.ACTION, recommendModule.SIMILAR],
             'actions': {
                 'subscription': {
                     'method': podcastModule.switch_subscription
@@ -159,6 +159,20 @@ class RouteMap:
             'method': showAskModule.show_ask_route,
             'available_from': ['call', 'message'],
             'waits_for_input': True,
+        },
+
+        # Podcasts advised to the person: the menu's row, and the ones like a podcast on its page
+        recommendModule.FOR_YOU: {
+            'method': recommendModule.open_for_you,
+            'available_from': ['call'],
+            'actions': {
+                recommendModule.MORE: {'method': recommendModule.pick_more},
+                recommendModule.HIDE: {'method': recommendModule.hide},
+            },
+        },
+        recommendModule.SIMILAR: {
+            'method': recommendModule.open_similar,
+            'available_from': ['call'],
         },
 
         # "What stops you from taking a plan?": a reason's button, then the user's text

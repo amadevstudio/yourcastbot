@@ -446,6 +446,12 @@ def construct_channel_message(chat_id, language_code, channel_data=None) -> list
     if in_app:
         channel_actions.append([in_app])
 
+    # Shows like this one (recommendModule): whoever has just chosen is ready to choose one more
+    from app.controller.builders.recommendModule import similar_row
+    alike = similar_row(chat_id, channel_data, language_code)
+    if alike:
+        channel_actions.append(alike)
+
     # Questions about the whole show (app/service/ai/show_ask.py), while AI summaries are on
     from app.service.ai import summary as ai_summary
     if ai_summary.enabled():

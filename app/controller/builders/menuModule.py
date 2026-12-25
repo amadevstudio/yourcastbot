@@ -80,6 +80,12 @@ def construct_menu_message(language_code, chat_id) -> list[MessageStructuresInte
         'callback_data': "{\"tp\": \"subs\", \"p\": 1}"}
     ])
 
+    # podcasts advised to this person (recommendModule), how many are new on the button
+    from app.controller.builders.recommendModule import menu_row
+    for_you = menu_row(chat_id, language_code)
+    if for_you:
+        menu_keyboard.append(for_you)
+
     # a podcast by a link (Apple Podcasts: a show or an episode; RSS) or an OPML file: a row of its own
     menu_keyboard.append([
         {'text': get_message("add_by_rss", language_code), 'callback_data': "{\"tp\": \"addChByRss\"}"}])

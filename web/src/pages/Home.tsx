@@ -1,11 +1,13 @@
 import { useQuery } from "@tanstack/react-query";
 import { Search } from "lucide-react";
 import { Link } from "react-router-dom";
+import { AdviceShelf } from "@/components/Advice";
 import { EpisodeCardRow } from "@/components/EpisodeRow";
 import { GridBones, Problem, Section, ShowGrid } from "@/components/parts";
 import { Button } from "@/components/ui/button";
 import { useText } from "@/i18n";
 import { api } from "@/lib/api";
+import { useAdvice } from "@/lib/advice";
 import { useLibrary } from "@/lib/library";
 import { guestPlace, trackOfListening } from "@/lib/player";
 import { useMe } from "@/lib/session";
@@ -16,6 +18,8 @@ export function Home() {
   const signedIn = me?.signed_in === true;
   const listening = useQuery({ queryKey: ["progress"], queryFn: api.progress, enabled: signedIn, staleTime: 0 });
   const library = useLibrary();
+  const advice = useAdvice().data;
+  const advised = advice?.open ? [...advice.new, ...advice.seen].slice(0, 12) : [];
   const popular = useQuery({ queryKey: ["popular", language], queryFn: () => api.popular(language), staleTime: Infinity });
   const going = (listening.data ?? []).slice(0, 4).map((item) => ({
     ...item,
@@ -80,6 +84,18 @@ export function Home() {
               />
             ))}
           </ul>
+        </Section>
+      ) : null}
+      {advised.length ? (
+        <Section
+          title={t("forYou")}
+          action={
+            <Button asChild size="sm">
+              <Link to="/for-you">{t("seeAll")}</Link>
+            </Button>
+          }
+        >
+          <AdviceShelf items={advised} fresh={advice?.new.length} />
         </Section>
       ) : null}
       {popular.isPending ? (

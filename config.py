@@ -171,6 +171,14 @@ prepay_bundles = ((3, 10), (6, 15), (12, 25))
 # win-back after Relay stops: messages this many days after, and % off the first month (once per user)
 winback_after_days = (7, 30)
 winback_offer_discount = 30
+# Podcasts advised to people (app/service/recommend): who sees them ('off', 'creator', 'all') and how the shows are
+# chosen: the lists that are asked and what the word of each weighs (0: not asked). Name a new choice of weights or
+# lists in recommend_algorithm: every advice remembers what chose it, so the two can be compared on people.
+# Before a change: python scripts/recommend_check.py
+recommendations = 'creator'
+recommend_algorithm = 'mix1'
+recommend_weights = {'together': 1.0, 'genre': 0.5, 'popular': 0.5}
+
 # "what stops you from taking a plan?" goes to the chats due until this day, UTC (app/jobs/why_survey.py)
 why_survey_until = '2026-11-21'
 # the old accounts asked in all, 300 an hour: the pilot's 1000 (2026-11-07: 3% of those reached answered,

@@ -20,6 +20,8 @@ export type Answer = Schemas["Answer"];
 export type Questions = Schemas["Questions"];
 export type InChat = Schemas["InChat"];
 export type Top = Schemas["Top"];
+export type Advised = Schemas["Advised"];
+export type ForYou = Schemas["ForYou"];
 export type Genre = Schemas["Genre"];
 export type AiKind = "summary" | "transcript";
 export type AiChoices = Schemas["AiChoices"];
@@ -83,6 +85,11 @@ export const api = {
       `/shows/${key}/episodes?page=${page}&q=${encodeURIComponent(q)}&oldest_first=${oldestFirst}`,
     ),
   episode: (show: string, episode: string) => call<EpisodePage>("GET", episodePath(show, episode)),
+  similar: (key: string, lang: Language) => call<Advised[]>("GET", `/shows/${key}/similar?lang=${lang}`),
+  forYou: () => call<ForYou>("GET", "/for-you"),
+  pickMore: () => call<Schemas["Picked"]>("POST", "/for-you/more"),
+  adviceSeen: (shows: string[]) => call<void>("POST", "/for-you/seen", { shows }, true),
+  notInterested: (show: string) => call<void>("PUT", `/for-you/hidden/${show}`),
   library: () => call<Library>("GET", "/library"),
   follow: (key: string) => call<Schemas["FollowResult"]>("PUT", `/library/${key}`),
   followFeed: (url: string) => call<Schemas["FollowedFeed"]>("POST", "/library/feed", { url }),

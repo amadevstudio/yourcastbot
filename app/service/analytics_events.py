@@ -18,7 +18,8 @@ winback_sent {stage, offer}, payment {method, amount_cents, charged_cents,
 plan, months, offer, recurring}, summary_ready {cached, seconds},
 episode_delivered {mode: rec | circle, format} (one per user chat that got
 the audio: most listeners never tap, they get episodes; without it Amplitude
-saw them as gone). Each carries the user's running plan level as the user
+saw them as gone), advice_shown {place: for_you | similar | home, count}
+and advice_hidden {place} (podcasts advised, app/service/recommend). Each carries the user's running plan level as the user
 property `plan` (0: none), so any chart can be split by plan.
 """
 import math
@@ -32,9 +33,11 @@ REMINDER_SOURCE, PLAN_OFF_SOURCE, WINBACK_SOURCE = 'd3', 'po', 'wb'
 LIMIT_SOURCE = 'lim'  # the pay buttons under the free episode limit
 SURVEY_SOURCE = 'why'  # the offer under "what stops you from taking a plan?"
 GRANT_SOURCE = 'chn'  # the pay buttons under "free Bronze is off" (app/service/plan/channels.py)
+FOR_YOU_SOURCE, SIMILAR_SOURCE = 'fy', 'sim'  # advised podcasts (app/controller/builders/recommendModule.py)
 SOURCES = {DIGEST_SOURCE: 'digest', REMINDER_SOURCE: 'reminder', PLAN_OFF_SOURCE: 'plan_off',
            WINBACK_SOURCE: 'winback', LIMIT_SOURCE: 'free_limit', SURVEY_SOURCE: 'survey',
-           GRANT_SOURCE: 'channels_plan', 'st': 'studio', 'w': 'welcome', 'ad': 'delivery_offer'}
+           GRANT_SOURCE: 'channels_plan', 'st': 'studio', 'w': 'welcome', 'ad': 'delivery_offer',
+           FOR_YOU_SOURCE: 'for_you', SIMILAR_SOURCE: 'similar'}
 
 
 def _analytics():

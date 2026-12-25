@@ -848,6 +848,49 @@ def test_latest_without_a_chat():
     latest._refreshing.release()
 
 
+def test_for_you():
+    """Advised podcasts: the chat's list, the same as in the bot (the rules themselves: app/service/recommend/test_feed.py)."""
+    from app.service.recommend import catalogue, feed
+    from db import episodes, recommendations as people
+    guest, browser = Browser(), Browser()
+    fixture.person(config, 7850)
+    browser.sign_in('telegram', sub='fy', id=7850)
+    _assert(guest.get('/for-you').status_code == 401, "nobody's list for nobody")
+    for number in range(8):  # shows people follow, each with an episode; the last has no audio known yet
+        sql("INSERT INTO channels (id, itunes_id, name, last_date) VALUES (?,?,?,datetime('now'))", 900 + number, 800 + number, 'Advised %d' % number)
+        sql("INSERT INTO user_channel_cs (user_telegram_id, channel_id, notify) VALUES (?,?,1)", 79900 + number % 3, 900 + number)
+        episodes.remember('Fresh &amp; new', 'Advised', {'tp': 'rec', 'id': 900 + number, 'dh_n': 'abc%d_1' % number}, channel_id=900 + number,
+                          audio='https://cdn.example/%d.mp3' % number if number < 7 else None, latest_cursor='c')
+    for person in range(79900, 79903):
+        sql("INSERT INTO users (telegramId, lang) VALUES (?, 'en')", person)
+    catalogue.forget()
+    with patch.object(config, 'recommendations', 'off'):
+        _assert(browser.get('/for-you').json() == {'open': False, 'new': [], 'seen': []} and browser.get('/shows/i800/similar').json() == [],
+                "closed: no section")
+    with patch.object(config, 'recommendations', 'all'):
+        found = browser.get('/for-you').json()
+        first = found['new'][0]
+        _assert(found['open'] and len(found['new']) == feed.FIRST and not found['seen'], "the first visit: five new ones")
+        _assert(first['title'] == 'Fresh & new' and first['show']['image'].startswith('https://img.example/')
+                and first['audio'].startswith('https://cdn.example/') and first['reason'] == 'popular', "a cover, an episode to play, why")
+        _assert(feed.unseen(people.chat(7850)) == feed.FIRST, "asked for is not seen")
+        keys = [item['show']['show_key'] for item in found['new']]
+        browser.ask('POST', '/for-you/seen', {'shows': keys[:3]})
+        _assert(feed.unseen(people.chat(7850)) == feed.FIRST - 3, "what stood on the screen is: the bot's menu counts the same")
+        browser.ask('PUT', '/for-you/hidden/' + keys[0])
+        left = [item['show']['show_key'] for item in browser.get('/for-you').json()['new']]
+        _assert(left == keys[1:], "not interested: gone, the others where they were")
+        _assert(browser.ask('POST', '/for-you/more').json()['added'] > 0
+                and [item['show']['show_key'] for item in browser.get('/for-you').json()['new']][:len(left)] == left, "more, below those")
+        alike = [item['show']['show_key'] for item in browser.get('/shows/i%d/similar' % (800 + 5)).json()]
+        _assert(keys[0] not in alike and 'i805' not in alike, "similar ones: without itself and what is not wanted")
+        _assert(guest.get('/shows/i805/similar').status_code == 200, "a guest sees them too")
+        _assert(browser.ask('PUT', '/for-you/hidden/c900').status_code == 204
+                and browser.ask('POST', '/for-you/seen', {'shows': ['c900']}).status_code == 422, "a show by its feed is never here")
+    sql('DELETE FROM channels WHERE id BETWEEN 900 AND 907')
+    _assert(not people.rows_of(people.chat(7850)), "shows gone, their advice too")
+
+
 def test_leaving():
     fixture.person(config, 7700)
     browser = Browser()
