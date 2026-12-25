@@ -93,6 +93,8 @@ jobs:
           python3 db/test_channel_poll.py
           python3 db/test_listening.py
           python3 db/test_episodes.py
+          python3 app/service/recommend/test_recommend.py
+          python3 app/service/recommend/test_feed.py
           python3 db/test_activity.py
           python3 app/jobs/test_digest_episodes.py
           python3 lib/net/test_enclosure.py
@@ -146,6 +148,7 @@ jobs:
           python3 tools/botsim/test_click_pack.py
           python3 tools/botsim/test_ai_once.py
           python3 tools/botsim/test_share_link.py
+          python3 tools/botsim/test_recommendations.py
           python3 tools/botsim/test_first_screen.py
           python3 tools/botsim/test_search_episodes.py
           python3 db/test_studio.py

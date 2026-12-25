@@ -75,6 +75,8 @@ def boot(database: Optional[str] = None, network: bool = True, ai: str = 'fake',
 
     import config
     config.db_path = database
+    from db.migrate import migrate
+    migrate(database)  # as main.py does before the roles start; a copy of a real database is brought up to the code too
     config.maintenance = False
     # feed copies and episode downloads go under work_dir: a scratch one, not the checkout
     scratch = tempfile.mkdtemp(prefix='botsim_work_')
