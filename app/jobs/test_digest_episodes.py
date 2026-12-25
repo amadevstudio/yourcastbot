@@ -10,7 +10,7 @@ from unittest.mock import patch
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
 from app.i18n.listening import LANGUAGES, ROWS
 from app.i18n.messages import get_message
-from db import listening
+from db import episodes, listening
 
 
 class DigestMessage(unittest.TestCase):
@@ -34,7 +34,8 @@ class DigestMessage(unittest.TestCase):
         self.addCleanup(p.stop)
         c = listening.connect(self.db)
         with c:
-            c.executescript('CREATE TABLE user_channel_cs(user_telegram_id INTEGER,channel_id INTEGER,notify INTEGER);'
+            c.executescript('CREATE TABLE channels(id INTEGER PRIMARY KEY);INSERT INTO channels VALUES(17);'
+                            'CREATE TABLE user_channel_cs(user_telegram_id INTEGER,channel_id INTEGER,notify INTEGER);'
                             'INSERT INTO user_channel_cs VALUES(101,17,1);')
         c.close()
 
@@ -42,8 +43,8 @@ class DigestMessage(unittest.TestCase):
         self.tmp.cleanup()
 
     def test_digest_content_and_existing_payment_and_mute_controls(self):
-        listening.remember('Episode <i>one</i> &amp; two', 'Show',
-                           {'tp':'rec','id':17,'dh_n':'abcdef_99'}, self.db, channel_id=17, cursor='c')
+        episodes.remember('Episode <i>one</i> &amp; two', 'Show',
+                           {'tp':'rec','id':17,'dh_n':'abcdef_99'}, self.db, channel_id=17, latest_cursor='c')
         listening.flag_digest([101], 17, 'c', self.db)
         entry = listening.digest(101, self.db)[0]
         for lang in LANGUAGES:
@@ -62,8 +63,8 @@ class DigestMessage(unittest.TestCase):
 
     def test_a_made_summary_shows_its_gist(self):
         from db import ai
-        listening.remember('Episode one', 'Show', {'tp': 'rec', 'id': 17, 'dh_n': 'abcdef_9'},
-                           self.db, channel_id=17, cursor='c')
+        episodes.remember('Episode one', 'Show', {'tp': 'rec', 'id': 17, 'dh_n': 'abcdef_9'},
+                           self.db, channel_id=17, latest_cursor='c')
         listening.flag_digest([101], 17, 'c', self.db)
         entry = listening.digest(101, self.db)[0]
         self.assertNotIn('📝', self.digest_message([entry], 'en')['text'], "no summary made: nothing new")
@@ -79,8 +80,8 @@ class DigestMessage(unittest.TestCase):
             self.assertNotIn('📝', self.digest_message([entry], 'en')['text'], "a failing lookup never fails the digest")
 
     def test_episodes_first_then_relay_and_offer(self):
-        listening.remember('Episode one', 'Show', {'tp': 'rec', 'id': 17, 'dh_n': 'abcdef_9'},
-                           self.db, channel_id=17, cursor='c')
+        episodes.remember('Episode one', 'Show', {'tp': 'rec', 'id': 17, 'dh_n': 'abcdef_9'},
+                           self.db, channel_id=17, latest_cursor='c')
         listening.flag_digest([101], 17, 'c', self.db)
         entry = listening.digest(101, self.db)[0]
         offer_row = [{'text': 'offer', 'callback_data': {'tp': 'bs_stars_pay', 'o': 'wb', 's': 'd'}}]
@@ -108,8 +109,8 @@ class DigestMessage(unittest.TestCase):
             get_message('youHaveNewEpisodes', 'en')), "no episodes to lead with: the generic text")
 
     def test_listen_buttons_share_rows(self):
-        listening.remember('Episode', 'Show', {'tp': 'rec', 'id': 17, 'dh_n': 'abcdef_9'},
-                           self.db, channel_id=17, cursor='c')
+        episodes.remember('Episode', 'Show', {'tp': 'rec', 'id': 17, 'dh_n': 'abcdef_9'},
+                           self.db, channel_id=17, latest_cursor='c')
         listening.flag_digest([101], 17, 'c', self.db)
         entry = dict(listening.digest(101, self.db)[0])
         entries = [dict(entry, show_name='Show %d' % i) for i in range(5)]

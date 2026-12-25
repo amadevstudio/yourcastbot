@@ -23,6 +23,7 @@ from pydantic import BaseModel, Field
 from starlette.middleware.gzip import GZipMiddleware
 
 import config
+from app.controller.types_helpers.recs import rec_callback_data_identifier
 from app.i18n.messages import get_language
 from app.service import analytics_events
 from app.service.ai import preferences, summary
@@ -30,6 +31,7 @@ from app.service.plan import entitlements, features
 from app.web import ask, latest, library, links, rich, shows, signin, top
 from app.web.site import Site, at_host, for_browser, local_path, parse_all
 from app.web.throttle import Throttle, address_key
+from db import episodes
 from db import web as storage
 from lib.tools.logger import logger
 
@@ -681,9 +683,25 @@ def episode_page(key: ShowKey, episode_id: EpisodeId, who: Anyone) -> EpisodePag
     show, episode = _episode(who, key, episode_id)
     progress = storage.show_progress(who.account['id'], key) if who.account else {}
     after = shows.next_after(show, episode.id)
+    if who.account:  # a guest's visits (and every crawler's) leave no rows
+        _remember_opened(show, episode)
     return EpisodePage(**_episode_card(show, episode, progress), show=ShowCard(**_show_card(show)),
                        followed=_followed(who, key), description=rich.paragraphs(episode.description),
                        next=after.id if after else None, share=links.episode(show, episode.id))
+
+
+def _remember_opened(show, episode):
+    """An opened episode is one the product has to do with (db/episodes.py), an old one too. Never fails the page."""
+    if episode.id.startswith('apple-'):
+        return
+    try:
+        channel = show.channel
+        episodes.remember(
+            episode.title, show.title, rec_callback_data_identifier(channel['id'], channel['itunes_id'], 'itunes', episode.id, 1),
+            channel_id=channel['id'], published=episode.published or None, seconds=episode.seconds, audio=episode.audio,
+            image=episode.image or None)
+    except Exception as e:
+        logger.warn('web, opened episode:', type(e).__name__, e)
 
 
 @api.get('/library')

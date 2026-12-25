@@ -29,16 +29,17 @@ def walk(sim, chat):
     from app.jobs import digest_watcher
     from app.service.payment import starsPaymentModule as stars
     from app.service.plan import entitlements
-    from db import listening
+    from db import episodes, listening
 
     user = sim.BotSim(chat, 'en')
     assert not user.send('/start').errors
     conn = sqlite3.connect(config.db_path)
+    conn.execute("INSERT OR IGNORE INTO channels(id, name) VALUES (17, 'A show')")
     conn.execute("INSERT INTO user_channel_cs(user_telegram_id,channel_id,notify) VALUES (?,17,1)", (chat,))
     conn.execute("UPDATE users SET nosub_digest_sent_at = '2026-01-01 00:00:00' WHERE telegramId = ?", (chat,))
     conn.commit()
-    listening.remember('Episode one', 'A show', {'tp': 'rec', 'id': 17, 'dh_n': 'abcdef_9'},
-                       config.db_path, channel_id=17, cursor='c')
+    episodes.remember('Episode one', 'A show', {'tp': 'rec', 'id': 17, 'dh_n': 'abcdef_9'},
+                       config.db_path, channel_id=17, latest_cursor='c')
     listening.flag_digest([chat], 17, 'c', config.db_path)
 
     result = []

@@ -1,70 +1,39 @@
-"""Episode references for the weekly digest.
+"""Episodes waiting in the weekly digest, one per show and chat.
 
 No audio cache: "Listen" in a digest is the ordinary rec button and its
-delivery policy. Snapshots nothing refers to expire in 90 days.
+delivery policy. The episodes are rows of db/episodes.py; a digest row keeps
+its episode there, and leaves with it, with its show, or in 90 days.
 """
-import json
-import sqlite3
 import threading
 import time
 import uuid
 
 from config import db_path
-from db.connection import connect_sqlite
+from db import episodes
 
 _ready = set()
 _lock = threading.Lock()
 SCHEMA = '''
-CREATE TABLE IF NOT EXISTS listening_episodes (
-    id INTEGER PRIMARY KEY, source TEXT NOT NULL, episode_hash TEXT NOT NULL,
-    title TEXT NOT NULL, show_name TEXT NOT NULL, callback_json TEXT NOT NULL,
-    seen_at REAL NOT NULL, UNIQUE(source,episode_hash)
-);
-CREATE TABLE IF NOT EXISTS channel_episode (
-    channel_id INTEGER PRIMARY KEY, episode_id INTEGER NOT NULL, episode_cursor TEXT NOT NULL
-);
 CREATE TABLE IF NOT EXISTS digest_episodes (
-    user_telegram_id INTEGER NOT NULL, channel_id INTEGER NOT NULL, episode_id INTEGER NOT NULL,
+    user_telegram_id INTEGER NOT NULL,
+    channel_id INTEGER NOT NULL REFERENCES channels(id) ON DELETE CASCADE,
+    episode_id INTEGER NOT NULL REFERENCES episodes(id) ON DELETE CASCADE,
     revision TEXT NOT NULL, created_at REAL NOT NULL,
     PRIMARY KEY(user_telegram_id,channel_id)
 );
+CREATE INDEX IF NOT EXISTS digest_episodes_episode ON digest_episodes(episode_id);
+CREATE INDEX IF NOT EXISTS digest_episodes_channel ON digest_episodes(channel_id);
 '''
 
 
 def connect(database=None):
     database = db_path if database is None else database
-    c = connect_sqlite(database)
-    c.row_factory = sqlite3.Row
+    c = episodes.connect(database)
     with _lock:
         if database not in _ready or database == ':memory:':
             c.executescript(SCHEMA)
             _ready.add(database)
     return c
-
-
-def remember(title, show_name, callback, database=None, channel_id=None, cursor=None):
-    """Callbacks contain only a podcast identifier and hash/position, never arbitrary URLs."""
-    source = ('id:' + str(callback['id']) if callback.get('id') is not None
-              else 'itunes:' + str(callback['iid']))
-    episode_hash = callback['dh_n'].split('_')[0]
-    c = connect(database)
-    try:
-        with c:
-            c.execute('INSERT INTO listening_episodes '
-                '(source,episode_hash,title,show_name,callback_json,seen_at) VALUES (?,?,?,?,?,?) '
-                'ON CONFLICT(source,episode_hash) DO UPDATE SET title=excluded.title,'
-                'show_name=excluded.show_name,callback_json=excluded.callback_json,seen_at=excluded.seen_at',
-                (source, episode_hash, str(title)[:1000], str(show_name)[:500],
-                 json.dumps(callback, separators=(',', ':')), time.time()))
-            row = c.execute('SELECT id FROM listening_episodes WHERE source=? AND episode_hash=?',
-                            (source, episode_hash)).fetchone()
-            if channel_id is not None and cursor is not None:
-                c.execute('INSERT INTO channel_episode VALUES (?,?,?) ON CONFLICT(channel_id) '
-                          'DO UPDATE SET episode_id=excluded.episode_id,episode_cursor=excluded.episode_cursor',
-                          (channel_id, row['id'], cursor))
-            return row['id']
-    finally:
-        c.close()
 
 
 def flag_digest(chat_ids, channel_id, cursor, database=None):
@@ -89,7 +58,7 @@ def digest(chat_id, database=None):
     try:
         # Re-read subscriptions/notify at send time: an opt-out must take effect.
         return [dict(r) for r in c.execute('SELECT e.*,d.channel_id,d.revision '
-            'FROM digest_episodes d JOIN listening_episodes e ON e.id=d.episode_id '
+            'FROM digest_episodes d JOIN episodes e ON e.id=d.episode_id '
             'JOIN user_channel_cs s ON s.channel_id=d.channel_id AND s.user_telegram_id=d.user_telegram_id '
             'WHERE d.user_telegram_id=? AND s.notify=1 ORDER BY d.created_at DESC,d.channel_id LIMIT 5',
             (chat_id,))]
@@ -109,6 +78,8 @@ def has_digest(chat_id, database=None):
 
 def ack_digest(chat_id, entries, database=None):
     """A newly queued episode survives ACK of an older snapshot sent concurrently."""
+    if not entries:
+        return
     c = connect(database)
     try:
         with c:
@@ -119,13 +90,12 @@ def ack_digest(chat_id, entries, database=None):
 
 
 def prune(database=None, now=None):
-    cutoff = (time.time() if now is None else now) - 90 * 86400
+    """Old digest rows first: an episode they held may leave right after."""
+    cutoff = (time.time() if now is None else now) - episodes.KEEP_DAYS * 86400
     c = connect(database)
     try:
         with c:
             c.execute('DELETE FROM digest_episodes WHERE created_at<?', (cutoff,))
-            c.execute('DELETE FROM listening_episodes WHERE seen_at<? '
-                'AND NOT EXISTS(SELECT 1 FROM channel_episode e WHERE e.episode_id=listening_episodes.id) '
-                'AND NOT EXISTS(SELECT 1 FROM digest_episodes d WHERE d.episode_id=listening_episodes.id)', (cutoff,))
     finally:
         c.close()
+    episodes.prune(database, now)

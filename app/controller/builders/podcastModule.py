@@ -27,6 +27,7 @@ from lib.tools.logger import logger
 from app.i18n.messages import get_message, emojiCodes, standartSymbols
 from app.repository.storage import storage
 from config import (db_path, noPhoto, botName, max_subscriptions_without_tariff)
+from db import tg_files
 from db.sqliteAdapter import SQLighter
 from app.routes.ptypes import ControllerParams
 
@@ -137,21 +138,37 @@ def channel_query(data: ControllerParams):
 
     ch_msg = construct_channel_message(data['chat_id'], data['language_code'], podcast_data)
     cover = ch_msg[1].get('image')
+    try:
+        render_page(data['chat_id'], ch_msg, cover)
+    finally:
+        tie_cover((podcast_data or {}).get('id'), cover)  # Back to a page of its saved state: no fresh data
 
+
+def tie_cover(channel_id, cover):
+    """Telegram's file of the cover, kept by the send above, belongs to this show. Never fails the page."""
+    if not channel_id or not cover_service.is_url(cover):
+        return
+    try:
+        tg_files.cover_of(channel_id, cover)
+    except Exception as e:
+        logger.warn("cover's show:", channel_id, e)
+
+
+def render_page(chat_id, ch_msg, cover):
     # A cover Telegram refused before: no second wait for its refusal, we upload it ourselves
     if cover_service.known_unreachable(cover):
-        render_with_uploaded_cover(data['chat_id'], ch_msg, cover)
+        render_with_uploaded_cover(chat_id, ch_msg, cover)
         return
 
     try:
-        render_messages(data['chat_id'], ch_msg)
+        render_messages(chat_id, ch_msg)
     except Exception as e:
         # If telegram can't fetch the cover, keep the menu alive: the keyboard lives on the image
         # message, so without this fallback the user is left with a description and no buttons
         if media_fetch_failed(e):
             logger.warn("Podcast cover is unreachable for telegram:", cover, "|", e)
             cover_service.mark_unreachable(cover)
-            render_with_uploaded_cover(data['chat_id'], ch_msg, cover)
+            render_with_uploaded_cover(chat_id, ch_msg, cover)
 
         else:
             raise e

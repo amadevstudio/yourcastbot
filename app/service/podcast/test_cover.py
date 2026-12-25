@@ -19,6 +19,7 @@ if _ROOT not in sys.path:
     sys.path.insert(0, _ROOT)
 
 from app.repository.storage import telegram_cache  # noqa: E402
+from db.connection import connect_sqlite  # noqa: E402
 from app.service.podcast import cover  # noqa: E402
 
 URL = 'https://cdn.example/covers/show.png'
@@ -380,6 +381,10 @@ def main():
     with tempfile.TemporaryDirectory() as tmp:
         saved = telegram_cache.db_path
         telegram_cache.db_path = os.path.join(tmp, 'cache.sqlite')
+        shows = connect_sqlite(telegram_cache.db_path)
+        with shows:  # a cover belongs to a show (db/tg_files.py)
+            shows.execute('CREATE TABLE channels (id INTEGER PRIMARY KEY)')
+        shows.close()
         try:
             test_marks()
             test_page(telegram_cache.db_path)
