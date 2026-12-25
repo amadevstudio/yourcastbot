@@ -13,7 +13,8 @@ import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
 import { useText } from "@/i18n";
 import { api, type InChat as Choice, type ShowPage } from "@/lib/api";
-import { useSettings } from "@/lib/session";
+import { knownShow } from "@/lib/known";
+import { queries, useSettings } from "@/lib/session";
 import { buzz } from "@/lib/telegram";
 import { cn } from "@/lib/utils";
 
@@ -113,6 +114,36 @@ function InChat({ show, choice }: { show: ShowPage; choice: Choice }) {
   );
 }
 
+/** Some hosts give their feed for half a minute: what the list before said of the show is there at once. */
+function Opening({ show }: { show: string }) {
+  const [card] = useState(() => knownShow(queries, show));
+  return (
+    <div className="space-y-8">
+      <div className="flex flex-col gap-6 sm:flex-row sm:items-end">
+        {card ? <Cover src={card.image} className="w-40 rounded-lg sm:w-48" /> : <Bone className="size-40 sm:size-48" />}
+        <div className="min-w-0 flex-1">
+          {card ? (
+            <>
+              <h1 dir="auto" className="name text-3xl leading-tight font-bold text-balance">
+                {card.title}
+              </h1>
+              {card.author ? (
+                <p dir="auto" className="name mt-1 text-lg text-ink-soft">
+                  {card.author}
+                </p>
+              ) : null}
+              <Bone className="mt-4 h-11 w-44 rounded-full" />
+            </>
+          ) : (
+            <Bone className="h-32" />
+          )}
+        </div>
+      </div>
+      <RowBones />
+    </div>
+  );
+}
+
 export function Show() {
   const { t, language } = useText();
   const { show: key = "" } = useParams();
@@ -121,16 +152,7 @@ export function Show() {
   const page = useQuery({ queryKey: ["show", key], queryFn: () => api.show(key) });
   // kept while the page is open: a show followed from the shelf stays there with its tick
   const alike = useQuery({ queryKey: ["similar", key, language], queryFn: () => api.similar(key, language), enabled: page.isSuccess, staleTime: Infinity });
-  if (page.isPending)
-    return (
-      <div className="space-y-8">
-        <div className="flex gap-6">
-          <Bone className="size-32 sm:size-48" />
-          <Bone className="h-32 flex-1" />
-        </div>
-        <RowBones />
-      </div>
-    );
+  if (page.isPending) return <Opening show={key} />;
   if (page.isLoadingError) return <Problem error={page.error} retry={() => void page.refetch()} />;
   const show = page.data;
   const words = show.description.flat().reduce((sum, span) => sum + span.text.length, 0);

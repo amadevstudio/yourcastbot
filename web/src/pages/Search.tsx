@@ -8,7 +8,7 @@ import { More, useParts } from "@/components/More";
 import { Cover, GridBones, Notice, Problem, Section, ShowGrid } from "@/components/parts";
 import { Button } from "@/components/ui/button";
 import { useText } from "@/i18n";
-import { api, type ShowCard } from "@/lib/api";
+import { api, type FoundEpisode, type ShowCard } from "@/lib/api";
 import { cn } from "@/lib/utils";
 
 const PAUSE = 400; // a search goes once the typing stops
@@ -19,6 +19,34 @@ function FoundShows({ shows }: { shows: ShowCard[] }) {
     <>
       <ShowGrid shows={shown} />
       {more ? <More onMore={more} /> : null}
+    </>
+  );
+}
+
+const FEW = 3; // on a phone; a wide screen has two in a row, so one more there
+
+/** The first few: the shows under them are what most came for. The rest by a tap, in place. */
+function FoundEpisodes({ episodes, few }: { episodes: FoundEpisode[]; few: boolean }) {
+  const { t } = useText();
+  const [all, setAll] = useState(!few || episodes.length <= FEW);
+  return (
+    <>
+      <ul className={cn("grid grid-cols-1 gap-3 md:grid-cols-2", !all && "max-md:[&>:nth-child(n+4)]:hidden")}>
+        {(all ? episodes : episodes.slice(0, FEW + 1)).map((item) => (
+          <EpisodeCardRow
+            key={item.episode}
+            to={`/show/${item.show_key}/${item.episode}`}
+            title={item.title}
+            showTitle={item.show_title}
+            image={item.image}
+          />
+        ))}
+      </ul>
+      {all ? null : (
+        <div className={cn("mt-4 flex justify-center", episodes.length === FEW + 1 && "md:hidden")}>
+          <Button onClick={() => setAll(true)}>{t("showMore")}</Button>
+        </div>
+      )}
     </>
   );
 }
@@ -106,17 +134,7 @@ export function Search() {
           <>
             {data.episodes.length ? (
               <Section title={t("episodes")}>
-                <ul className="grid grid-cols-1 gap-3 md:grid-cols-2">
-                  {data.episodes.slice(0, 6).map((item) => (
-                    <EpisodeCardRow
-                      key={item.episode}
-                      to={`/show/${item.show_key}/${item.episode}`}
-                      title={item.title}
-                      showTitle={item.show_title}
-                      image={item.image}
-                    />
-                  ))}
-                </ul>
+                <FoundEpisodes key={asked} episodes={data.episodes} few={data.shows.length > 0} />
               </Section>
             ) : null}
             {data.shows.length ? (
