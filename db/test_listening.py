@@ -6,7 +6,7 @@ import time
 import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from db import listening
+from db import episodes, listening
 
 
 class ListeningTest(unittest.TestCase):
@@ -15,7 +15,8 @@ class ListeningTest(unittest.TestCase):
         self.db = os.path.join(self.tmp.name, 'test.sqlite')
         c = listening.connect(self.db)
         with c:
-            c.executescript('CREATE TABLE user_channel_cs(user_telegram_id INTEGER,'
+            c.executescript('CREATE TABLE channels(id INTEGER PRIMARY KEY);INSERT INTO channels VALUES(17);'
+                           'CREATE TABLE user_channel_cs(user_telegram_id INTEGER,'
                            'channel_id INTEGER,notify INTEGER);'
                            'INSERT INTO user_channel_cs VALUES(101,17,1),(102,17,0);')
         c.close()
@@ -24,8 +25,8 @@ class ListeningTest(unittest.TestCase):
         self.tmp.cleanup()
 
     def episode(self, key='aaa', cursor='cursor'):
-        return listening.remember('A &amp; B <b>episode</b>', 'Test show',
-            {'tp':'rec','id':17,'dh_n':key + '_12'}, self.db, channel_id=17, cursor=cursor)
+        return episodes.remember('A &amp; B <b>episode</b>', 'Test show',
+            {'tp':'rec','id':17,'dh_n':key + '_12'}, self.db, channel_id=17, latest_cursor=cursor)
 
     def test_prune_keeps_what_a_channel_or_digest_still_refers_to(self):
         old = self.episode()
@@ -36,7 +37,7 @@ class ListeningTest(unittest.TestCase):
         # the digest row itself is older than 90 days: gone, and its episode with it
         self.assertFalse(listening.has_digest(101, self.db))
         c = listening.connect(self.db)
-        ids = [r[0] for r in c.execute('SELECT id FROM listening_episodes')]
+        ids = [r[0] for r in c.execute('SELECT id FROM episodes')]
         c.close()
         self.assertEqual(ids, [latest])
         self.assertNotIn(old, ids)

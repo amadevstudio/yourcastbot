@@ -259,7 +259,7 @@ def chat_shows(chat_id, database=None) -> list[dict]:
 
 
 def latest_episodes(show_keys, limit, database=None) -> list[dict]:
-    """The newest episode the bot's updater saw of each of these shows (db/listening.py), newest first."""
+    """The newest episode the bot's updater saw of each of these shows (db/episodes.py), newest first."""
     keys = list(show_keys)[:900]  # SQLite's 999 variables
     if not keys:
         return []
@@ -268,7 +268,7 @@ def latest_episodes(show_keys, limit, database=None) -> list[dict]:
     return _rows(
         "SELECT CASE WHEN ch.itunes_id THEN 'i' || ch.itunes_id ELSE 'c' || ch.id END show_key, e.episode_hash episode, "
         "e.title, ch.name show_title, ch.last_date published FROM channel_episode ce "
-        "JOIN listening_episodes e ON e.id = ce.episode_id JOIN channels ch ON ch.id = ce.channel_id "
+        "JOIN episodes e ON e.id = ce.episode_id JOIN channels ch ON ch.id = ce.channel_id "
         "WHERE ch.itunes_id IN (%s) OR ch.id IN (%s) ORDER BY ch.last_date DESC LIMIT ?"
         % (','.join('?' * len(apple)), ','.join('?' * len(channels))), (*apple, *channels, limit), database)
 

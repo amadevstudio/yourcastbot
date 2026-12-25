@@ -908,6 +908,20 @@ paying user read as free (see Tariff clock).
   `python app/jobs/test_updater_not_modified.py` (needs the bot's
   requirements).
 
+## Episodes and Telegram's files
+
+One table of episodes since 2026-12-25 (`db/episodes.py`, migration 00027; it was `listening_episodes`, the digest's
+alone): whatever needs an episode points at its row. The updater puts the newest one of a show there
+(`channel_episode`), the sender a delivered one, the web app one a signed-in person opened, an old one too. Never a
+whole feed. A row stays 90 days after its last use and while something points at it (`HELD` in `prune`: a new table
+that needs episodes adds itself there). Descriptions, voice messages and Studio files are not in it.
+`db/tg_files.py` keeps the file ids Telegram gave, found by the address they were made from: an audio belongs to its
+episode, a cover to its show (`telegram_cache.get_file_id` / `add_file_id` ask it as before).
+`connect_sqlite` turns foreign keys on: tables that declare one (these; the older ones do not) are checked and
+cascade. A show leaves `channels` with its last follower and takes its episodes, digest rows, files and cover along.
+A table that refers to `channels` or `episodes` declares the key and an index on it; its test makes a `channels` table.
+Lock: `python db/test_episodes.py` (CD gate).
+
 ## Feed recovery and digest episodes
 
 Feed errors pause a feed, never `user_channel_cs.notify`. `feed_recovery`
@@ -942,7 +956,7 @@ on purpose: recovery is automatic, the notice says so.
 Locks: `python db/test_feed_recovery.py`, `python db/test_channel_poll.py`,
 `python app/jobs/test_updater_not_modified.py` (real loop, bot requirements).
 
-`db/listening.py` stores text/callback references, not audio. The digest
+`db/listening.py` keeps what waits in a digest: rows of `episodes` (above), not audio. The digest
 holds the latest episode per show, up to five shows per message, keeping
 Relay/change-plan/mute controls and rechecking tariff/notify at send time.
 ACK deletes only the revision shown. An episode someone already has a

@@ -83,7 +83,7 @@ def test_baseline_on_schema_and_legacy():
                 for name in ("schema_migrations", "send_outbox", "bot_runtime_kv", "digest_outbox",
                              "payment_effects", "plan_grants", "click_packs", "usage_events",
                              "ai_episodes", "studio_jobs", "studio_cache", "voice_batches",
-                             "listening_episodes", "feed_recovery", "user_activity", "winback",
+                             "episodes", "tg_files", "feed_recovery", "user_activity", "winback",
                              "admin_mail_jobs"):
                     _assert(name in tables, "%s: has table %s" % (label, name))
                 _assert({"deleted_at", "nosub_digest_enabled", "nosub_digest_sent_at",

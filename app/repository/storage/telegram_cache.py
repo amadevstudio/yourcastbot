@@ -6,9 +6,11 @@ import time
 from typing import Literal, Any
 
 from config import db_path, use_cache
+from db import tg_files
 from db.connection import connect_sqlite
 
-# Telegram file_ids and short-lived search results, shared by bot and updater.
+# Short-lived search results and marks, shared by bot and updater. Telegram's file ids are rows of
+# their own since 2026-12-25 (db/tg_files.py): asked for here as before.
 # This lived in a gdbm shelve, which never gives space back: 20 MB of entries
 # grew to 527 MB, and compacting it meant stopping the bot. SQLite with an
 # expiry column drops old rows as new ones arrive.
@@ -101,18 +103,13 @@ def get_file_id(file: str, file_type: file_types):
     if not use_cache:
         return None
 
-    return _get(f'{file_type}:{file}')
+    return tg_files.get(file_type, file, db_path)
 
 
 def add_file_id(
         file: str, file_id: str, file_type: file_types,
-        expiration_date: datetime.datetime | None = None):
-    # Default arguments are evaluated once on import, so the expiration has to be built on every call,
-    # otherwise every entry expires at "process start + 3 days" and the cache dies for good
-    if expiration_date is None:
-        expiration_date = datetime.datetime.now() + datetime.timedelta(days=3)
-
-    _save(f'{file_type}:{file}', file_id, expiration_date.timestamp())
+        episode_id: int | None = None, channel_id: int | None = None):
+    tg_files.keep(file_type, file, file_id, episode_id, channel_id, db_path)
 
 
 def _delete(key, database=None):

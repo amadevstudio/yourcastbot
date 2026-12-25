@@ -28,7 +28,7 @@ from app.service.record.text_format import (
     BRIEF, CAPTION, DESCRIPTION_ACTION, EPISODE_FORMAT_HINT_ACTION, META, RICH, SEPARATE, user_format)
 from app.service.record.delivery import Upload, fetch_by_url_first, may_download, telegram_duration, upload_order
 from app.service.ai import hint as summary_hint, paid_models, summary as ai_summary
-from db import ai, usage
+from db import ai, episodes, usage
 from config import botName, creatorId, storageChatId, work_dir, maxPodcastDateCallDataHexLen, db_path, \
     trust_rss_podcasts
 from lib.markup import telegram_html
@@ -170,7 +170,6 @@ class Sender:
 
         self.work_dir = work_dir
         self.logger = logger
-        self.cache_expiration_date = datetime.datetime.now() + datetime.timedelta(days=30)
 
         self.thonbot = thonbot
         self.bot = bot
@@ -192,6 +191,8 @@ class Sender:
         self._summary_ref: str | None = None
         # the episode's ref once remembered (db/ai.py): the Show notes button of a brief episode
         self._episode_ref: str | None = None
+        # its row in db/episodes.py: Telegram's file of the audio belongs to it
+        self._episode_id: int | None = None
         self.outbox_id = outbox_id
         self.outbox_attempts = outbox_attempts
         self._last_outbox_touch = None
@@ -1042,7 +1043,7 @@ class Sender:
 
     def _remember_file_id(self, file_id):
         self.cached_file_id = file_id
-        telegram_cache.add_file_id(self.link, file_id, 'audio', self.cache_expiration_date)
+        telegram_cache.add_file_id(self.link, file_id, 'audio', episode_id=self._episode_id)
 
     def _send_each(self, chat_ids, send_one, success_tag, via_agent=False):
         """Per-chat loop shared by the URL, Bot API and agent sends.
@@ -1434,14 +1435,24 @@ class Sender:
                 self._summary_ref = ref
         except Exception as e:
             self.logger.warn("ai episode:", e)
+        try:
+            info = self.podcast_info
+            self._episode_id = episodes.remember(
+                info.get('title'), info.get('chName'), self._button(next_record=False), channel_id=info.get('id'),
+                seconds=info.get('duration_sec'), audio=self.link)
+        except Exception as e:
+            self.logger.warn("episode row:", e)
 
-    def get_button_data(self):
+    def _button(self, next_record):
+        """The callback that names this episode: sent again by it, or the next one after it."""
         dh = sha256(
             self.podcast_info['recordUniqId'].encode('utf-8')).hexdigest()[0:maxPodcastDateCallDataHexLen]
-        return json.dumps(
-            rec_callback_data_identifier(
-                self.podcast_info['id'], self.podcast_info['service_id'], self.podcast_info['service_name'],
-                dh, self.podcast_info['recNum'], True))
+        return rec_callback_data_identifier(
+            self.podcast_info['id'], self.podcast_info['service_id'], self.podcast_info['service_name'],
+            dh, self.podcast_info['recNum'], next_record)
+
+    def get_button_data(self):
+        return json.dumps(self._button(next_record=True))
 
     def error_reactions(self, error, error_chat_id):
         user_blocked = bot_blocked_reaction(error, error_chat_id)

@@ -185,9 +185,16 @@ def test_paid_user_is_skipped_at_send(db_path):
             digest_watcher.send_digest_to_user(5005, database=db_path),
             True, "expired user gets the digest")
         _assert_eq(sent, [5005], "digest sent once")
-        from db import listening
-        listening.remember('New episode', 'Test show',
-            {'tp':'rec','id':17,'dh_n':'abc_1'}, db_path, channel_id=17, cursor='new')
+        from db import episodes, listening
+        db = SQLighter(db_path)
+        try:
+            db.connection.execute('CREATE TABLE IF NOT EXISTS channels(id INTEGER PRIMARY KEY)')
+            db.connection.execute('INSERT OR IGNORE INTO channels(id) VALUES(17)')
+            db.connection.commit()
+        finally:
+            db.close()
+        episodes.remember('New episode', 'Test show',
+            {'tp':'rec','id':17,'dh_n':'abc_1'}, db_path, channel_id=17, latest_cursor='new')
         listening.flag_digest([5005], 17, 'new', db_path)
         db = SQLighter(db_path)
         try:

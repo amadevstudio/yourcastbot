@@ -8,8 +8,9 @@ New migrations and scripts that open the bot DB should import this helper
 rather than calling sqlite3.connect() directly.
 
 WAL is not enabled for :memory: / mode=memory URIs.
-PRAGMA foreign_keys is not set: the existing schema has no FOREIGN KEY
-constraints.
+PRAGMA foreign_keys is on: a table that declares a key (since migration
+00027: episodes, tg_files) has it checked and its rows cascade. The older
+tables declare none, so nothing about them changes.
 """
 import sqlite3
 import time
@@ -55,4 +56,5 @@ def connect_sqlite(
     if not _is_memory_database(database):
         _enable_wal(conn)
     conn.execute("PRAGMA synchronous=NORMAL")
+    conn.execute("PRAGMA foreign_keys=ON")
     return conn
