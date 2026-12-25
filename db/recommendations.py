@@ -76,10 +76,14 @@ def languages(database=None) -> dict[int, str]:
         return {row[0]: str(row[1] or 'en')[:2].lower() for row in c.execute('SELECT telegramId, lang FROM users')}
 
 
-def near(show_id, database=None) -> list[tuple]:
+def near(show_ids, database=None) -> dict[int, list[tuple]]:
+    """show -> [(a show heard together with it, the score, people in common)], in one reading for all of them."""
+    ids, found = list(show_ids)[:900], {}
     with _connected(database) as c:
-        return [tuple(row) for row in c.execute(
-            'SELECT near_id, score, common FROM show_neighbours WHERE show_id=? ORDER BY score DESC', (show_id,))]
+        for show, *neighbour in c.execute('SELECT show_id, near_id, score, common FROM show_neighbours WHERE show_id IN (%s)'
+                                          % ','.join('?' * len(ids)), ids):
+            found.setdefault(show, []).append(tuple(neighbour))
+    return found
 
 
 def replace_neighbours(rows, database=None) -> int:

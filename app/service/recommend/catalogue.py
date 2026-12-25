@@ -2,7 +2,7 @@
 """What the algorithm knows of the shows, read from the database and kept for an hour: subscriptions of thousands of
 people change little in one, and a screen must not wait for them to be counted.
 
-The neighbours are read as they are asked for, a few shows a person; the night has counted them (app/jobs/recommendations.py).
+The neighbours of the person's own shows are read each time; the night has counted them (app/jobs/recommendations.py).
 Lock: python app/service/recommend/test_feed.py
 """
 import threading
@@ -39,8 +39,9 @@ class Shelf:
         known = set().union(*(name_scripts(name) for name in storage.names(own, self.database).values())) if own else set()
         may = {show: self.genres.get(show, frozenset()) for show, name in self.names.items()
                if readable(name, language) or self.scripts[show] <= known | {'LATIN'}}
+        near = storage.near(own, self.database)
         return Catalogue(genres=may, listeners=self.listeners, all_genres=self.genres,
-                         near=lambda show: [Near(*row) for row in storage.near(show, self.database)])
+                         near=lambda show: [Near(*row) for row in near.get(show, ())])
 
 
 def shelf(database=None) -> Shelf:
