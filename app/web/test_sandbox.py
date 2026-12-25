@@ -65,9 +65,18 @@ def main():
                               'sandbox.enter("no-such-user-here")' % os.getcwd()], capture_output=True, text=True)
     _assert(missing.returncode != 0 and 'no user' in missing.stderr, "without its user it does not start")
 
+    fixture.person(config, 7700)
     _assert(sandbox.enter(USER) is True and os.getuid() == pwd.getpwnam(USER).pw_uid and os.getgroups() in ([], [os.getgid()]),
             "root is given up")
     _assert(refused(lambda: os.setuid(0)), "for good")
+
+    class Unlisted:
+        """The server's db/ is closed to listing, so nothing new is found in it; the repo's own is not."""
+        @staticmethod
+        def find_spec(name, path=None, target=None):
+            if name.startswith('db.'):
+                raise ImportError('%s is imported after root was given up' % name)
+    sys.meta_path.insert(0, Unlisted)
     account = storage.sign_in('google', 'one', 'Ann')
     _assert(storage.account(account)['name'] == 'Ann', "the database is read and written")
     sandbox._kept[0].execute('SELECT 1')
@@ -86,6 +95,13 @@ def main():
     from fastapi.testclient import TestClient
     page = TestClient(server.create('https://listen.example'), base_url='https://listen.example')
     _assert(page.get('/api/me').json()['signed_in'] is False and page.get('/api/settings').status_code == 200, "and it serves")
+    from app.service.ai import summary
+    summary.enabled = lambda: True
+    storage.open_session('made-up', storage.sign_in('telegram', '7700', 'Bob'))
+    ai = page.get('/api/me/ai', headers={'Authorization': 'Bearer made-up'})
+    _assert(ai.status_code == 200, "what imports the bot's code late (the AI choices) answers too")
+    from lib.tools.logger import Logger
+    _assert(Logger.to_files is False, "every logger prints: none tries to write in log/")
     print('all sandbox checks passed')
 
 

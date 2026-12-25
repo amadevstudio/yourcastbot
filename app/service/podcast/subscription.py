@@ -69,7 +69,10 @@ def over_free_limit(chat_id) -> bool:
 
 def add_sub_off_page(chat_id, podcast_id, service_id, service_name='itunes') -> Tuple[str | None, int | None]:
     """add_sub from outside the podcast's page (under an episode, on the web). It writes the page's state, and
-    the page open in the chat now may be another show's: that one keeps its own."""
+    the page open in the chat now may be another show's: that one keeps its own. The web process has no pages of the
+    chat's and writes none."""
+    if not storage.menus_here():
+        return add_sub(chat_id, podcast_id, service_id, service_name)
     page = copy.deepcopy(storage.get_user_state_data(chat_id, 'podcast'))
     pc_name, new_id = add_sub(chat_id, podcast_id, service_id, service_name)
     if page is None:
@@ -141,22 +144,23 @@ def add_sub_rss(
         u_tg_id, service_id, service_name)
     db_users.close()
 
-    podcast_data = storage.get_user_state_data(u_tg_id, 'podcast')
-    if podcast_data is None:
-        podcast_data = {}
-    podcast_data["id"] = new_channel["id"]
-    podcast_data["subscribed"] = True
-    podcast_data["notify"] = notify
-    podcast_data['mark'] = None
-    podcast_data["have_new_episodes"] = False
-    storage.set_user_state_data(u_tg_id, 'podcast', podcast_data)
+    if storage.menus_here():
+        podcast_data = storage.get_user_state_data(u_tg_id, 'podcast')
+        if podcast_data is None:
+            podcast_data = {}
+        podcast_data["id"] = new_channel["id"]
+        podcast_data["subscribed"] = True
+        podcast_data["notify"] = notify
+        podcast_data['mark'] = None
+        podcast_data["have_new_episodes"] = False
+        storage.set_user_state_data(u_tg_id, 'podcast', podcast_data)
 
     # a newcomer's trial starts with the first show of its own (app/service/plan/trial.py); never raises
     if start_trial:
         from app.service.plan import trial
         trial.on_subscribed(u_tg_id, new_channel["id"])
 
-    return pc_name, podcast_data['id']
+    return pc_name, new_channel["id"]
 
 
 def remove_sub(u_tg_id, podcast_id, service_id, service_name='itunes') -> Tuple[str, int | None]:

@@ -31,6 +31,11 @@ def _fsm_allowed():
     return _role() in ("", "bot")
 
 
+def menus_here():
+    """Whether this process may touch the chats' screens: the web and the jobs share code with the bot, not menus."""
+    return _fsm_allowed()
+
+
 class _FsmStore:
     """Dict-like view of the menu states; same interface the shelve had.
 

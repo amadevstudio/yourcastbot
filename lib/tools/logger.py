@@ -47,6 +47,8 @@ class Logger:
         "debug": "DEBUG"
     }
 
+    to_files = True  # False: every logger of the process prints (app/web/sandbox.py: it may not write in log/)
+
     def __init__(self, base_dir=None, file="out"):
         if base_dir is None:
             self.__bot_path = config.work_dir
@@ -99,7 +101,7 @@ class Logger:
 
         result = redact(result) + "\n"
 
-        if config.server and self.file is not None:
+        if config.server and self.file is not None and Logger.to_files:
             self.__set_dated_filename(now)
             try:
                 self.__write_queue.put_nowait(result)

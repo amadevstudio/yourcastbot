@@ -1365,6 +1365,9 @@ one it came to (`site.at_host`), with its own cookies, and takes writes of that 
   code, not the keys, and writes the database's files and `web_data/` only. The database's folder is code as well
   (`db/*.py`), so it may not write there; a connection opened as root keeps `-wal` and `-shm` in place. Root never reads
   a file whose name or folder the web could choose (the feed cache asks for its own file name, never the table's).
+  It cannot list the database's folder either, so all of `db/*.py` is imported before (`import_database_code`: a handler
+  that imported one later answered 500), and the bot's menus are not its own (`storage.menus_here`: following a show
+  for a chat answered 500 with the row already written and the trial not started, 2026-12-22 to 25). The tests run as the role `web`.
 - New episodes of shows no chat follows (`latest.py`, `web_latest`): kept whenever the web reads the show, read again
   when its follower opens the library and it is over 3 hours old; nobody polls them.
 - An episode can be kept in the browser (`web/src/lib/downloads.ts`: IndexedDB; `/downloads`), to play without a network.

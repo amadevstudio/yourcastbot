@@ -17,6 +17,7 @@ from urllib.parse import parse_qs, urlencode, urlsplit
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
 from app.web import fixture  # noqa: E402
 
+os.environ['YOURCAST_ROLE'] = 'web'  # as the supervisor starts it: what only the bot may do is refused here too
 FOLDER = tempfile.mkdtemp(prefix='yc-web-test-')
 config = fixture.prepare(FOLDER)
 
@@ -514,6 +515,20 @@ def test_feed_link():
     _assert(follow(web, 'https://feeds.example/more.xml').json() == {'result': 'limit', 'show_key': None}, "the free limit holds")
 
 
+def test_trial_starts():
+    """A newcomer's trial waits for a show of its own, wherever it is followed."""
+    fixture.person(config, 7450, 'ru')
+    sql("UPDATE users SET flags='{\"trial_pending\": 336}' WHERE telegramId=7450")
+    chat = Browser()
+    chat.sign_in('telegram', sub='t', id=7450)
+    told = []
+    with patch('lib.telegram.general.message_master.outer_sender', lambda chat_id, messages, *args: told.append((chat_id, messages))):
+        _assert(chat.ask('PUT', '/library/i501').json() == {'result': 'added'}, "a newcomer follows a show on the web")
+    hours = sql('SELECT time_left FROM user_tariff_cs WHERE tariff_id>0 AND uid=(SELECT id FROM users WHERE telegramId=7450)')
+    _assert([row[0] for row in hours] == [336] and [chat_id for chat_id, _ in told] == [7450],
+            "its trial starts there and the chat hears it")
+
+
 def test_limits():
     limit = config.max_subscriptions_without_tariff
     web = Browser()
@@ -531,9 +546,11 @@ def test_limits():
         sql('INSERT INTO channels (id, itunes_id, name) VALUES (?, ?, ?)', 8000 + number, 8000 + number, 'S%d' % number)
     _assert(chat.ask('PUT', '/library/i500').json() == {'result': 'limit'}, "a chat's limit is the bot's")
     sql('UPDATE user_tariff_cs SET tariff_id=3, time_left=100 WHERE uid=(SELECT id FROM users WHERE telegramId=7400)')
-    bot_state.set_user_state_data(7400, 'podcast', {'id': 1, 'title': 'open in the chat'})
+    with patch.dict(os.environ, YOURCAST_ROLE='bot'):
+        bot_state.set_user_state_data(7400, 'podcast', {'id': 1, 'title': 'open in the chat'})
     _assert(chat.ask('PUT', '/library/i500').json() == {'result': 'added'}, "a plan lifts it, as in the bot")
-    _assert(bot_state.get_user_state_data(7400, 'podcast')['title'] == 'open in the chat', "the page open in the chat stays")
+    with patch.dict(os.environ, YOURCAST_ROLE='bot'):
+        _assert(bot_state.get_user_state_data(7400, 'podcast')['title'] == 'open in the chat', "the page open in the chat stays")
     _assert(chat.ask('DELETE', '/library/i500').status_code == 204
             and 'i500' not in [row['show_key'] for row in storage.chat_shows(7400)], "and unfollowed")
 
