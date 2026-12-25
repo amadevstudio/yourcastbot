@@ -21,6 +21,7 @@ from html import escape
 from urllib.parse import urlencode, urlsplit
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+os.environ['YOURCAST_ROLE'] = 'web'  # as the supervisor starts it: what only the bot may do is refused here too
 from app.web import fixture  # noqa: E402
 
 PEOPLE = {'ann': {'telegram': 5001, 'google': 'g-ann', 'name': 'Ann Demo', 'note': 'has a chat with the bot, no plan'},
