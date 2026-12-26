@@ -534,6 +534,12 @@ def _check_episode_text_formats():
     clicked._summary_ref = 'ref1'
     _assert(_actions(clicked.episode_buttons('en', chat_id=1)) == [['nrec'], ['sum', 'trn'], ['desc', 'share']],
             "a click: Next episode on a row of its own, above them")
+    # a show nobody follows is named by Apple's id: with spaces the 10th episode took 65 bytes, and Telegram
+    # refused the caption with every button (2026-12-24)
+    clicked.podcast_info.update({'id': None, 'service_id': '1234567890', 'service_name': 'itunes', 'recNum': 12345})
+    data = clicked.episode_buttons('en', chat_id=1)[0][0][1]
+    _assert(len(data.encode()) <= 64 and json.loads(data)['iid'] == '1234567890' and json.loads(data)['dh_n'].endswith('_12345'),
+            "Next fits Telegram's 64 bytes for any show and episode")
 
     # Chat 1: default (rich), first time. Chat 2: rich, hint shown before. Chat 3: not a
     # user row (a channel), the caption as before.

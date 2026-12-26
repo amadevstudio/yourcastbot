@@ -1452,7 +1452,9 @@ class Sender:
             dh, self.podcast_info['recNum'], next_record)
 
     def get_button_data(self):
-        return json.dumps(self._button(next_record=True))
+        # no spaces: Telegram takes 64 bytes, and with them the 10th episode of a show opened by its Apple id took 65:
+        # the file came without its caption and without a button (2026-12-24)
+        return json.dumps(self._button(next_record=True), separators=(',', ':'))
 
     def error_reactions(self, error, error_chat_id):
         user_blocked = bot_blocked_reaction(error, error_chat_id)
