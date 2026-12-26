@@ -207,8 +207,9 @@ web_downloads_free = 3
 # Pilot under individual episodes for returning free listeners.
 delivery_offer_enabled = bool(getattr(constants, 'deliveryOfferEnabled', False))
 # a pack of episodes by click sold for Stars at that limit (db/click_packs.py): its episodes, which do not
-# expire, and its price in cents (Stars at the withdraw rate: 65 cents is ~50 Stars). 0 episodes: not sold
-click_pack_episodes = 30
+# expire, and its price in cents (Stars at the withdraw rate: 65 cents is ~50 Stars). 0 episodes: not sold, since
+# 2026-12-26 (it was 30: none of 41 chats at the limit bought one)
+click_pack_episodes = 0
 click_pack_cents = 65
 # one episode's AI (summary and transcript) sold for Stars to a chat without a plan, first under the plans
 # its Summary or Transcript tap offers (app/service/ai/once.py, db/ai_once.py; sales path 7(a), 2026-12-20).

@@ -502,8 +502,8 @@ def send_pack_invoice(data: ControllerParams):
     size and price as config has them now (the pre-checkout asks them again)."""
     language_code = data['language_code']
     episodes, cents = int(config.click_pack_episodes or 0), int(config.click_pack_cents or 0)
-    if episodes <= 0 or cents <= 0:
-        notify(data['callback'], data['message'], get_message('parsingError', language_code), alert=True)
+    if episodes <= 0 or cents <= 0:  # not sold any more: the button of an old message
+        notify(data['callback'], data['message'], get_message('screenOutdated', language_code), alert=True)
         return False
     try:
         rate_x1000 = get_invoice_stars_withdraw_rate_x1000()

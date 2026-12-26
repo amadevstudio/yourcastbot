@@ -695,11 +695,15 @@ def click_pack(stars):
     """A pack of episodes (db/click_packs.py): its invoice bills the pack as config has it, the
     pre-checkout refuses one whose size or price changed, a payload cannot mix a pack with a plan's
     terms, and its payment is a pack once: no balance, no plan, no referral award."""
-    sent = []
+    from app.i18n.messages import get_message
+    sent, said = [], []
     data = {'chat_id': 603, 'language_code': 'en', 'message': None, 'callback': None, 'united_data': {}}
     with patch.object(stars, 'get_invoice_stars_withdraw_rate_x1000', lambda: RATE), \
-            patch.object(stars, 'notify', lambda *a, **kw: None), \
+            patch.object(stars, 'notify', lambda *a, **kw: said.append(a[2])), \
             patch.object(stars.bot, 'send_invoice', lambda *a, **kw: sent.append(a)):
+        with patch.object(stars.config, 'click_pack_episodes', 0):  # as config has it since 2026-12-26
+            _assert(stars.send_pack_invoice(data) is False and not sent and said == [get_message('screenOutdated', 'en')],
+                    "an old message's button once packs are not sold: no invoice, the screen is outdated")
         stars.send_pack_invoice(data)
     payload = json.loads(sent[0][3])
     episodes, cents = stars.config.click_pack_episodes, stars.config.click_pack_cents
@@ -755,7 +759,8 @@ def main():
     page_rows(stars)
     bundle_take_back(stars)
     subscription(stars)
-    click_pack(stars)
+    with patch.object(stars.config, 'click_pack_episodes', 30):
+        click_pack(stars)
     renewal_line(stars)
     print("all Stars invoice checks passed")
 
