@@ -1,10 +1,10 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowUp } from "lucide-react";
-import { useState } from "react";
 import { Link } from "react-router-dom";
 import { create } from "zustand";
 import { useText } from "@/i18n";
 import { api, type Answer, type Questions } from "@/lib/api";
+import { useKept } from "@/lib/back";
 import { askSignIn, useMe } from "@/lib/session";
 import { Offer, Problem, RowBones, Timed, useProblem } from "./parts";
 import { ConnectChat, OpenBot, useNoTelegram } from "./SignIn";
@@ -34,7 +34,7 @@ export function Ask({ show, episode, length = 0, onTime }: Props) {
   const queries = useQueryClient();
   const place = `${show}/${episode ?? ""}`;
   const asked = useAsked((state) => state[place] ?? NONE);
-  const [typed, setTyped] = useState("");
+  const [typed, setTyped] = useKept("question", "");
   const may = useQuery({
     queryKey: ["questions"],
     queryFn: api.questions,

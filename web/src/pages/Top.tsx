@@ -7,11 +7,13 @@ import { Button } from "@/components/ui/button";
 import { Choice } from "@/components/ui/choice";
 import { useText } from "@/i18n";
 import { api } from "@/lib/api";
+import { useKeptScroll } from "@/lib/back";
 
 /** The bot's charts: by the marks its listeners give, everyone's or of one language, by topic. */
 export function Top() {
   const { t, count, language } = useText();
   const [params, setParams] = useSearchParams();
+  const topics = useKeptScroll("topics");
   const own = params.get("own") === "1";
   const genre = Number(params.get("genre")) || 0;
   const choose = (next: { own?: boolean; genre?: number }) => {
@@ -48,7 +50,7 @@ export function Top() {
         />
       </div>
       <p className="mt-2 text-ink-soft">{t("topText")}</p>
-      <ul className="-mx-(--page-gutter) mt-4 mb-6 flex gap-2 overflow-x-auto px-(--page-gutter) pb-2">
+      <ul ref={topics} className="-mx-(--page-gutter) mt-4 mb-6 flex gap-2 overflow-x-auto px-(--page-gutter) pb-2">
         {[{ id: 0, name: t("topAll") }, ...(genres.data ?? [])].map((item) => (
           <li key={item.id} className="shrink-0 whitespace-nowrap">
             <Button size="sm" look={item.id === genre ? "brand" : "plain"} aria-pressed={item.id === genre} onClick={() => choose({ genre: item.id })}>

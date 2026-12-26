@@ -9,6 +9,7 @@ import { Cover, GridBones, Notice, Problem, Section, ShowGrid } from "@/componen
 import { Button } from "@/components/ui/button";
 import { useText } from "@/i18n";
 import { api, type FoundEpisode, type ShowCard } from "@/lib/api";
+import { useKept } from "@/lib/back";
 import { cn } from "@/lib/utils";
 
 const PAUSE = 400; // a search goes once the typing stops
@@ -28,7 +29,8 @@ const FEW = 3; // on a phone; a wide screen has two in a row, so one more there
 /** The first few: the shows under them are what most came for. The rest by a tap, in place. */
 function FoundEpisodes({ episodes, few }: { episodes: FoundEpisode[]; few: boolean }) {
   const { t } = useText();
-  const [all, setAll] = useState(!few || episodes.length <= FEW);
+  const [opened, setOpened] = useKept("all episodes", false);
+  const all = opened || !few || episodes.length <= FEW;
   return (
     <>
       <ul className={cn("grid grid-cols-1 gap-3 md:grid-cols-2", !all && "max-md:[&>:nth-child(n+4)]:hidden")}>
@@ -44,7 +46,7 @@ function FoundEpisodes({ episodes, few }: { episodes: FoundEpisode[]; few: boole
       </ul>
       {all ? null : (
         <div className={cn("mt-4 flex justify-center", episodes.length === FEW + 1 && "md:hidden")}>
-          <Button onClick={() => setAll(true)}>{t("showMore")}</Button>
+          <Button onClick={() => setOpened(true)}>{t("showMore")}</Button>
         </div>
       )}
     </>
@@ -68,6 +70,7 @@ export function Search() {
     enabled: asked.length > 1,
     placeholderData: keepPreviousData,
     staleTime: 10 * 60_000,
+    gcTime: 60 * 60_000, // Back from an episode finds the answer, however long it was listened to
   });
   const link = /^https?:/.test(asked);
   const data = asked.length > 1 ? found.data : undefined;
@@ -88,7 +91,7 @@ export function Search() {
         <SearchIcon aria-hidden className="pointer-events-none absolute start-4 top-1/2 size-5 -translate-y-1/2 text-ink-soft" />
         <input
           type="search"
-          autoFocus
+          autoFocus={!asked} // back to what was found, not to the keyboard over it
           dir="auto"
           enterKeyHint="search"
           value={typed}
