@@ -2,7 +2,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Copy, Download, FileText, Sparkles } from "lucide-react";
 import { Tabs } from "radix-ui";
 import { useEffect, useRef, useState } from "react";
-import { Link, Navigate, useParams } from "react-router-dom";
+import { Link, Navigate, useNavigationType, useParams } from "react-router-dom";
 import { toast } from "sonner";
 import { FollowButton, SendButton, ShareButton, useShowChat } from "@/components/actions";
 import { Ask } from "@/components/Ask";
@@ -12,10 +12,12 @@ import { ConnectChat, OpenBot, useNoTelegram } from "@/components/SignIn";
 import { Button } from "@/components/ui/button";
 import { useText } from "@/i18n";
 import { api, type AiKind, type AiState, type EpisodePage } from "@/lib/api";
+import { useKept, useKeptScroll } from "@/lib/back";
 import { guestPlace, player, trackOf, usePlayer } from "@/lib/player";
 import { askSignIn, useMe, useSettings } from "@/lib/session";
 import { buzz, inTelegram } from "@/lib/telegram";
 import { clock, cues } from "@/lib/time";
+import { cn } from "@/lib/utils";
 
 const useCurrent = (page: EpisodePage) =>
   usePlayer((state) => state.track?.episode === page.id && state.track.showKey === page.show.show_key);
@@ -233,6 +235,8 @@ function Transcript({ page, onTime }: { page: EpisodePage; onTime: (at: number) 
     queryFn: () => api.transcript(page.show.show_key, page.id),
     staleTime: Infinity,
   });
+  // come back to, all of it is measured at once: a guessed height would put the page elsewhere
+  const back = useNavigationType() === "POP";
   if (text.isPending) return <RowBones />;
   if (text.isLoadingError) return <Problem error={text.error} retry={() => void text.refetch()} />;
   return (
@@ -243,7 +247,7 @@ function Transcript({ page, onTime }: { page: EpisodePage; onTime: (at: number) 
       </div>
       <ol className="space-y-3">
         {cues(text.data.text).map((cue, index) => (
-          <li key={index} className="flex gap-4 [contain-intrinsic-size:auto_4rem] [content-visibility:auto]">
+          <li key={index} className={cn("flex gap-4", !back && "[contain-intrinsic-size:auto_4rem] [content-visibility:auto]")}>
             {cue.at !== null ? (
               <button
                 type="button"
@@ -268,6 +272,8 @@ export function Episode() {
   const { t, date, length } = useText();
   const { show = "", episode = "" } = useParams();
   const { data: settings } = useSettings();
+  const [tab, setTab] = useKept("tab", "notes");
+  const tabRow = useKeptScroll("tabs");
   const query = useQuery({ queryKey: ["episode", show, episode], queryFn: () => api.episode(show, episode) });
   if (query.isPending)
     return (
@@ -321,9 +327,9 @@ export function Episode() {
         <ShareButton title={page.title} link={page.share} show={show} episode={page.id} />
       </div>
       {inTelegram ? <p className="mt-3 max-w-3xl text-sm text-ink-soft">{t("sendOffline", { button: t("send") })}</p> : null}
-      <Tabs.Root key={page.id} defaultValue="notes" className="mt-8 max-w-3xl">
+      <Tabs.Root value={tab} onValueChange={setTab} className="mt-8 max-w-3xl">
         {tabs.length > 1 ? (
-          <Tabs.List className="mb-6 flex gap-6 overflow-x-auto border-b border-line">
+          <Tabs.List ref={tabRow} className="mb-6 flex gap-6 overflow-x-auto border-b border-line">
             {tabs.map((tab) => (
               <Tabs.Trigger
                 key={tab.value}

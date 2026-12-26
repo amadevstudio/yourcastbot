@@ -5,6 +5,7 @@ import { toast } from "sonner";
 import { useText } from "@/i18n";
 import type { Advised } from "@/lib/api";
 import { notInterested, trackOfAdvice, useSeen } from "@/lib/advice";
+import { useKeptScroll } from "@/lib/back";
 import { buzz } from "@/lib/telegram";
 import { FollowButton, FollowPlus } from "./actions";
 import { PlayButton } from "./EpisodeRow";
@@ -36,8 +37,9 @@ const New = () => {
  * the first `fresh` marked new (the mark alone tells them from the ones seen before).
  */
 export function AdviceShelf({ items, fresh, shows }: { items: Advised[]; fresh?: number; shows?: boolean }) {
+  const row = useKeptScroll(shows ? "similar" : "advice");
   return (
-    <ul className="-mx-(--page-gutter) flex gap-3 overflow-x-auto px-(--page-gutter) pb-2">
+    <ul ref={row} className="-mx-(--page-gutter) flex gap-3 overflow-x-auto px-(--page-gutter) pb-2">
       {items.map((item, index) => (
         <ShelfCard key={item.show.show_key} item={item} look={shows ? "show" : index < (fresh ?? 0) ? "new" : "seen"} />
       ))}

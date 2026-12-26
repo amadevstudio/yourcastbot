@@ -13,6 +13,7 @@ import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
 import { useText } from "@/i18n";
 import { api, type InChat as Choice, type ShowPage } from "@/lib/api";
+import { useKept } from "@/lib/back";
 import { knownShow } from "@/lib/known";
 import { queries, useSettings } from "@/lib/session";
 import { buzz } from "@/lib/telegram";
@@ -20,8 +21,8 @@ import { cn } from "@/lib/utils";
 
 function Episodes({ show }: { show: ShowPage }) {
   const { t, count } = useText();
-  const [typed, setTyped] = useState("");
-  const [oldestFirst, setOldestFirst] = useState(false);
+  const [typed, setTyped] = useKept("looked for", "");
+  const [oldestFirst, setOldestFirst] = useKept("oldest first", false);
   const q = useDeferredValue(typed.trim());
   const list = useInfiniteQuery({
     queryKey: ["episodes", show.show_key, q, oldestFirst],
@@ -148,7 +149,7 @@ export function Show() {
   const { t, language } = useText();
   const { show: key = "" } = useParams();
   const { data: settings } = useSettings();
-  const [asking, setAsking] = useState(false);
+  const [asking, setAsking] = useKept("asking", false);
   const page = useQuery({ queryKey: ["show", key], queryFn: () => api.show(key) });
   // kept while the page is open: a show followed from the shelf stays there with its tick
   const alike = useQuery({ queryKey: ["similar", key, language], queryFn: () => api.similar(key, language), enabled: page.isSuccess, staleTime: Infinity });

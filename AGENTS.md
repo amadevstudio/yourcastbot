@@ -1467,6 +1467,9 @@ one it came to (`site.at_host`), with its own cookies, and takes writes of that 
   no command to fold: what leads to a chat asks for the chat, Android folds the app itself, and only where the app is
   still in front (iOS) it is closed (`telegram.ts` `fold`), not while something plays after a send, and opened within
   an hour it stands on the screen it was closed on (`comeBack`).
+- Back finds a page as it was left (2026-12-26): the router brings back the page's own scroll, `lib/back.ts` the rest, by the
+  entry of the history: a row scrolled sideways (`useKeptScroll`), what was opened, typed, chosen or drawn (`useKept`: a new
+  one of these is `useKept`, not `useState`). The same page opened anew, by a tab too, starts from the beginning.
 - What stands around the page has the paper's colour (`theme.ts` `paint`: the phone's status bar, Telegram's header and
   bottom bar), "system" is Telegram's own theme inside Telegram, and what the phone draws over the page is
   `--top-inset` / `--bottom-inset` in tokens.css, never `env()` in a component. Telegram takes its placeholder away

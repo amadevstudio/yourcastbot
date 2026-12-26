@@ -3,6 +3,7 @@ import { useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { useText } from "@/i18n";
 import { ApiError, type Line, type ShowCard } from "@/lib/api";
+import { useKept } from "@/lib/back";
 import { useOnline } from "@/lib/offline";
 import { useKeeps } from "@/lib/session";
 import { pieces } from "@/lib/time";
@@ -235,10 +236,10 @@ export const Beat = () => (
   </span>
 );
 
-/** Long text folded to a few lines. */
+/** Long text folded to a few lines. One on a page. */
 export function Folded({ children, long }: { children: ReactNode; long: boolean }) {
   const { t } = useText();
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useKept("unfolded", false);
   if (!long) return children;
   return (
     <div>

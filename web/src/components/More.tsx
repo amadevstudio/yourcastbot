@@ -1,5 +1,6 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef } from "react";
 import { useText } from "@/i18n";
+import { useKept } from "@/lib/back";
 import { Button } from "./ui/button";
 
 /** The end of a list: the rest comes before it is reached. A button too, where nothing scrolls it into sight. */
@@ -25,8 +26,8 @@ export function More({ busy, onMore }: { busy?: boolean; onMore: () => void }) {
   );
 }
 
-/** A list that is here whole, drawn a part at a time. */
+/** A list that is here whole, drawn a part at a time. One on a page. */
 export function useParts<Item>(items: Item[], step: number): { shown: Item[]; more: (() => void) | null } {
-  const [count, setCount] = useState(step);
+  const [count, setCount] = useKept("parts", step);
   return { shown: items.slice(0, count), more: count < items.length ? () => setCount(count + step) : null };
 }
