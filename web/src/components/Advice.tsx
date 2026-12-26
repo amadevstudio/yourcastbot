@@ -6,7 +6,6 @@ import { useText } from "@/i18n";
 import type { Advised } from "@/lib/api";
 import { notInterested, trackOfAdvice, useSeen } from "@/lib/advice";
 import { buzz } from "@/lib/telegram";
-import { cn } from "@/lib/utils";
 import { FollowButton, FollowPlus } from "./actions";
 import { PlayButton } from "./EpisodeRow";
 import { Cover } from "./parts";
@@ -32,7 +31,10 @@ const New = () => {
   return <span className="shrink-0 rounded-full bg-brand px-2.5 py-0.5 text-xs font-semibold text-on-brand">{t("adviceNew")}</span>;
 };
 
-/** Covers in a row that scrolls sideways. `shows`: a show each, followed at once by its plus; else an episode to play. */
+/**
+ * Covers in a row that scrolls sideways. `shows`: a show each, followed at once by its plus; else an episode to play,
+ * the first `fresh` marked new (the mark alone tells them from the ones seen before).
+ */
 export function AdviceShelf({ items, fresh, shows }: { items: Advised[]; fresh?: number; shows?: boolean }) {
   return (
     <ul className="-mx-(--page-gutter) flex gap-3 overflow-x-auto px-(--page-gutter) pb-2">
@@ -51,7 +53,7 @@ function ShelfCard({ item, look }: { item: Advised; look: "show" | "new" | "seen
     <li ref={card} className="w-36 shrink-0 sm:w-40">
       <div className="relative">
         <Link to={look === "show" ? show : `${show}/${item.episode}`} tabIndex={-1} aria-hidden className="block">
-          <Cover src={item.show.image} className={cn("w-full transition duration-200 active:scale-95", look === "seen" && "opacity-60 grayscale")} />
+          <Cover src={item.show.image} className="w-full transition duration-200 active:scale-95" />
         </Link>
         {look === "new" ? (
           <span className="pointer-events-none absolute start-2 top-2 flex">
@@ -63,7 +65,7 @@ function ShelfCard({ item, look }: { item: Advised; look: "show" | "new" | "seen
         </span>
       </div>
       <Link to={look === "show" ? show : `${show}/${item.episode}`} className="mt-2 block rounded-sm hover:underline">
-        <span dir="auto" className={cn("name line-clamp-2 font-medium", look === "seen" && "text-ink-soft")}>
+        <span dir="auto" className="name line-clamp-2 font-medium">
           {look === "show" ? item.show.title : item.title}
         </span>
       </Link>
@@ -91,7 +93,7 @@ export function AdviceRow({ item, fresh }: { item: Advised; fresh: boolean }) {
   return (
     <li ref={card} className="border-b border-line py-4 last:border-0">
       <div className="flex items-center gap-4">
-        <Link to={show} tabIndex={-1} aria-hidden className={cn("shrink-0", !fresh && "opacity-60 grayscale")}>
+        <Link to={show} tabIndex={-1} aria-hidden className="shrink-0">
           <Cover src={item.show.image} className="size-20" />
         </Link>
         <div className="min-w-0 flex-1">
@@ -102,7 +104,7 @@ export function AdviceRow({ item, fresh }: { item: Advised; fresh: boolean }) {
             {fresh ? <New /> : null}
           </p>
           <Link to={`${show}/${item.episode}`} className="mt-0.5 block rounded-sm hover:underline">
-            <span dir="auto" className={cn("name line-clamp-2 font-medium", !fresh && "text-ink-soft")}>
+            <span dir="auto" className="name line-clamp-2 font-medium">
               {item.title}
             </span>
           </Link>
@@ -111,7 +113,7 @@ export function AdviceRow({ item, fresh }: { item: Advised; fresh: boolean }) {
             {item.seconds ? <span>{length(item.seconds)}</span> : null}
           </p>
         </div>
-        {track ? <PlayButton track={track} look={fresh ? "brand" : "plain"} /> : null}
+        {track ? <PlayButton track={track} look="brand" /> : null}
       </div>
       <p dir="auto" className="mt-2 text-sm text-ink-soft">
         {reason(item)}
