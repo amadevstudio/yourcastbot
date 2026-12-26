@@ -2,8 +2,8 @@
 """The rules of "For you" (the owner's calls, 2026-12-25). They do not depend on how the shows were chosen.
 
     new      what this person has not been shown yet, and what they were first shown today. On top
-    seen     shown on an earlier day. Below, grey, and still can be tapped
-    gone     followed or "not interested": at once. Grey for GREY_DAYS without a tap: rests for REST_DAYS
+    seen     shown on an earlier day. Below, without the "new" mark
+    gone     followed or "not interested": at once. Seen for SEEN_DAYS without a tap: rests for REST_DAYS
 
 A day adds DAILY shows, and only when somebody comes: whoever stays away for a week finds three, not twenty. "Pick
 more" adds MORE of them right under the new ones, so nothing on the screen jumps. When the good ones are over, it says
@@ -31,8 +31,8 @@ from db import recommendations as storage
 DAY = 86400
 FIRST, DAILY, MORE = 5, 3, 5
 SAME_GENRE = 2  # of one genre among the shows added at once, while there are others
-SEEN_SHOWN = 15  # grey ones shown: a list, not an archive
-GREY_DAYS, REST_DAYS, UNSEEN_DAYS = 14, 90, 30
+SEEN_SHOWN = 15  # earlier ones shown: a list, not an archive
+SEEN_DAYS, REST_DAYS, UNSEEN_DAYS = 14, 90, 30
 SIMILAR = 20  # shows "similar" to one: four screens of the bot
 _choosing = threading.Lock()  # two requests of one person at once must not add twice
 
@@ -109,7 +109,7 @@ def unseen(person, database=None) -> int:
 
 def prune(database=None, now=None) -> int:
     now = time.time() if now is None else now
-    return storage.prune(now - (GREY_DAYS + REST_DAYS) * DAY, now - UNSEEN_DAYS * DAY, database)
+    return storage.prune(now - (SEEN_DAYS + REST_DAYS) * DAY, now - UNSEEN_DAYS * DAY, database)
 
 
 # --- inside ----------------------------------------------------------------------------------------------------------
@@ -168,12 +168,12 @@ def _feed(person, now, database) -> Feed:
     today, followed = _today(now), storage.followed_by(person, database)
     rows = [row for row in storage.rows_of(person, database) if not row['hidden_at'] and row['show_id'] not in followed]
     new = [row for row in rows if row['seen_at'] is None or row['seen_at'] >= today]
-    grey = [row for row in rows if row['seen_at'] is not None and today - GREY_DAYS * DAY <= row['seen_at'] < today]
+    earlier = [row for row in rows if row['seen_at'] is not None and today - SEEN_DAYS * DAY <= row['seen_at'] < today]
     # the newest day first; within it as they were added, so "pick more" lands right above its button
     new.sort(key=lambda row: (-_today(row['added_at']), row['added_at'], row['place']))
-    grey.sort(key=lambda row: (-row['seen_at'], -row['added_at'], row['place']))
+    earlier.sort(key=lambda row: (-row['seen_at'], -row['added_at'], row['place']))
     cards = _cards([(row['show_id'], row['reason'], row['because_id'], True) for row in new]
-                   + [(row['show_id'], row['reason'], row['because_id'], False) for row in grey[:SEEN_SHOWN]], database)
+                   + [(row['show_id'], row['reason'], row['because_id'], False) for row in earlier[:SEEN_SHOWN]], database)
     return Feed([card for card in cards if card.new], [card for card in cards if not card.new])
 
 

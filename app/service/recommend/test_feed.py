@@ -83,12 +83,12 @@ class FeedTest(unittest.TestCase):
         return [card.show_id for card in found.new], [card.show_id for card in found.seen]
 
     def test_new_on_top_and_what_was_seen_below(self):
-        monday, grey = self.look(MONDAY)
-        self.assertEqual((len(monday), grey), (feed.FIRST, []))
+        monday, earlier = self.look(MONDAY)
+        self.assertEqual((len(monday), earlier), (feed.FIRST, []))
         self.assertEqual(self.look(MONDAY + 3600), (monday, []), "the same day it stays where it is")
-        tuesday, grey = self.look(MONDAY + DAY)
+        tuesday, earlier = self.look(MONDAY + DAY)
         self.assertEqual(len(tuesday), feed.DAILY)
-        self.assertEqual(sorted(grey), sorted(monday))
+        self.assertEqual(sorted(earlier), sorted(monday))
         self.assertFalse(set(tuesday) & set(monday), "nothing comes twice")
 
     def test_picked_ones_land_right_under_the_new(self):
@@ -116,7 +116,7 @@ class FeedTest(unittest.TestCase):
                 pass
             self.assertNotIn(second, sum(self.look(MONDAY + day * DAY), []))
 
-    def test_two_weeks_grey_then_it_rests_and_may_come_again(self):
+    def test_two_weeks_seen_then_it_rests_and_may_come_again(self):
         old, _ = self.look(MONDAY)
         self.assertTrue(set(old) <= set(self.look(MONDAY + 14 * DAY)[1]))
         self.assertFalse(set(old) & set(sum(self.look(MONDAY + 16 * DAY), [])))

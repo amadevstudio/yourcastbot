@@ -10,7 +10,7 @@ import { pickMore, useAdvice } from "@/lib/advice";
 import { useMe } from "@/lib/session";
 import { buzz } from "@/lib/telegram";
 
-/** The whole list: new ones, "pick more" right under them so nothing jumps, and what was seen before, grey. */
+/** The whole list: new ones, "pick more" right under them so nothing jumps, and what was seen before. */
 export function ForYou() {
   const { t } = useText();
   const { data: me } = useMe();

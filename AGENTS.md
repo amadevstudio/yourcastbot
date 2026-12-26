@@ -702,10 +702,10 @@ its `__init__` is the map). Who sees it is `config.recommendations`: `off`, `cre
 - **The night** (`app/jobs/recommendations.py`, jobs role, 03:10-03:50 UTC, at once when it never ran) counts which shows
   are heard together (`neighbours.py`, 0.3 s, 17 MB) and prepares the day's advice of chats active in 30 days, so the menu can
   say how many are new.
-- **The rules** (`feed.py`): new on top, seen on an earlier day below, grey; a day adds 3 (5 the first time), only when
-  somebody comes; "pick more" adds 5 right under the new ones; followed and "not interested" leave at once, hidden for
-  good; 14 days grey without a tap, then 90 at rest. Seen is what was drawn in the bot, what stood on the screen for a
-  second in the app.
+- **The rules** (`feed.py`): new on top, seen on an earlier day below, told apart by the "New" mark alone, never greyed (the
+  owner's call, 2026-12-26); a day adds 3 (5 the first time), only when somebody comes; "pick more" adds 5 right under the
+  new ones; followed and "not interested" leave at once, hidden for good; seen for 14 days without a tap, then 90 at rest.
+  Seen is what was drawn in the bot, what stood on the screen for a second in the app.
 - **Only what is true is said**: "because you listen to" needs 3 people in common; fewer rank a show, not explain it.
 - **Popular is not called personal** (`Feed.personal`): 159 of 340 active people follow no show of their own (2026-12-25); their
   list says that it is what is popular and how to make it theirs, and the app's Home has no shelf of it beside "Popular". A
