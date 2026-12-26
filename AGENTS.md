@@ -1213,8 +1213,8 @@ the header carries the block's first number, related numbers share a line
 with " · "): users (blocked apart, newcomers by day,
 week and month from `users.created_at`, the six biggest languages and the
 rest), podcasts, plans (`db/plan_counts.py`: a legend of the marks used, 💳
-paid, 🧪 trial, 📢 free for channels; "with a plan N · no plan M", the total
-the count had before the blocks and lost in them, 2026-11-22; holders by
+paid, 🧪 trial, 📢 free for channels; "with a plan N · no plan M" in the header, the
+rest folded, the owner's call, 2026-12-26; holders by
 @username or name, by id when Telegram does not say), the last 30 days' money (`db/admin_counts.py`:
 payments charged by method, packs of episodes, refunds, balances) and the
 circle. The creator's account is in no count but the total and the newcomers.

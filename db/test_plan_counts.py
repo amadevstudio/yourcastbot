@@ -81,10 +81,10 @@ def test_counts():
         assert got['holders'] == [(7004, 'channels')], got
         assert got['no_plan'] == 2, got  # 7005, 7006
         text = plan_counts.format_lines(got)
-        assert text == ("🎫 <b>Тарифы</b> (💳 оплатили, 🧪 триал, 📢 за каналы)\n"
-                        "С тарифом 6 · без тарифа 2\n"
-                        "Relay 💳 2 🧪 1 (1 за опрос) · Silver 🧪 1 · Bronze 💳 1 📢 1\n"
-                        "📢 <code>7004</code>"), text
+        assert text == ("🎫 <b>Тарифы: 6</b> · без тарифа 2\n"
+                        "<blockquote expandable>Relay 💳 2 🧪 1 (1 за опрос) · Silver 🧪 1 · Bronze 💳 1 📢 1\n"
+                        "📢 <code>7004</code>\n"
+                        "💳 оплатили, 🧪 триал, 📢 за каналы</blockquote>"), text
         print("ok  plans per level, grant holders, no plan, the creator in none")
 
 
@@ -108,7 +108,7 @@ def test_many_holders():
                               'holders': [(7100 + i, 'channels') for i in range(25)], 'no_plan': 0})
     assert "и ещё 5" in text and "7119" in text and "7120" not in text, text
     assert "Bronze 📢 25" in text and "Silver" not in text, text
-    assert text.startswith("🎫 <b>Тарифы</b> (📢 за каналы)\nС тарифом 25 · без тарифа 0\n"), text
+    assert text.startswith("🎫 <b>Тарифы: 25</b> · без тарифа 0\n<blockquote expandable>Bronze"), text
     print("ok  holders past the first 20 are a count")
 
 
@@ -127,7 +127,7 @@ def test_holder_names():
     assert names == {7201: '@listener', 7202: 'Ann <b> Lee'}, names
     text = plan_counts.format_lines({'levels': {1: {'paid': 0, 'trial': 0, 'granted': 4}},
                                      'holders': holders, 'no_plan': 0}, names)
-    assert text.endswith("📢 @listener, Ann &lt;b&gt; Lee, <code>7203</code>, <code>7204</code>"), text
+    assert "📢 @listener, Ann &lt;b&gt; Lee, <code>7203</code>, <code>7204</code>\n" in text, text
     asked = []
     plan_counts.holder_names([(7300 + i, 'channels') for i in range(25)],
                              lambda method, params: asked.append(params['chat_id']) or {})
@@ -137,14 +137,15 @@ def test_holder_names():
 
 def test_legend():
     text = plan_counts.format_lines({'levels': {}, 'holders': [], 'no_plan': 3})
-    assert text == "🎫 <b>Тарифы</b>\nС тарифом 0 · без тарифа 3", text
+    assert text == "🎫 <b>Тарифы: 0</b> · без тарифа 3", text
     text = plan_counts.format_lines({'levels': {2: {'paid': 1, 'trial': 0, 'granted': 0}}, 'holders': [],
                                      'no_plan': 0})
-    assert text == "🎫 <b>Тарифы</b> (💳 оплатили)\nС тарифом 1 · без тарифа 0\nSilver 💳 1", text
+    assert text == ("🎫 <b>Тарифы: 1</b> · без тарифа 0\n"
+                    "<blockquote expandable>Silver 💳 1\n💳 оплатили</blockquote>"), text
     text = plan_counts.format_lines({'levels': {1: {'paid': 0, 'trial': 0, 'granted': 2}},
                                      'holders': [(7401, 'channels'), (7402, 'other')], 'no_plan': 0})
-    assert "(🎁 бесплатно)" in text and "Bronze 🎁 2" in text, text
-    assert text.endswith("📢 <code>7401</code>\n🎁 <code>7402</code>"), text
+    assert "\n🎁 бесплатно</blockquote>" in text and "Bronze 🎁 2" in text, text
+    assert "📢 <code>7401</code>\n🎁 <code>7402</code>\n" in text, text
     print("ok  the legend names only the marks used; two kinds of grant are free, each with its holders")
 
 

@@ -49,11 +49,11 @@ def holder_names(holders, request) -> dict:
 
 
 def format_lines(plans: dict, names: dict = None) -> str:
-    """The /usersCount plans block (HTML): a legend of the marks used, on a plan and no plan (the
-    total "with a plan" was a line of its own before the blocks of 2026-11-20), one line of the levels
-    that have anyone (paid, trial with the survey's weeks among them, a grant's; zeros left out), the
-    grants' holders by @username or name (with `names`, from holder_names), by id when Telegram did
-    not say."""
+    """The /usersCount plans block (HTML): on a plan and no plan in its header, the rest folded (the
+    owner's call, 2026-12-26: it took half the message). Telegram shows the first lines of what is folded,
+    so the levels that have anyone go first (paid, trial with the survey's weeks among them, a grant's;
+    zeros left out), then the grants' holders by @username or name (with `names`, from holder_names), by
+    id when Telegram did not say, and a legend of the marks used."""
     names = names or {}
     holders = plans['holders']
     kinds = sorted({kind for _, kind in holders})
@@ -69,18 +69,18 @@ def format_lines(plans: dict, names: dict = None) -> str:
         if parts:
             rows.append("%s %s" % (PLAN_NAMES.get(level, "уровень %d" % level), " ".join(parts)))
     legend = ", ".join("%s %s" % pair for pair in ((PAID, "оплатили"), (TRIAL, "триал"), grant) if pair[0] in used)
-    lines = ["🎫 <b>Тарифы</b>%s" % (" (%s)" % legend if legend else "")]
     on_plan = sum(counts['paid'] + counts['trial'] + counts['granted'] for counts in plans['levels'].values())
-    lines.append("С тарифом %d · без тарифа %d" % (on_plan, plans['no_plan']))
-    if rows:
-        lines.append(" · ".join(rows))
+    header = "🎫 <b>Тарифы: %d</b> · без тарифа %d" % (on_plan, plans['no_plan'])
+    lines = [" · ".join(rows)] if rows else []
     for kind in kinds:
         ids = [telegram_id for telegram_id, held in holders if held == kind]
         shown = ", ".join(telegram_html.escape(names[telegram_id]) if telegram_id in names
                           else "<code>%s</code>" % telegram_id for telegram_id in ids[:HOLDERS_SHOWN])
         more = len(ids) - HOLDERS_SHOWN
         lines.append("%s %s%s" % (_mark(kind), shown, " и ещё %d" % more if more > 0 else ""))
-    return "\n".join(lines)
+    if legend:
+        lines.append(legend)
+    return header + ("\n<blockquote expandable>%s</blockquote>" % "\n".join(lines) if lines else "")
 
 
 def _mark(kind) -> str:
