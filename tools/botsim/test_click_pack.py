@@ -35,6 +35,8 @@ def main():
         from app.service.payment import starsPaymentModule as stars
         import config
         from app.service.record import free_limit
+        assert config.click_pack_episodes == free_limit.click_pack_episodes == 0, "not sold since 2026-12-26"
+        config.click_pack_episodes = free_limit.click_pack_episodes = 30  # the walk of one sold, as it was
         from db import click_packs, usage
         from lib.telegram.general.message_master import render_messages
 

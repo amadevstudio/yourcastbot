@@ -156,14 +156,20 @@ def _check_message():
     saved = (sqliteAdapter.SQLighter, starsPaymentModule.get_stars_withdraw_rate_x1000)
     sqliteAdapter.SQLighter = FakeDB
     starsPaymentModule.get_stars_withdraw_rate_x1000 = lambda *a, **k: 1300
+    episodes = free_limit.click_pack_episodes
     try:
+        free_limit.click_pack_episodes = 0  # not sold, since 2026-12-26
+        without = free_limit.limit_message('en', 30 * 3600, limit=10)
+        free_limit.click_pack_episodes = 30
         message = free_limit.limit_message('en', 30 * 3600, limit=10)
     finally:
+        free_limit.click_pack_episodes = episodes
         sqliteAdapter.SQLighter, starsPaymentModule.get_stars_withdraw_rate_x1000 = saved
+    _assert(without['reply_markup'] == message['reply_markup'][1:] and 'never expire' not in without['text'],
+            "a pack that is not sold: every plan as with it, not a word about it")
     buttons = [row[0]['callback_data'] for row in message['reply_markup']]
-    from config import click_pack_episodes
     _assert(buttons[0] == {'tp': free_limit.PACK_CALLBACK, 's': 'lim'}, "a pack of episodes first: no plan, no subscription")
-    _assert(('+%d episodes – 50 ⭐' % click_pack_episodes) in message['reply_markup'][0][0]['text']
+    _assert('+30 episodes – 50 ⭐' in message['reply_markup'][0][0]['text']
             and 'never expire' in message['text'], "the pack says its episodes, its Stars and that they do not expire")
     _assert([b.get('v') for b in buttons[1:4]] == [3, 1, 2], "every plan is still offered, Relay first")
     _assert(all(b['tp'] == 'bs_stars_pay' for b in buttons[1:4]), "each plan opens its Stars invoice")

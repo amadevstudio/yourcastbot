@@ -140,8 +140,9 @@ remove plan management or hide Bronze/Silver.
   `python app/jobs/test_relay_remind.py`).
 - Do not write a test that a live SKU or the picker is gone. The lock
   is `python app/service/payment/test_storefront.py`.
-- The pack of episodes at the free week's limit (Episode packs) is first
-  there and is no plan: every plan's invoice and change-plan stay under it.
+- The pack of episodes at the free week's limit (Episode packs; not sold since
+  2026-12-26) was first there and is no plan: every plan's invoice and change-plan
+  stood under it.
 - The D-3 reminder and the daemon's "not prolonged" notice name the plan
   that ends, the user's own (`plan_ending_text` / `plan_off_text` in
   `app/service/payment/storefront.py`), not always Relay. Relay's text stays
@@ -1759,8 +1760,8 @@ it: Relay's invoice when the trial is Relay (paying lifts the limit at once),
 else the Stars page, and change-plan (`free_limit.click_limit`). Automatic deliveries, manual
 refresh, the episode list and the digest text are not limited; the
 digest's "Listen" is a click like any other. At the limit the click is
-not queued: the message offers a pack of episodes first (Episode packs,
-below), then lists every plan with its Stars price, Relay first, plus the
+not queued: the message (a pack of episodes first, while packs are sold: Episode packs,
+below) lists every plan with its Stars price, Relay first, plus the
 page of plans (Storefront rules: no SKU hidden).
 Each stop is the Amplitude event `free_limit_hit {limit: week|trial, quiet,
 hours}` (quiet: the newest episode after a subscription, no message), sent
@@ -1770,6 +1771,10 @@ Lock: `python app/service/record/test_free_limit.py` (CD gate; the message
 part runs where the bot's requirements are installed).
 
 ## Episode packs
+
+Not sold since 2026-12-26 (the owner's call: `click_pack_episodes` 0; none of 41 chats at the limit bought one, the
+rule below). No limit offers one, the button of an old message says the screen is outdated, an invoice sent before is
+refused at the pre-checkout; the code stays, and a pack bought would still be spent and refunded.
 
 B2C sells at the moment of need (the owner's call, 2026-11-20): of 44 chats
 that met the free week from 23.10 to 20.11, 34 met it once (a burst: a season
@@ -1937,6 +1942,15 @@ into broken English, and a Persian show's feed says "en" (2026-11-02).
   "could not" (`ai_watcher.status_updater` / `deliver`). A question gets
   "Thinking…", edited into the answer. A line that cannot be edited: a new
   message, as before. message_master's results carry the sent id as `id`.
+- A summary covers the whole episode, in its language, with the transcript's own times (2026-12-26). Told "4 to 6 lines"
+  for any length, the model spent them on the beginning (10 of 24 summaries of episodes over an hour ended before their
+  middle), wrote 8 of 12 asked for in Turkish in English, and 23 of 95 had times that are not in the transcript. Now the
+  code reckons: the episode's equal parts by its length and how many points of each (`summary.PARTS`), headed in the
+  transcript and in the answer's form, which is drawn (`_form`; the headings are taken out: without writing them the model
+  still stopped early); the language by name, the episode's own by `spoken.language` (letters and commonest words, None
+  when unsure); each time moved to the mark before it, or taken off (`true_times`). One with `flaws` (another language, no
+  gist, a remark, ends early) is asked for once more and the better one is kept: $0.001-0.015 a summary. Before a change
+  of the prompt compare on real transcripts of several languages and lengths: every wording tried here broke another one.
 - Whether a transcript has time marks is said by the code (`summary.line_starts`), not left to the
   model: Haiku twice wrote "the transcript has no time marks, so using bullets" into a summary of one
   full of them (2026-10-25, 2026-11-02). The prompt forbids any word about the transcript's format.

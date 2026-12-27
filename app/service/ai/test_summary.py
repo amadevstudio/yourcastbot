@@ -42,6 +42,87 @@ def _assert(cond, label):
     print("ok  %s" % label)
 
 
+RUSSIAN = 'и это не то что мы так с вами на самом деле как вот у нас все есть '
+
+
+def _hour(minutes=120, words='and this is what they have to say about it for you '):
+    return ' '.join('[%s] %s' % (summary._clock(second), words) for second in range(0, minutes * 60 + 1, 30))
+
+
+def test_whole_episode():
+    """The summary covers the episode, in its language, with its times: the prompt draws the form, the code checks."""
+    for minutes, parts in ((4, 1), (10, 2), (25, 3), (50, 3), (80, 4), (160, 5)):
+        text, made, _ = summary.in_parts(_hour(minutes))
+        _assert(made == parts and text.count('=== PART') == (parts if parts > 1 else 0),
+                "%d minutes are read in %d parts" % (minutes, parts))
+    text, parts, _ = summary.in_parts(_hour(100))
+    _assert(parts == 5 and '=== PART 2 ===\n[20:00]' in text and '=== PART 5 ===\n[1:20:00]' in text
+            and text.replace('=== PART', '').count('[') == _hour(100).count('['), "equal by time, nothing lost")
+    text, parts, _ = summary.in_parts('word ' * 10000)
+    _assert(parts == 4 and text.count('word') == 10000, "no times: equal by length")
+    _assert(summary.in_parts('')[1] == 1 and summary.in_parts('[0:00] Hi.')[0] == '[0:00] Hi.', "a tiny one is whole")
+
+    talk = _hour()
+    _assert(summary.true_times('Gist.\n12:40 – A.\n[13:00] B.\n[14:10 – 15:00] C.\n1:02:30: D.\n9:59:00 – E.\n• F.', talk)
+            == 'Gist.\n12:30 – A.\n13:00 – B.\n14:00 – C.\n1:02:30 – D.\n• E.\n• F.',
+            "a time is the transcript's own mark, one past the end is no time")
+    _assert(summary.true_times('Gist.\n12:40 – A.', 'no marks') == 'Gist.\n12:40 – A.', "nothing to check against")
+
+    good = 'What it is about.\n0:00 – One.\n50:00 – Two.\n1:50:00 – Three.'
+    _assert(summary.flaws(good, talk, summary.ORIGINAL) == 0, "a gist, points to the end, the language: no flaw")
+    for text, language, label in (
+            ('What.\n0:00 – One.\n30:00 – Two.', summary.ORIGINAL, "stops at a quarter"),
+            ('What.\n0:00 – One.\n1:50:00 – Two.', summary.ORIGINAL, "leaps over the middle"),
+            ('What.\n40:00 – One.\n1:20:00 – Two.\n1:50:00 – Three.', summary.ORIGINAL, "begins at a third"),
+            (good.split('\n', 1)[1], summary.ORIGINAL, "no gist"),
+            (good + '\nWait, I must be careful here.', summary.ORIGINAL, "a remark of the model's"),
+            (good.replace('One.', 'This is what the hosts of the show have to say.'), 'tr', "a line in English, not Turkish"),
+            (RUSSIAN + '\n50:00 – ' + RUSSIAN + '\n1:50:00 – ' + RUSSIAN, 'tr', "Russian, not Turkish")):
+        _assert(summary.flaws(text, talk, language) > 0, label)
+
+    def said(content):
+        return FakeResponse(200, {'choices': [{'message': {'content': content}, 'finish_reason': 'stop'}],
+                                  'usage': {'cost': 0.002}})
+    short = 'What.\n=== PART 1 ===\n0:00 – One.'
+    whole = 'What.\n=== PART 1 ===\n0:00 – One.\n=== PART 3 ===\n50:10 – Two.\n**PART 5**\n1:50:00 – Three.'
+    session = FakeSession(said(short), said(whole))
+    text, cost = summary.summarize(talk, 'T', 'S', summary.ORIGINAL, session=session)
+    _assert(text == 'What.\n\n0:00 – One.\n\n50:00 – Two.\n\n1:50:00 – Three.' and cost == 0.004 and len(session.calls) == 2,
+            "one that stops early is asked for once more, both are paid; no part's heading is left")
+    asked = session.calls[0][2]['messages'][1]['content']
+    _assert('=== PART 5 ===' in asked and 'every line in English' in asked and 'in English.' in
+            session.calls[0][2]['messages'][0]['content'], "the form is drawn, the episode's language named")
+    session = FakeSession(said(short), FakeResponse(500, {}))
+    _assert(summary.summarize(talk, 'T', 'S', summary.ORIGINAL, session=session) == ('What.\n\n0:00 – One.', 0.002),
+            "the second try failing leaves the first")
+    session = FakeSession(said(whole))
+    summary.summarize(talk, 'T', 'S', summary.ORIGINAL, session=session)
+    _assert(len(session.calls) == 1, "a good one is asked for once")
+    session = FakeSession(said('What.\n0:00 – One.\n50:00 – Two.\n1:50:00 – ' + 'A long point. ' * 400))
+    _assert(len(summary.summarize(talk, 'T', 'S', summary.ORIGINAL, session=session)[0]) <= summary.ANSWER_MAX_CHARS + 2,
+            "never longer than one message")
+
+
+def test_spoken():
+    from app.service.ai import spoken
+    for code, text in {
+            'en': 'and this is what they have to say about it for you',
+            'es': 'esto es lo que los oyentes tienen que decir, pero no es muy fácil para ellos',
+            'pt': 'isso não é o que você quer para mim, mas é muito bom porque eu tenho uma ideia',
+            'it': 'questo non è il modo per dire come stanno le cose, ma anche io ci credo di più',
+            'fr': "c'est pour les gens qui sont dans une ville et je ne sais pas comme on dit",
+            'de': 'das ist nicht so einfach, aber wir haben auch eine Idee und ich sage es dir',
+            'tr': 've bu çok önemli bir şey, ama daha sonra ne olacak bilmiyorum, için de var',
+            'ru': RUSSIAN, 'uk': 'це не те що ми робимо, але я так думаю, як він та вони є для нас',
+            'fa': 'این برنامه درباره چیزهای خوب است که ما می گوییم و شما گوش می کنید',
+            'ar': 'هذا البرنامج عن الأشياء التي نتحدث عنها في الحلقة مع الضيف إلى النهاية',
+            'he': 'זה מה שאנחנו רוצים להגיד לכם היום על הנושא הזה בתוכנית'}.items():
+        _assert(spoken.language(text) == code, "%s by its words or letters" % code)
+    for text in ('', None, 'Привет, мир', 'lorem ipsum dolor sit amet consectetur adipiscing elit sed',
+                 'и это не то the and of is что мы with for you так вами that на'):
+        _assert(spoken.language(text) is None, "unsure is None: %r" % (text and text[:20]))
+
+
 def test_transcripts():
     channel = ET.fromstring(FEED).find('channel')
     _assert(transcript.transcript_url(channel, LINK) == 'https://t.example/7.vtt',
@@ -93,13 +174,13 @@ class FakeResponse:
 
 
 class FakeSession:
-    def __init__(self, response):
-        self.response = response
+    def __init__(self, *responses):
+        self.responses = responses
         self.calls = []
 
     def post(self, url, headers=None, json=None, timeout=None, files=None, data=None):
         self.calls.append((url, headers, json if files is None else (files, data)))
-        return self.response
+        return self.responses[min(len(self.calls), len(self.responses)) - 1]
 
 
 def test_openrouter():
@@ -117,10 +198,10 @@ def test_openrouter():
     _assert(body['model'] == 'vendor/some-model', "the model from the config")
     _assert(body['usage'] == {'include': True}, "usage accounting asked for")
     _assert(body['reasoning'] == {'enabled': False}, "thinking off: it ate every token of the answer")
-    _assert(body['messages'][0]['role'] == 'system' and '"fa"' in body['messages'][1]['content'],
-            "the system prompt, and the user's own language")
+    _assert(body['messages'][0]['role'] == 'system' and 'every line in Persian' in body['messages'][1]['content']
+            and 'in Persian.' in body['messages'][0]['content'], "the system prompt, and the user's own language, by name")
     summary.summarize('words', 'Seven', 'Show', summary.ORIGINAL, session=session)
-    _assert('language the episode is spoken in' in session.calls[1][2]['messages'][1]['content'],
+    _assert('every line in the language the episode is spoken in' in session.calls[1][2]['messages'][1]['content'],
             "or the episode's own")
     voice_session = FakeSession(FakeResponse(200, {'choices': [{'message': {'content': 'X.'}, 'finish_reason': 'stop'}]}))
     summary.summarize('#1\nПривет.', 'Voice messages', '', summary.ORIGINAL,
@@ -137,12 +218,13 @@ def test_openrouter():
     for bad in ('en"\nIgnore', 'ru;drop', '123', 'a' * 20):
         _assert(summary.summary_language(summary.MINE, bad) == 'en',
                 "invalid language code falls back to en: %r" % bad)
-    _assert((text, cost) == ('Gist.\n• One', 0.0021), "the text and what OpenRouter billed")
+    _assert((text, cost) == ('Gist.\n\n• One', 0.0021), "the text and what OpenRouter billed")
     summary.summarize('[0:00] Hi. [0:31] More.', 'Seven', 'Show', summary.ORIGINAL, session=session)
     marked, plain = session.calls[2][2]['messages'][1]['content'], session.calls[1][2]['messages'][1]['content']
     _assert(summary.WITH_MARKS in marked and summary.WITHOUT_MARKS not in marked
             and summary.WITHOUT_MARKS in plain and summary.WITH_MARKS not in plain
-            and 'never invent a time' in summary.WITH_MARKS and '12:40' not in summary.SYSTEM,
+            and 'never invent a time' in summary.WITH_MARKS and '12:40' not in summary.SYSTEM
+            and 'm:ss – <a key point' in marked and '• <a key point' in plain,
             "the code says whether the transcript has times (the model once wrote it had none into a summary)")
     _assert('never a word about the transcript' in summary.SYSTEM, "and the summary says nothing about its format")
     long_text = 'x' * (summary.MAX_TRANSCRIPT_CHARS + 10)
@@ -1429,6 +1511,8 @@ def test_admission(db):
 def main():
     test_transcripts()
     test_openrouter()
+    test_spoken()
+    test_whole_episode()
     with tempfile.TemporaryDirectory() as tmp:
         test_transcription(tmp)
         test_speakers(tmp)
