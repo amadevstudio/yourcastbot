@@ -166,7 +166,8 @@ def build_markup(message_structure: TextStructureInterface):
                     if isinstance(button_data['callback_data'], str):
                         callback_data = button_data['callback_data']
                     elif isinstance(button_data['callback_data'], dict):
-                        callback_data = json.dumps(button_data['callback_data'])
+                        # no spaces: 64 bytes at most, and an episode past the 99th of an Apple show took 65
+                        callback_data = json.dumps(button_data['callback_data'], separators=(',', ':'))
 
                 row_buttons.append(telegram_types.InlineKeyboardButton(
                     text=button_data['text'],

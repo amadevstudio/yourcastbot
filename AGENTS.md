@@ -1772,7 +1772,7 @@ part runs where the bot's requirements are installed).
 
 ## Episode packs
 
-Not sold since 2026-12-26 (the owner's call: `click_pack_episodes` 0; none of 41 chats at the limit bought one, the
+Not sold since 2026-12-26 (the owner's call: `click_pack_episodes` 0; none of 35 chats at the limit bought one, the
 rule below). No limit offers one, the button of an old message says the screen is outdated, an invoice sent before is
 refused at the pre-checkout; the code stays, and a pack bought would still be spent and refunded.
 

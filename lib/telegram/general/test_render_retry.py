@@ -7,6 +7,7 @@ answer at all. One retry a moment later usually goes through.
 Run from the repo root: python lib/telegram/general/test_render_retry.py
 """
 import importlib
+import json
 import os
 import sys
 import types
@@ -122,7 +123,24 @@ def _run(failures):
     return calls, result
 
 
+def test_button_data():
+    """An episode in the list of a show named by Apple's id: past the 99th it took 65 bytes with spaces, and
+    Telegram takes 64 (the whole screen is refused)."""
+    drawn = []
+
+    class Markup:
+        def row(self, *buttons):
+            drawn.extend(buttons)
+    mm.telegram_types.InlineKeyboardMarkup = Markup
+    mm.telegram_types.InlineKeyboardButton = lambda **fields: fields
+    data = {'tp': 'rec', 'iid': '1234567890', 'dh_n': 'a' * 15 + '_12345'}
+    mm.build_markup({'type': 'text', 'text': 'x', 'reply_markup': [[{'text': 'Episode', 'callback_data': data}]]})
+    _assert_eq((len(drawn[0]['callback_data']) <= 64, json.loads(drawn[0]['callback_data'])), (True, data),
+               "a button's data within 64 bytes, the same data")
+
+
 def main():
+    test_button_data()
     calls, result = _run([ApiTelegramException(502, "Bad Gateway")])
     _assert_eq(len(calls), 2, "a 502 is retried once")
     _assert_eq(result, [{'id': 11, 'type': 'text'}], "the retry's message is the answer")

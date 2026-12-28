@@ -208,7 +208,7 @@ web_downloads_free = 3
 delivery_offer_enabled = bool(getattr(constants, 'deliveryOfferEnabled', False))
 # a pack of episodes by click sold for Stars at that limit (db/click_packs.py): its episodes, which do not
 # expire, and its price in cents (Stars at the withdraw rate: 65 cents is ~50 Stars). 0 episodes: not sold, since
-# 2026-12-26 (it was 30: none of 41 chats at the limit bought one)
+# 2026-12-26 (it was 30: none of 35 chats at the limit bought one)
 click_pack_episodes = 0
 click_pack_cents = 65
 # one episode's AI (summary and transcript) sold for Stars to a chat without a plan, first under the plans
