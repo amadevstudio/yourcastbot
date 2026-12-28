@@ -29,7 +29,7 @@ import time
 
 import requests
 
-from app.controller.builders.summaryModule import send_transcript_file, summary_message
+from app.controller.builders.summaryModule import brief_with_note, made_message, send_transcript_file
 from app.i18n.messages import get_message
 from app.service import analytics_events
 from app.service.ai import once, paid_models, quota, summary, transcript
@@ -120,11 +120,33 @@ def status_updater(request, edit=message_editor):
         if not message_id or stage not in texts:
             return
         try:
-            edit(request['chat_id'], {'type': 'text', 'text': get_message(texts[stage], request.get('ui_lang')).format(
-                done=done, total=total)}, message_id)
+            edit(request['chat_id'], _status(request, texts, stage, done, total), message_id)
         except Exception as e:
             logger.warn('ai_watcher/status:', type(e).__name__, e)
     return progress
+
+
+def _status(request, texts, stage, done, total) -> dict:
+    """The status line; under the short summary when it is the detailed one that is being made."""
+    detailed = request.get('kind') != ai.TRANSCRIPT and summary.of_key(request.get('lang') or '')[1] == summary.DETAILED
+    text = get_message('summaryDetailedWriting' if detailed and stage == 'write' else texts[stage],
+                       request.get('ui_lang')).format(done=done, total=total)
+    return detailed and _under_brief(request, text) or {'type': 'text', 'text': text}
+
+
+def _under_brief(request, note, buttons=False) -> dict | None:
+    episode = ai.accessible_episode(request['ref'], request['chat_id'])
+    return episode and brief_with_note(episode, request['lang'], request.get('reply_to'), request.get('ui_lang'),
+                                       note, buttons)
+
+
+def failure(request) -> dict:
+    """What a request that failed for good says; a detailed summary's, under the short one it was asked from."""
+    if request.get('kind', ai.SUMMARY) == ai.SUMMARY and summary.of_key(request.get('lang') or '')[1] == summary.DETAILED:
+        found = _under_brief(request, get_message('summaryDetailedFailed', request['ui_lang']), buttons=True)
+        if found is not None:
+            return found
+    return {'type': 'text', 'text': get_message(FAILED.get(request.get('kind'), 'summaryFailed'), request['ui_lang'])}
 
 
 def deliver(request, message, send=outer_sender, edit=message_editor):
@@ -165,11 +187,12 @@ def process(request, session, send=outer_sender, edit=message_editor, send_file=
             charged = round(found.seconds) or request['seconds']
         progress('write')
         model = paid_models.summary_model(request['chat_id'])
+        language, length = summary.of_key(request['lang'])
         try:
             text, summary_cost = summary.summarize(
-                found.text, episode['title'], episode['show'], request['lang'], session=session, model=model,
+                found.text, episode['title'], episode['show'], language, session=session, model=model,
                 **({'voice': 'batch' if episode['ref'].startswith('b_') else True}
-                   if episode.get('owner_chat') is not None else {}))
+                   if episode.get('owner_chat') is not None else {'length': length}))
         except Exception:
             # the transcript is cached and billed: a retry reads it for free, so book it now
             if found.cost_usd:
@@ -181,12 +204,13 @@ def process(request, session, send=outer_sender, edit=message_editor, send_file=
         from app.service.ai.voice_worker import charged as voice_charge
         charged = voice_charge(request)
     usage.record_ai(request['chat_id'], request['ref'], cost)
-    delivered = deliver(request, summary_message(episode, text, request['ref'], request.get('reply_to'), request.get('ui_lang')),
+    delivered = deliver(request, made_message(episode, request['lang'], text, request.get('reply_to'), request.get('ui_lang')),
                         send, edit)
     if episode.get('owner_chat') is not None and not delivered:
         raise summary.SummaryUnavailable('voice summary was not delivered')
     analytics_events.track(request['chat_id'], 'summary_ready',
                            {'cached': cached is not None, 'seconds': charged, 'model': model,
+                            'length': summary.of_key(request['lang'])[1],
                             'source': 'voice' if episode.get('owner_chat') is not None else 'podcast'})
     return charged
 
@@ -272,8 +296,7 @@ def ai_watcher():
                         voice.remove_audio(request['ref'])
                     _refresh_voice_batch(request)
                     try:
-                        deliver(request, {'type': 'text', 'text': get_message(
-                            FAILED.get(request.get('kind'), 'summaryFailed'), request['ui_lang'])})
+                        deliver(request, failure(request))
                     except Exception as notify_error:
                         logger.warn('ai_watcher/notify', notify_error)
         except Exception as e:

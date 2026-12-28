@@ -48,7 +48,7 @@ AvailableActions = Literal[
     'rate',
     'rec', 'nrec', 'sep', 'esub',
     'wNext', 'wPick', 'wSub',
-    'sum', 'sumLangOrig', 'sumLangMine', 'aiLang', 'sumAuto', 'aiPaid', 'askDone', 'desc', 'trn',
+    'sum', 'sumLangOrig', 'sumLangMine', 'aiLang', 'sumLen', 'sumAuto', 'aiPaid', 'askDone', 'desc', 'trn',
     'digestMute', 'digestToggle',
     'fyMore', 'fyHide',
     'episodeFormatBrief', 'episodeFormatRich', 'episodeFormatSeparate', 'episodeFormatCaption', 'episodeFormatMeta',

@@ -90,7 +90,7 @@ emoji). The description used to be cut to ~1000. Now (`app/service/record/text_f
   the AI page and nowhere else in /settings or the menu (the owner's call, 2026-12-12: the voice
   language was in the menu's voice page and in /settings at once; that page is now Studio, which links here): the summaries' language of episodes,
   of voice messages and of links and files (a line each, "kind · value", a tap switches it: `aiLang`,
-  `k`), summaries of new episodes, better models. Every page is the screen edited, never a new message. The note after the first
+  `k`), the length of an episode's summary (`sumLen`), summaries of new episodes, better models. Every page is the screen edited, never a new message. The note after the first
   rich message has its own action (`episodeFormatHint`) because it also closes
   the note. Lock: `python app/controller/builders/test_settings_screens.py`.
 - A rich message that fails for a reason of its own (not a blocked user, not
@@ -1951,6 +1951,18 @@ into broken English, and a Persian show's feed says "en" (2026-11-02).
   when unsure); each time moved to the mark before it, or taken off (`true_times`). One with `flaws` (another language, no
   gist, a remark, ends early) is asked for once more and the better one is kept: $0.001-0.015 a summary. Before a change
   of the prompt compare on real transcripts of several languages and lengths: every wording tried here broke another one.
+- Short or detailed (2026-12-28: a listener wrote that the summary was too squeezed; the 106 made before had ~1100
+  characters for ten minutes and ~1300 for two hours). `users.flags` `summary_length` (`summary.BRIEF` the default,
+  `DETAILED`), an episode's only: /settings, AI, in the bot and on the app's account page (`preferences`). How many points,
+  by the episode's length, is `summary.PARTS` of each: 3 to 14 short ones, 4 to 30 of up to 400 characters (24 real
+  transcripts in 11 languages: no flaws, at most a cent). Each is cached apart: the `lang` of `ai_summaries` and
+  `ai_requests` is `summary.cache_key`, `original` or `original+detailed`; never compare it with a language, use `of_key`.
+  Under a short one "More detail" turns that message into the detailed one, "Shorter" back (`_turn_summary`); while it is
+  made, or when it could not be, the short text stays with a line under it (`brief_with_note`). It is ordinary messages in
+  pages (`summary.pages`), not one rich message: the Bot API promises no playable times there, and a time that plays the
+  episode is half of a summary. The same chat's audio is not charged twice (`ai.audio_paid`). In the app the tab has both
+  (`?length=`), the person's own first.
+  Lock: `python app/service/ai/test_summary.py`, `python tools/botsim/test_botsim.py`, `python app/web/test_web.py`.
 - Whether a transcript has time marks is said by the code (`summary.line_starts`), not left to the
   model: Haiku twice wrote "the transcript has no time marks, so using bullets" into a summary of one
   full of them (2026-10-25, 2026-11-02). The prompt forbids any word about the transcript's format.

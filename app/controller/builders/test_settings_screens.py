@@ -81,8 +81,9 @@ def test_ai_page(settings):
     settings._read_user = lambda chat_id: (user, False)
     settings.preferences.studio.enabled = lambda: False
     page = settings.construct_ai_message('en', 1)
-    _assert(_tps(page) == ['aiLang', 'aiLang', 'sumAuto', 'bck'],
-            "AI: episodes' and voice messages' language, summaries of new episodes, Back")
+    _assert(_tps(page) == ['aiLang', 'aiLang', 'sumLen', 'sumAuto', 'bck']
+            and '📏 Episode summary · short' in _texts(page),
+            "AI: episodes' and voice messages' language, an episode summary's length (short), summaries of new episodes, Back")
     _assert(_ai_lines(page) == [('e', '🎧 Episodes · original language'), ('v', '🎙 Voice messages · original language')],
             "each line names its kind and what is set: the original language by default")
     _assert(get_message('summaryAutoOff', 'en') in _texts(page), "summaries of new episodes: off by default")
@@ -119,6 +120,13 @@ def test_ai_page(settings):
                 and drawn, "a tap switches that kind only, says what it is now and redraws the page")
         tap('e')
         _assert(flags['summary_language'] == 'original', "a set language switches back")
+        length = {'chat_id': 5, 'callback': None, 'message': None, 'language_code': 'en'}
+        settings.toggle_summary_length(length)
+        _assert(flags['summary_length'] == 'detailed' and toasts[-1] == '📏 Episode summary · detailed',
+                "the length switches to detailed")
+        user['flags'] = '{"summary_length": "detailed"}'
+        settings.toggle_summary_length(length)
+        _assert(flags['summary_length'] == 'brief', "and back")
         flags.clear()
         tap('z')
         _assert(flags == {} and toasts[-1] == get_message('screenOutdated', 'en'), "an unknown line changes nothing")
@@ -262,7 +270,7 @@ def test_paid_models_switch(settings):
     data = {'chat_id': 5, 'callback': None, 'message': None, 'language_code': 'en'}
     try:
         page = settings.construct_ai_message('en', 5)
-        _assert(_tps(page) == ['aiLang', 'aiLang', 'sumAuto', paid_models.TOGGLE_ACTION, 'bck']
+        _assert(_tps(page) == ['aiLang', 'aiLang', 'sumLen', 'sumAuto', paid_models.TOGGLE_ACTION, 'bck']
                 and get_message('paidModelsOn', 'en') in _texts(page) and 'WHAT' in page[0]['text'],
                 "a paying chat with them: the switch says on, the screen says what they give")
         standing['now'] = paid_models.TURNED_OFF

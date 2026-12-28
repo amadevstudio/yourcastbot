@@ -11,7 +11,7 @@ import { Bone, Cover, Offer, PlayIcon, Problem, RichText, RowBones, Timed, usePr
 import { ConnectChat, OpenBot, useNoTelegram } from "@/components/SignIn";
 import { Button } from "@/components/ui/button";
 import { useText } from "@/i18n";
-import { api, type AiKind, type AiState, type EpisodePage } from "@/lib/api";
+import { api, type AiKind, type AiState, type EpisodePage, type SummaryLength } from "@/lib/api";
 import { useKept, useKeptScroll } from "@/lib/back";
 import { guestPlace, player, trackOf, usePlayer } from "@/lib/player";
 import { askSignIn, useMe, useSettings } from "@/lib/session";
@@ -87,15 +87,31 @@ function Progress({ progress, text }: { progress: AiState["summary_progress"]; t
   );
 }
 
+/** `length`: the summary asked for; none: the one the person chose in the settings. */
+function useAi(page: EpisodePage, length?: SummaryLength) {
+  const { data: me } = useMe();
+  const queryKey = ["ai", page.show.show_key, page.id, ...(length ? [length] : [])];
+  const state = useQuery({
+    queryKey,
+    queryFn: () => api.ai(page.show.show_key, page.id, length),
+    enabled: me?.signed_in === true,
+    refetchInterval: ({ state: { data } }) =>
+      data?.summary_state === "working" || data?.transcript_state === "working" ? 4000 : false,
+  });
+  return { queryKey, state };
+}
+
 /** A summary or a transcript: shown when made, asked for when not, said why when it cannot be. */
 function AiTab({
   page,
   kind,
+  length,
   intro,
   children,
 }: {
   page: EpisodePage;
   kind: AiKind;
+  length?: SummaryLength;
   intro?: string; // why it is needed, when it is not what the tab is for
   children: (state: AiState) => React.ReactNode;
 }) {
@@ -105,16 +121,9 @@ function AiTab({
   const problem = useProblem();
   const queries = useQueryClient();
   const words = WORDS[kind];
-  const key = ["ai", page.show.show_key, page.id];
-  const ai = useQuery({
-    queryKey: key,
-    queryFn: () => api.ai(page.show.show_key, page.id),
-    enabled: me?.signed_in === true,
-    refetchInterval: ({ state: { data } }) =>
-      data?.summary_state === "working" || data?.transcript_state === "working" ? 4000 : false,
-  });
+  const { queryKey: key, state: ai } = useAi(page, length);
   const ask = useMutation({
-    mutationFn: () => api.askAi(page.show.show_key, page.id, kind),
+    mutationFn: () => api.askAi(page.show.show_key, page.id, kind, length),
     onSuccess: (state) => queries.setQueryData<AiState>(key, state),
   });
   // it was being made and is not here: it could not be made
@@ -229,6 +238,44 @@ function Summary({ text, length, onTime }: { text: string; length: number; onTim
   );
 }
 
+const LENGTHS = { brief: "lengthBrief", detailed: "lengthDetailed" } as const;
+
+/** The short summary or the detailed one: the person's own choice first, the other a tap away. */
+function SummaryTab({ page, onTime }: { page: EpisodePage; onTime: (at: number) => void }) {
+  const { t } = useText();
+  const own = useAi(page).state.data?.length;
+  const [picked, setPicked] = useKept<SummaryLength | null>("length", null);
+  const shown = picked ?? own;
+  return (
+    <>
+      {shown ? (
+        <div role="group" aria-label={t("aiLength")} className="mb-6 flex gap-2">
+          {(Object.keys(LENGTHS) as SummaryLength[]).map((length) => (
+            <Button
+              key={length}
+              size="sm"
+              look={length === shown ? "brand" : undefined}
+              aria-pressed={length === shown}
+              onClick={() => setPicked(length)}
+            >
+              {t(LENGTHS[length])}
+            </Button>
+          ))}
+        </div>
+      ) : null}
+      <AiTab
+        key={shown}
+        page={page}
+        kind="summary"
+        length={shown === own ? undefined : shown}
+        intro={shown === "detailed" ? t("detailedIntro") : undefined}
+      >
+        {(state) => <Summary text={state.summary ?? ""} length={page.seconds} onTime={onTime} />}
+      </AiTab>
+    </>
+  );
+}
+
 function Transcript({ page, onTime }: { page: EpisodePage; onTime: (at: number) => void }) {
   const text = useQuery({
     queryKey: ["transcript", page.show.show_key, page.id],
@@ -269,7 +316,7 @@ function Transcript({ page, onTime }: { page: EpisodePage; onTime: (at: number) 
 }
 
 export function Episode() {
-  const { t, date, length } = useText();
+  const { t, date, length, rtl } = useText();
   const { show = "", episode = "" } = useParams();
   const { data: settings } = useSettings();
   const [tab, setTab] = useKept("tab", "notes");
@@ -327,7 +374,7 @@ export function Episode() {
         <ShareButton title={page.title} link={page.share} show={show} episode={page.id} />
       </div>
       {inTelegram ? <p className="mt-3 max-w-3xl text-sm text-ink-soft">{t("sendOffline", { button: t("send") })}</p> : null}
-      <Tabs.Root value={tab} onValueChange={setTab} className="mt-8 max-w-3xl">
+      <Tabs.Root dir={rtl ? "rtl" : "ltr"} value={tab} onValueChange={setTab} className="mt-8 max-w-3xl">
         {tabs.length > 1 ? (
           <Tabs.List ref={tabRow} className="mb-6 flex gap-6 overflow-x-auto border-b border-line">
             {tabs.map((tab) => (
@@ -345,9 +392,7 @@ export function Episode() {
           <RichText lines={page.description} length={page.seconds} onTime={onTime} />
         </Tabs.Content>
         <Tabs.Content className="data-[state=active]:animate-enter" value="summary">
-          <AiTab page={page} kind="summary">
-            {(state) => <Summary text={state.summary ?? ""} length={page.seconds} onTime={onTime} />}
-          </AiTab>
+          <SummaryTab page={page} onTime={onTime} />
         </Tabs.Content>
         <Tabs.Content className="data-[state=active]:animate-enter" value="transcript">
           <AiTab page={page} kind="transcript">

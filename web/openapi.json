@@ -106,6 +106,21 @@
       "title": "Languages",
       "type": "object"
      },
+     "length": {
+      "anyOf": [
+       {
+        "enum": [
+         "brief",
+         "detailed"
+        ],
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Length"
+     },
      "models": {
       "anyOf": [
        {
@@ -146,6 +161,14 @@
       "title": "Languages",
       "type": "object"
      },
+     "length": {
+      "enum": [
+       "brief",
+       "detailed"
+      ],
+      "title": "Length",
+      "type": "string"
+     },
      "models": {
       "anyOf": [
        {
@@ -165,6 +188,7 @@
     "required": [
      "languages",
      "auto",
+     "length",
      "plan"
     ],
     "title": "AiChoices",
@@ -201,6 +225,15 @@
    },
    "AiState": {
     "properties": {
+     "length": {
+      "default": "brief",
+      "enum": [
+       "brief",
+       "detailed"
+      ],
+      "title": "Length",
+      "type": "string"
+     },
      "summary": {
       "anyOf": [
        {
@@ -2597,6 +2630,7 @@
   },
   "/api/shows/{key}/episodes/{episode_id}/ai": {
    "get": {
+    "description": "`length`: the summary asked for; unset: the one the person chose (/me/ai).",
     "operationId": "ai_state_api_shows__key__episodes__episode_id__ai_get",
     "parameters": [
      {
@@ -2617,6 +2651,26 @@
        "pattern": "^[0-9a-z-]{1,24}$",
        "title": "Episode Id",
        "type": "string"
+      }
+     },
+     {
+      "in": "query",
+      "name": "length",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "enum": [
+          "brief",
+          "detailed"
+         ],
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Length"
       }
      }
     ],
@@ -2679,6 +2733,26 @@
        ],
        "title": "Kind",
        "type": "string"
+      }
+     },
+     {
+      "in": "query",
+      "name": "length",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "enum": [
+          "brief",
+          "detailed"
+         ],
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Length"
       }
      }
     ],

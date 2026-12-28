@@ -339,7 +339,7 @@ def test_ai_choices():
         def ask(method, body=None):
             return browser.ask(method, '/me/ai', body, token=token)
         original = {'episodes': 'original', 'voice': 'original', 'studio': 'original'}
-        _assert(ask('GET').json() == {'languages': original, 'auto': False, 'models': None, 'plan': False},
+        _assert(ask('GET').json() == {'languages': original, 'auto': False, 'length': 'brief', 'models': None, 'plan': False},
                 "nothing chosen: as the bot has it")
         changed = ask('PATCH', {'languages': {'voice': 'mine'}, 'auto': True, 'models': True}).json()
         flags = json.loads(sql('SELECT flags FROM users WHERE telegramId=7444')[0][0])
@@ -348,6 +348,8 @@ def test_ai_choices():
                 "only what is sent changes, in the bot's own flags; no switch of better models without a paid plan")
         _assert(ask('PATCH', {'languages': {'voice': 'klingon'}}).status_code == 422
                 and ask('PATCH', {'languages': {'nope': 'mine'}}).status_code == 422, "an unknown choice is refused")
+        _assert(ask('PATCH', {'length': 'detailed'}).json()['length'] == 'detailed' and ask('PATCH', {'auto': True}).json()['length'] == 'detailed'
+                and ask('PATCH', {'length': 'endless'}).status_code == 422, "an episode summary's length, the same way")
         with patch.object(paid_models, 'standing', lambda chat_id, database=None: paid_models.ON):
             _assert(ask('GET').json()['models'] is True and ask('PATCH', {'models': False}).status_code == 200, "a payer has it")
         _assert(json.loads(sql('SELECT flags FROM users WHERE telegramId=7444')[0][0])['paid_models'] == 0, "and turns it off")
@@ -683,9 +685,19 @@ def test_ai():
         ai.save_summary(ref, summary.ORIGINAL, 'It is about tea.', 0.0)
         ai.save_transcript(ref, '[0:00] Hello. [1:05] Tea.', 'whisper', 0.0)
         _assert({key: value for key, value in web.get(path).json().items() if value} == {
-                    'summary_state': 'ready', 'summary': 'It is about tea.', 'transcript_state': 'ready'}
+                    'summary_state': 'ready', 'summary': 'It is about tea.', 'length': 'brief', 'transcript_state': 'ready'}
                 and web.get(path.replace('/ai', '/transcript')).json()['text'].startswith('[0:00]'),
                 "made already: free for anyone signed in, as in the bot")
+        long = path + '?length=detailed'
+        _assert(chat.get(long).json()['summary_state'] == 'none' and chat.ask('POST', long).json()['summary_state'] == 'working'
+                and [tuple(row) for row in sql('SELECT lang FROM ai_requests WHERE ref=?', ref)] == [('original+detailed',)]
+                and chat.get(path).json()['summary_state'] == 'ready', "the detailed one is asked for apart, the short one stays")
+        ai.save_summary(ref, 'original+detailed', 'All about tea.', 0.0)
+        sql('UPDATE users SET flags=json_set(COALESCE(flags, "{}"), "$.summary_length", "detailed") WHERE telegramId=7600')
+        _assert(chat.get(path).json()['summary'] == 'All about tea.' and chat.get(path).json()['length'] == 'detailed'
+                and chat.get(path + '?length=brief').json()['summary'] == 'It is about tea.', "the chat's choice first, the other when asked")
+        sql('UPDATE users SET flags=json_remove(flags, "$.summary_length") WHERE telegramId=7600')
+        sql('DELETE FROM ai_requests')
         _assert(guest.get(path.replace('/ai', '/transcript')).status_code == 401, "not for a guest")
         named = web.get(path.replace('/ai', '/transcript.txt'))
         _assert(named.headers['content-disposition'].startswith('attachment;') and '[1:05] Tea.' in named.text.split('\n')

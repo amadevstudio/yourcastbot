@@ -348,6 +348,10 @@ class RouteMap:
                     'method': settingsModule.toggle_ai_language,
                     'state_independent': True,
                 },
+                settingsModule.SUMMARY_LENGTH_ACTION: {
+                    'method': settingsModule.toggle_summary_length,
+                    'state_independent': True,
+                },
                 ai_auto.TOGGLE_ACTION: {
                     'method': settingsModule.toggle_auto_summary,
                     'state_independent': True,
