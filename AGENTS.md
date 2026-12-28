@@ -1951,6 +1951,16 @@ into broken English, and a Persian show's feed says "en" (2026-11-02).
   when unsure); each time moved to the mark before it, or taken off (`true_times`). One with `flaws` (another language, no
   gist, a remark, ends early) is asked for once more and the better one is kept: $0.001-0.015 a summary. Before a change
   of the prompt compare on real transcripts of several languages and lengths: every wording tried here broke another one.
+- A result made by older code can be made anew (the owner's call, 2026-12-28). `app/service/ai/engines.py` holds a date
+  per part, when its results last got better: summaries, transcripts, Studio's summaries, Studio's podcasts. **A change
+  that makes a part's results better sets that part's date, and only that one's**; `test_engines.py` fails when a prompt
+  changed and nobody looked there. What is older is shown as before, free, says so and has "Redo" (the bot under the
+  summary, the file, the podcast; the app over the text), offered nowhere else. The new one takes the old one's place
+  for everyone, a failure leaves the old one. A summary is made of the transcript there is: no hours, but a plan with AI.
+  A transcript is charged as a new one, the feed's is read again for nothing and never transcribed instead; Studio's cost
+  what new ones do (a question, minutes). The worker needs no mark on the request: it is asked for something that is
+  there only by Redo. Private voice messages have none (their audio is deleted). Lock: `python app/service/ai/test_engines.py`
+  (CD gate), `python tools/botsim/test_botsim.py`, `python tools/botsim/test_studio.py`, `python app/web/test_web.py`.
 - Short or detailed (2026-12-28: a listener wrote that the summary was too squeezed; the 106 made before had ~1100
   characters for ten minutes and ~1300 for two hours). `users.flags` `summary_length` (`summary.BRIEF` the default,
   `DETAILED`), an episode's only: /settings, AI, in the bot and on the app's account page (`preferences`). How many points,

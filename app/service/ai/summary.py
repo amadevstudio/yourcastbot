@@ -162,6 +162,16 @@ def summary_language(preference, language_code) -> str:
     return code if _LANGUAGE_CODE.fullmatch(code) else 'en'
 
 
+def redo_view(length) -> int:
+    """The `view` of the button that makes the summary of this length anew."""
+    return -2 if length == DETAILED else -1
+
+
+def of_view(view) -> tuple[bool, str]:
+    """(make it anew, BRIEF or DETAILED) of a button's `view`."""
+    return view < 0, BRIEF if view in (0, -1) else DETAILED
+
+
 def cache_key(language, length=BRIEF) -> str:
     """The key a summary is cached and queued by (db/ai.py `lang`): its language, and that it is detailed."""
     return language + _DETAILED_KEY if length == DETAILED else language

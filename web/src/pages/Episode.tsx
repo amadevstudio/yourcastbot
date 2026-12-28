@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Copy, Download, FileText, Sparkles } from "lucide-react";
+import { Copy, Download, FileText, RefreshCw, Sparkles } from "lucide-react";
 import { Tabs } from "radix-ui";
 import { useEffect, useRef, useState } from "react";
 import { Link, Navigate, useNavigationType, useParams } from "react-router-dom";
@@ -46,6 +46,7 @@ const WORDS = {
     working: "summaryWorking",
     failed: "summaryFailed",
     noPlan: "summaryNoPlan",
+    old: "redoSummary",
   },
   transcript: {
     make: "makeTranscript",
@@ -53,6 +54,7 @@ const WORDS = {
     working: "transcriptWorking",
     failed: "transcriptFailed",
     noPlan: "transcriptNoPlan",
+    old: "redoTranscript",
   },
 } as const;
 
@@ -96,9 +98,70 @@ function useAi(page: EpisodePage, length?: SummaryLength) {
     queryFn: () => api.ai(page.show.show_key, page.id, length),
     enabled: me?.signed_in === true,
     refetchInterval: ({ state: { data } }) =>
-      data?.summary_state === "working" || data?.transcript_state === "working" ? 4000 : false,
+      data?.summary_progress || data?.transcript_progress || data?.summary_state === "working" || data?.transcript_state === "working"
+        ? 4000
+        : false,
   });
   return { queryKey, state };
+}
+
+/** Over a result made by code that is better now: how the new one goes, or the button that asks for it. */
+function Redo({ page, kind, length, state }: { page: EpisodePage; kind: AiKind; length?: SummaryLength; state: AiState }) {
+  const { t } = useText();
+  const { data: me } = useMe();
+  const problem = useProblem();
+  const queries = useQueryClient();
+  const { queryKey } = useAi(page, length);
+  const words = WORDS[kind];
+  const progress = state[`${kind}_progress`];
+  const ask = useMutation({
+    mutationFn: () => api.askAi(page.show.show_key, page.id, kind, length, true),
+    // refused: the old one stays on the page, only the note says why
+    onSuccess: (now) => {
+      if (now[`${kind}_state`] === "ready") queries.setQueryData<AiState>(queryKey, now);
+    },
+  });
+  const [failed, setFailed] = useState(false);
+  const wasWorking = useRef(false);
+  useEffect(() => {
+    if (progress) wasWorking.current = true;
+    else if (wasWorking.current) {
+      wasWorking.current = false;
+      setFailed(true); // it is still the old one: the new one takes this note away with it
+    }
+  }, [progress]);
+  if (progress)
+    return (
+      <div className="mb-6">
+        <Progress progress={progress} text={t(words.working)} />
+      </div>
+    );
+  const refused = ask.data?.[`${kind}_state`];
+  if (!me?.chat) return null; // it is made for a chat with a plan
+  const note =
+    refused === "no_plan"
+      ? t(words.noPlan)
+      : refused === "no_hours"
+        ? t("summaryNoHours")
+        : failed || refused === "failed"
+          ? t("redoFailed")
+          : ask.isError
+            ? problem(ask.error)
+            : t(kind === "transcript" && state.transcript_published ? "redoSummary" : words.old);
+  return (
+    <div className="mb-6 flex flex-wrap items-center gap-x-4 gap-y-3 rounded-lg bg-surface p-4">
+      <p role="status" className="min-w-48 flex-1 text-sm text-ink-soft">
+        {note}
+      </p>
+      {refused === "no_plan" || refused === "no_hours" ? (
+        <OpenBot />
+      ) : (
+        <Button size="sm" look="brand" disabled={ask.isPending} aria-busy={ask.isPending} onClick={() => ask.mutate()}>
+          <RefreshCw /> {t("redo")}
+        </Button>
+      )}
+    </div>
+  );
 }
 
 /** A summary or a transcript: shown when made, asked for when not, said why when it cannot be. */
@@ -137,6 +200,14 @@ function AiTab({
       setFailed(state === "none");
     }
   }, [state]);
+  // made anew: the transcript's text is kept apart and is another one now
+  const old = ai.data?.[`${kind}_old`] ?? false;
+  const wasOld = useRef(false);
+  useEffect(() => {
+    if (wasOld.current && !old && kind === "transcript")
+      void queries.invalidateQueries({ queryKey: ["transcript", page.show.show_key, page.id] });
+    wasOld.current = old;
+  }, [old, kind, queries, page.show.show_key, page.id]);
 
   if (!me?.signed_in)
     return (
@@ -148,7 +219,13 @@ function AiTab({
     );
   if (ai.isPending) return <RowBones rows={2} />;
   if (ai.isLoadingError) return <Problem error={ai.error} retry={() => void ai.refetch()} />;
-  if (state === "ready") return children(ai.data);
+  if (state === "ready")
+    return (
+      <>
+        {ai.data[`${kind}_old`] ? <Redo page={page} kind={kind} length={length} state={ai.data} /> : null}
+        {children(ai.data)}
+      </>
+    );
   if (state === "working") return <Progress progress={ai.data[`${kind}_progress`]} text={t(words.working)} />;
   if (state === "no_chat")
     return (

@@ -72,7 +72,8 @@ _SENTENCE_END = ('.', '!', '?', '…', '。', '؟')
 LANGUAGE_SAMPLES = (0.3, 0.5, 0.7)  # where the language samples start, as parts of the episode
 SAMPLE_SECONDS = 30
 _LANGUAGE_CODE = re.compile(r'^[a-z]{2,3}$')
-WHISPER, SPEAKERS = 'whisper', 'speakers'  # Transcript.source of what we made (SPEAKERS: a paid model)
+# Transcript.source: what the feed publishes, and what we made (SPEAKERS: by a paid model)
+FEED, WHISPER, SPEAKERS = 'feed', 'whisper', 'speakers'
 
 _TIMING = re.compile(r'^\s*(\d+\s*$|[\d:.,]+\s*-->\s*[\d:.,]+.*$|WEBVTT.*$|NOTE\b.*$)')
 _VOICE = re.compile(r'<v\s+[^>]*>|</v>')
@@ -98,7 +99,7 @@ class AudioRefused(TranscriptUnavailable):
 
 class Transcript(NamedTuple):
     text: str
-    source: str  # 'feed', WHISPER or SPEAKERS (made with who speaks)
+    source: str  # FEED, WHISPER or SPEAKERS (made with who speaks)
     cost_usd: float  # what making it cost
     seconds: float  # the audio Whisper measured, 0 for the feed's
     model: str = ''  # the OpenRouter id that made it now, '' for the feed's
@@ -224,7 +225,7 @@ def from_feed(requester, channel_root, link, timeout=60) -> Transcript | None:
     if response is None or response.status_code != 200:
         return None
     text = transcript_text(response.text, response.headers.get('Content-Type', ''))
-    return Transcript(text, 'feed', 0.0, 0.0) if text else None
+    return Transcript(text, FEED, 0.0, 0.0) if text else None
 
 
 def episode_feed(episode, cached=False):

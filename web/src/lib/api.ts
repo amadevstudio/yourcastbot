@@ -104,8 +104,11 @@ export const api = {
   send: (show: string, episode: string) => call<SendResult>("POST", episodePath(show, episode) + "/send"),
   ai: (show: string, episode: string, length?: SummaryLength) =>
     call<AiState>("GET", episodePath(show, episode) + "/ai" + (length ? `?length=${length}` : "")),
-  askAi: (show: string, episode: string, kind: AiKind, length?: SummaryLength) =>
-    call<AiState>("POST", `${episodePath(show, episode)}/ai?kind=${kind}${length ? `&length=${length}` : ""}`),
+  askAi: (show: string, episode: string, kind: AiKind, length?: SummaryLength, redo = false) =>
+    call<AiState>(
+      "POST",
+      `${episodePath(show, episode)}/ai?kind=${kind}${length ? `&length=${length}` : ""}${redo ? "&redo=true" : ""}`,
+    ),
   fileAddress: (show: string, episode: string) =>
     call<Schemas["FileAddress"]>("GET", episodePath(show, episode) + "/file"),
   genres: (lang: Language, own: boolean) => call<Genre[]>("GET", `/top/genres?lang=${lang}&own=${own}`),

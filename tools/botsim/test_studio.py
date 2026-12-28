@@ -15,6 +15,7 @@ import json
 import os
 import shutil
 import sys
+import time
 
 _ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 if _ROOT not in sys.path:
@@ -213,6 +214,25 @@ def main():
     assert any(m.kind == 'audio' for m in cached.new) and not cached.edited, cached
     assert studio.used_seconds(USER) == used and studio.claim() is None, "no minutes, nothing queued"
     print("ok  the same text's podcast again: at once, no minutes")
+
+    from app.service.ai import engines
+    engines.CHANGED[engines.STUDIO_SUMMARY] = engines.CHANGED[engines.STUDIO_PODCAST] = time.time()
+    old = ok(user.tap('Summary', third.new[-1]), "the summary made before the code changed").new[-1]
+    assert 'earlier version' in old.text and old.button_texts() == ['🔄 Redo'], old
+    anew = ok(user.tap('Redo', old), "made anew")
+    assert not anew.new and anew.edited[-1].message_id == old.message_id and 'Line 3 about foxes' in anew.edited[-1].text \
+        and 'earlier version' not in anew.edited[-1].text and not anew.edited[-1].button_texts(), anew
+    old = [m for m in ok(user.tap(short, third.new[-1]), "the podcast made before").new if m.kind == 'audio'][-1]
+    assert 'takes podcast minutes' in old.text and old.button_texts() == ['🔄 Redo'], old
+    asked = ok(user.tap('Redo', old), "made anew too")
+    assert len(asked.new) == 1 and 'Queued' in asked.new[0].text and studio.used_seconds(USER) == used + short_minutes * 60, asked
+    made = ok(user._observe('studio worker', work), "the jobs role makes it")
+    new = [m for m in made.new if m.kind == 'audio']
+    assert new and not new[0].button_texts() and all(m.message_id == asked.new[0].message_id for m in made.edited), made
+    replay = ok(user.tap(short, third.new[-1]), "the new one is the one kept")
+    assert not [m for m in replay.new if m.kind == 'audio'][-1].button_texts() and studio.claim() is None, replay
+    engines.CHANGED[engines.STUDIO_SUMMARY] = engines.CHANGED[engines.STUDIO_PODCAST] = None
+    print("ok  a summary and a podcast made by older code: shown as they are, made anew by Redo")
 
     settings = ok(user.send('/settings'), "the language of links and files is in /settings, AI")
     ai_page = ok(user.tap('🤖 AI', settings.new[-1]), "the AI page")

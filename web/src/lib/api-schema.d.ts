@@ -402,7 +402,10 @@ export interface paths {
          */
         get: operations["ai_state_api_shows__key__episodes__episode_id__ai_get"];
         put?: never;
-        /** Ask Ai */
+        /**
+         * Ask Ai
+         * @description `redo`: an old one is made anew; it stays here until the new one is, whatever comes of it.
+         */
         post: operations["ask_ai_api_shows__key__episodes__episode_id__ai_post"];
         delete?: never;
         options?: never;
@@ -684,18 +687,33 @@ export interface components {
             length: "brief" | "detailed";
             /** Summary */
             summary?: string | null;
+            /**
+             * Summary Old
+             * @default false
+             */
+            summary_old: boolean;
             summary_progress?: components["schemas"]["AiProgress"] | null;
             /**
              * Summary State
              * @enum {string}
              */
-            summary_state: "off" | "none" | "working" | "ready" | "no_chat" | "no_plan" | "no_hours";
+            summary_state: "off" | "none" | "working" | "ready" | "no_chat" | "no_plan" | "no_hours" | "failed";
+            /**
+             * Transcript Old
+             * @default false
+             */
+            transcript_old: boolean;
             transcript_progress?: components["schemas"]["AiProgress"] | null;
+            /**
+             * Transcript Published
+             * @default false
+             */
+            transcript_published: boolean;
             /**
              * Transcript State
              * @enum {string}
              */
-            transcript_state: "off" | "none" | "working" | "ready" | "no_chat" | "no_plan" | "no_hours";
+            transcript_state: "off" | "none" | "working" | "ready" | "no_chat" | "no_plan" | "no_hours" | "failed";
         };
         /** Answer */
         Answer: {
@@ -2065,6 +2083,7 @@ export interface operations {
             query?: {
                 kind?: "summary" | "transcript";
                 length?: ("brief" | "detailed") | null;
+                redo?: boolean;
             };
             header?: never;
             path: {
