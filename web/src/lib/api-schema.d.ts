@@ -396,7 +396,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Ai State */
+        /**
+         * Ai State
+         * @description `length`: the summary asked for; unset: the one the person chose (/me/ai).
+         */
         get: operations["ai_state_api_shows__key__episodes__episode_id__ai_get"];
         put?: never;
         /** Ask Ai */
@@ -633,6 +636,8 @@ export interface components {
             languages: {
                 [key: string]: "original" | "mine";
             };
+            /** Length */
+            length?: ("brief" | "detailed") | null;
             /** Models */
             models?: boolean | null;
         };
@@ -647,6 +652,11 @@ export interface components {
             languages: {
                 [key: string]: "original" | "mine";
             };
+            /**
+             * Length
+             * @enum {string}
+             */
+            length: "brief" | "detailed";
             /** Models */
             models?: boolean | null;
             /** Plan */
@@ -666,6 +676,12 @@ export interface components {
         };
         /** AiState */
         AiState: {
+            /**
+             * Length
+             * @default brief
+             * @enum {string}
+             */
+            length: "brief" | "detailed";
             /** Summary */
             summary?: string | null;
             summary_progress?: components["schemas"]["AiProgress"] | null;
@@ -2012,7 +2028,9 @@ export interface operations {
     };
     ai_state_api_shows__key__episodes__episode_id__ai_get: {
         parameters: {
-            query?: never;
+            query?: {
+                length?: ("brief" | "detailed") | null;
+            };
             header?: never;
             path: {
                 key: string;
@@ -2046,6 +2064,7 @@ export interface operations {
         parameters: {
             query?: {
                 kind?: "summary" | "transcript";
+                length?: ("brief" | "detailed") | null;
             };
             header?: never;
             path: {

@@ -357,7 +357,7 @@ def test_summary_and_question(user):
     _assert(transcript.handlers == ['action_processor(recs, trn)'] and len(transcript.new) == 1
             and transcript.new[0].kind == 'document' and 'Episode One' in transcript.new[0].text,
             "Transcript: the text the summary was made from, as a file")
-    ask = user.tap((0, 0), message=made.edited[0])
+    ask = user.tap('Ask', message=made.edited[0])
     _assert(ask.handlers == ['processor(ask)'] and ask.new, "Ask opens the question screen")
     answer = user.send('Who is the guest?')
     _assert(answer.handlers[-1] == 'processor(ask)' and any(sim.FAKE_ANSWER in text for text in answer.texts),
@@ -371,6 +371,73 @@ def test_summary_and_question(user):
     _assert(done.handlers == ['action_processor(ask, askDone)'] and done.new, "Done: the menu as a new message")
     again = user.send('Who is the guest?')
     _assert('processor(ask)' not in again.handlers, "after Done a text is no question")
+
+
+def test_detailed_summary(user):
+    """ "More detail" under a summary: the message becomes the detailed one, page by page, and back; what was being
+    read stays while it is made and when it cannot be; /settings makes it the first one."""
+    from db import ai
+    ref = 'simref0000000007'
+    ai.remember_episode(ref, 'https://cdn.example.com/ep7.mp3', None, 'Episode Seven', 'Sim Show', 1800)
+    audio = user.bot_message('audio', 'Episode Seven')
+    summary = lambda: user.tap_data(json.dumps({'tp': 'sum', 'r': ref}), message=audio)  # noqa: E731
+    summary()
+    short = user.run_ai().edited[0]
+    gist = sim.FAKE_SUMMARY.splitlines()[0]
+    asked = user.tap('More detail', message=short)
+    _assert(not asked.new and len(asked.edited) == 1 and gist in asked.edited[0].text
+            and 'Summary: queued…' in asked.edited[0].text and not asked.edited[0].buttons,
+            "More detail: the short summary stays, a line under it says the detailed one is on its way")
+    copy = summary().new[0]
+    again = user.tap('More detail', message=copy)
+    _assert(not again.new and not again.edited, "asked from another copy meanwhile: only said so")
+    made = user.run_ai()
+    long = made.edited[0]
+    _assert(any('Writing the detailed summary' in str(params.get('text')) and gist in str(params.get('text'))
+                for _, params, _ in user.api.log), "then that it is being written")
+    labels = [button['text'] for row in long.buttons for button in row]
+    _assert(not made.new and long.message_id == short.message_id and 'The episode at length' in long.text
+            and 'point 15' not in long.text and labels[:2] == ['2/2 ❯', '📝 Shorter'] and len(long.text) <= 4096,
+            "it turns into the detailed one, its first page")
+    charged = [row[0] for row in _db().execute('SELECT seconds FROM ai_requests WHERE ref = ? ORDER BY id', (ref,))]
+    _assert(len(charged) == 2 and charged[0] and not charged[1], "the same episode's audio is not charged twice")
+    second = user.tap('2/2', message=long)
+    _assert(not second.new and 'point 15' in second.edited[0].text and 'The episode at length' not in second.edited[0].text
+            and [b['text'] for row in second.edited[0].buttons for b in row][0] == '❮ 1/2', "the second page, in place")
+    back = user.tap('Shorter', message=second.edited[0])
+    _assert(not back.new and gist in back.edited[0].text, "Shorter: the short one again")
+    at_once = user.tap('More detail', message=back.edited[0])
+    _assert(not at_once.new and 'The episode at length' in at_once.edited[0].text, "made once: at once the next time")
+    _assert(not any(step.errors for step in (asked, made, second, back, at_once)), "Telegram took every one")
+
+    user.send('/settings')
+    user.tap('AI')
+    turned = user.tap('Episode summary')
+    _assert('📏 Episode summary · detailed' in [b['text'] for row in turned.edited[0].buttons for b in row],
+            "Settings, AI: the length switches in place")
+    first = summary()
+    _assert('The episode at length' in first.new[0].text and first.new[0].reply_to == audio.message_id,
+            "then Summary gives the detailed one at once")
+
+    from app.jobs import ai_watcher
+    from app.controller.builders import summaryModule
+    from app.service.ai import quota
+    other = 'simref0000000008'
+    ai.remember_episode(other, 'https://cdn.example.com/ep8.mp3', None, 'Episode Eight', 'Sim Show', 1800)
+    ai.save_summary(other, 'original', sim.FAKE_SUMMARY, 0.0)
+    real, summaryModule._quota = summaryModule._quota, lambda chat_id, episode: quota.Quota(False, 0, 0, 1800, 0)
+    try:
+        free = user.tap_data(json.dumps({'tp': 'sum', 'r': other}), message=audio)
+        offered = user.tap('More detail', message=free.new[0])
+    finally:
+        summaryModule._quota = real
+    _assert(gist in free.new[0].text and 'come with a plan' in offered.new[0].text and not offered.edited,
+            "no plan, detailed chosen: the short one made already is free as before, the plans come at More detail")
+    user.tap('Episode summary', message=turned.edited[0])
+    said = ai_watcher.failure({'chat_id': USER, 'ref': other, 'lang': 'original+detailed', 'kind': 'summary',
+                               'reply_to': 5, 'ui_lang': 'en'})
+    _assert(gist in said['text'] and 'Could not make the detailed summary' in said['text']
+            and said['reply_markup'][0][0]['text'] == '📖 More detail', "it could not be made: the short one stays, with its buttons")
 
 
 def test_transcript_alone(user):
@@ -413,7 +480,7 @@ def test_done_opens_podcast(user):
                         1800)
     step = user.tap_data(json.dumps({'tp': 'sum', 'r': 'simref0000000004'}))
     made = user.run_ai()
-    user.tap((0, 0), message=made.edited[0])
+    user.tap('Ask', message=made.edited[0])
     user.send('Who is the guest?')
     done = user.tap('Done')
     _assert(done.handlers == ['action_processor(ask, askDone)'] and done.new and not done.errors,
@@ -802,6 +869,7 @@ def main():
         test_inline_media_evidence()
         test_link_page(user)
         test_summary_and_question(user)
+        test_detailed_summary(user)
         test_transcript_alone(user)
         test_done_opens_podcast(user)
         test_show_question(user)

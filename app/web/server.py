@@ -246,6 +246,9 @@ class SendResult(BaseModel):
 AiStep = Literal['off', 'none', 'working', 'ready', 'no_chat', 'no_plan', 'no_hours']
 
 
+SummaryLength = Literal['brief', 'detailed']
+
+
 class AiProgress(BaseModel):
     stage: Literal['queued', 'download', 'transcribe', 'write']
     done: int
@@ -255,6 +258,7 @@ class AiProgress(BaseModel):
 class AiState(BaseModel):
     summary_state: AiStep
     summary: Optional[str] = None
+    length: SummaryLength = 'brief'  # which summary this is
     summary_progress: Optional[AiProgress] = None
     transcript_state: AiStep
     transcript_progress: Optional[AiProgress] = None
@@ -337,6 +341,7 @@ class AiChoices(BaseModel):
     """What /settings, AI, has in the bot, the same flags (app/service/ai/preferences.py)."""
     languages: dict[AiKind, AiLanguage]
     auto: bool  # summaries of new episodes
+    length: SummaryLength  # an episode's summary
     models: Optional[bool] = None  # better models; None: no such switch for this person
     plan: bool  # the plan has AI: without one `auto` waits for it
 
@@ -345,6 +350,7 @@ class AiChange(BaseModel):
     languages: dict[AiKind, AiLanguage] = {}
     auto: Optional[bool] = None
     models: Optional[bool] = None
+    length: Optional[SummaryLength] = None
 
 
 class SaveProgress(BaseModel):
@@ -628,7 +634,7 @@ def ai_choices(who: Member) -> AiChoices:
 @api.patch('/me/ai')
 def change_ai(body: AiChange, who: Member) -> AiChoices:
     _act(who)
-    preferences.change(_ai_chat(who), body.languages, body.auto, body.models)
+    preferences.change(_ai_chat(who), body.languages, body.auto, body.models, body.length)
     return ai_choices(who)
 
 
@@ -859,17 +865,19 @@ def send(key: ShowKey, episode_id: EpisodeId, who: Member) -> SendResult:
 
 
 @api.get('/shows/{key}/episodes/{episode_id}/ai')
-def ai_state(key: ShowKey, episode_id: EpisodeId, who: Member) -> AiState:
-    return AiState(**library.ai_state(who.account, _episode(who, key, episode_id)[1]))
+def ai_state(key: ShowKey, episode_id: EpisodeId, who: Member, length: Optional[SummaryLength] = None) -> AiState:
+    """`length`: the summary asked for; unset: the one the person chose (/me/ai)."""
+    return AiState(**library.ai_state(who.account, _episode(who, key, episode_id)[1], length))
 
 
 @api.post('/shows/{key}/episodes/{episode_id}/ai')
-def ask_ai(key: ShowKey, episode_id: EpisodeId, who: Member, kind: Literal['summary', 'transcript'] = 'summary') -> AiState:
+def ask_ai(key: ShowKey, episode_id: EpisodeId, who: Member, kind: Literal['summary', 'transcript'] = 'summary',
+           length: Optional[SummaryLength] = None) -> AiState:
     _act(who)
     show, episode = _episode(who, key, episode_id)
     with _turn(who):
-        state = library.ask_ai(who.account, show, episode, kind)
-    return AiState(**{**library.ai_state(who.account, episode), '%s_state' % kind: state})
+        state = library.ask_ai(who.account, show, episode, kind, length)
+    return AiState(**{**library.ai_state(who.account, episode, length), '%s_state' % kind: state})
 
 
 @api.get('/shows/{key}/episodes/{episode_id}/file')

@@ -51,15 +51,15 @@ def _hour(minutes=120, words='and this is what they have to say about it for you
 
 def test_whole_episode():
     """The summary covers the episode, in its language, with its times: the prompt draws the form, the code checks."""
-    for minutes, parts in ((4, 1), (10, 2), (25, 3), (50, 3), (80, 4), (160, 5)):
+    for minutes, parts in ((4, 1), (10, 2), (25, 3), (50, 3), (80, 6), (160, 7)):
         text, made, _ = summary.in_parts(_hour(minutes))
         _assert(made == parts and text.count('=== PART') == (parts if parts > 1 else 0),
                 "%d minutes are read in %d parts" % (minutes, parts))
     text, parts, _ = summary.in_parts(_hour(100))
-    _assert(parts == 5 and '=== PART 2 ===\n[20:00]' in text and '=== PART 5 ===\n[1:20:00]' in text
+    _assert(parts == 7 and '=== PART 2 ===\n[14:30]' in text and '=== PART 7 ===\n[1:26:00]' in text
             and text.replace('=== PART', '').count('[') == _hour(100).count('['), "equal by time, nothing lost")
     text, parts, _ = summary.in_parts('word ' * 10000)
-    _assert(parts == 4 and text.count('word') == 10000, "no times: equal by length")
+    _assert(parts == 6 and text.count('word') == 10000, "no times: equal by length")
     _assert(summary.in_parts('')[1] == 1 and summary.in_parts('[0:00] Hi.')[0] == '[0:00] Hi.', "a tiny one is whole")
 
     talk = _hour()
@@ -90,7 +90,7 @@ def test_whole_episode():
     _assert(text == 'What.\n\n0:00 – One.\n\n50:00 – Two.\n\n1:50:00 – Three.' and cost == 0.004 and len(session.calls) == 2,
             "one that stops early is asked for once more, both are paid; no part's heading is left")
     asked = session.calls[0][2]['messages'][1]['content']
-    _assert('=== PART 5 ===' in asked and 'every line in English' in asked and 'in English.' in
+    _assert('=== PART 7 ===' in asked and 'every line in English' in asked and 'in English.' in
             session.calls[0][2]['messages'][0]['content'], "the form is drawn, the episode's language named")
     session = FakeSession(said(short), FakeResponse(500, {}))
     _assert(summary.summarize(talk, 'T', 'S', summary.ORIGINAL, session=session) == ('What.\n\n0:00 – One.', 0.002),
@@ -101,6 +101,34 @@ def test_whole_episode():
     session = FakeSession(said('What.\n0:00 – One.\n50:00 – Two.\n1:50:00 – ' + 'A long point. ' * 400))
     _assert(len(summary.summarize(talk, 'T', 'S', summary.ORIGINAL, session=session)[0]) <= summary.ANSWER_MAX_CHARS + 2,
             "never longer than one message")
+    test_lengths(talk, said)
+
+
+def test_lengths(talk, said):
+    """Short or detailed: how much is asked for follows the episode's length, each is cached apart."""
+    most = lambda points: int(points.split()[-1])  # noqa: E731
+    for length in (summary.BRIEF, summary.DETAILED):
+        asked = [parts * most(points) for _, parts, points in summary.PARTS[length]]
+        _assert(asked == sorted(asked) and asked[-1] >= 3 * asked[0], "the longer the episode, the more points (%s)" % length)
+    for minutes in (4, 10, 25, 50, 80, 160):
+        counts = [parts * most(points) for _, parts, points in
+                  (summary.in_parts(_hour(minutes), length) for length in (summary.BRIEF, summary.DETAILED))]
+        _assert(counts[1] > counts[0], "the detailed one of %d minutes has more" % minutes)
+    long = 'What.\n' + '\n'.join('%s – %s' % (summary._clock(n * 240), 'A point with its example. ' * 12) for n in range(30))
+    session = FakeSession(said(long))
+    text, _ = summary.summarize(talk, 'T', 'S', summary.ORIGINAL, session=session, length=summary.DETAILED)
+    body = session.calls[0][2]
+    _assert('detailed summaries' in body['messages'][0]['content'] and body['max_tokens'] == summary.DETAILED_MAX_TOKENS
+            and '=== PART 8 ===' in body['messages'][1]['content'] and len(text) > 2 * summary.ANSWER_MAX_CHARS,
+            "a detailed one is asked for by its own form and is not cut at a message")
+    pages = summary.pages(text)
+    _assert(len(pages) == 3 and all(len(page) <= summary.ANSWER_MAX_CHARS for page in pages)
+            and '\n\n'.join(pages) == text and min(map(len, pages)) > max(map(len, pages)) / 2,
+            "it is read in pages of a message, broken between points, about as long as each other")
+    _assert(summary.pages('One.') == ['One.'] and summary.pages('') == [''], "a small one is one page")
+    _assert([summary.of_key(summary.cache_key('pt-br', length)) for length in (None, summary.BRIEF, summary.DETAILED)]
+            == [('pt-br', summary.BRIEF), ('pt-br', summary.BRIEF), ('pt-br', summary.DETAILED)]
+            and summary.cache_key('ru') == 'ru', "a short one keeps the key it had")
 
 
 def test_spoken():
@@ -654,7 +682,7 @@ def test_auto(db):
         CREATE TABLE user_tariff_cs (id INTEGER PRIMARY KEY, uid INTEGER, tariff_id INTEGER, time_left INTEGER);
         CREATE TABLE payment_history (user_id INTEGER, status TEXT);
         INSERT INTO users VALUES (1, 601, 'en', '{"auto_summary": 1}'), (2, 602, 'en', '{"auto_summary": 1}'),
-            (3, 603, 'en', NULL), (4, 604, 'ru', '{"auto_summary": 1, "summary_language": "mine"}'),
+            (3, 603, 'en', NULL), (4, 604, 'ru', '{"auto_summary": 1, "summary_language": "mine", "summary_length": "detailed"}'),
             (5, 605, 'en', '{"auto_summary": 0}');
         INSERT INTO tariffs VALUES (3, 3);
         INSERT INTO user_tariff_cs VALUES (1, 1, 3, 100), (2, 2, 0, 0), (3, 3, 3, 100), (4, 4, 3, 100), (5, 5, 3, 100);
@@ -673,8 +701,8 @@ def test_auto(db):
     rows = {r[0]: r[1:] for r in sqlite3.connect(db).execute(
         "SELECT chat_id, lang, reply_to, auto, seconds FROM ai_requests WHERE ref='new1'")}
     _assert(queued == 2 and set(rows) == {601, 604}, "queued for a running plan that turned it on; no plan, nothing")
-    _assert(rows[601] == ('original', 11, 1, 1800) and rows[604] == ('pt-br', 44, 1, 1800),
-            "in the chat's summary language, answering the delivered audio, charged its length")
+    _assert(rows[601] == ('original', 11, 1, 1800) and rows[604] == ('pt-br+detailed', 44, 1, 1800),
+            "in the chat's summary language and length, answering the delivered audio, charged its length")
     from app.i18n.messages import get_message
     notices = []
     saved_send = auto._send
@@ -765,7 +793,7 @@ def test_worker(db):
     _assert(ai.episode('ep7', db)['seconds'] == 2700, "a later delivery without a length keeps the known one")
     sent, asked = [], []
 
-    def summarize(text, title, show, language, session=None, model=None):
+    def summarize(text, title, show, language, session=None, model=None, length=None):
         asked.append(language)
         return 'Gist.', 0.002
 
@@ -863,8 +891,9 @@ def test_worker(db):
             "a running plan gets the Stars page and change-plan, never an invoice that only tops it up")
 
     message = summaryModule.summary_message({'show': 'Show', 'title': 'T'}, '12:40 – a point', 'ep7', 4321, 'en')
-    _assert(message['reply_to'] == 4321 and message['reply_markup'][0][0]['callback_data'] == {
-        'tp': 'ask', 'r': 'ep7', 'm': 4321}, "a summary answers the audio and carries Ask")
+    _assert(message['reply_to'] == 4321 and message['reply_markup'][1][0]['callback_data'] == {
+        'tp': 'ask', 'r': 'ep7', 'm': 4321} and message['reply_markup'][0][0]['callback_data'] == {
+        'tp': 'sum', 'r': 'ep7', 'v': 1, 'm': 4321}, "a summary answers the audio and carries More detail and Ask")
     _assert('reply_to' not in summaryModule.summary_message({'show': 'S', 'title': 'T'}, 'x'),
             "without an audio message it is a plain message, as before")
     sent = []
@@ -876,10 +905,10 @@ def test_worker(db):
                             'ui_lang': 'ru'}, None, send=lambda chat_id, structures: sent.append(structures[0]))
     finally:
         ai_watcher.summary.summarize, ai.db_path, usage.db_path = saved
-    _assert(sent[0]['reply_to'] == 99 and sent[0]['reply_markup'][0][0]['text'] == '❓ Спросить о выпуске',
+    _assert(sent[0]['reply_to'] == 99 and sent[0]['reply_markup'][1][0]['text'] == '❓ Спросить о выпуске',
             "the worker's summary answers the audio, its button in the user's interface language")
-    _assert(sent[0]['reply_markup'][0][1]['callback_data'] == {'tp': 'trn', 'r': 'ep7', 'm': 99}
-            and sent[0]['reply_markup'][0][1]['text'] == '📥 Расшифровка',
+    _assert(sent[0]['reply_markup'][1][1]['callback_data'] == {'tp': 'trn', 'r': 'ep7', 'm': 99}
+            and sent[0]['reply_markup'][1][1]['text'] == '📥 Расшифровка',
             "next to Ask: the transcript, for the same episode and audio")
     from app.service.record import free_limit
     saved_plans, free_limit.plans_offer = free_limit.plans_offer, lambda language_code: (

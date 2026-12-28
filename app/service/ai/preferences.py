@@ -19,6 +19,7 @@ CHOICES = (summary.ORIGINAL, summary.MINE)
 class Preferences(NamedTuple):
     languages: dict  # {kind: one of CHOICES}, the kinds that are on
     auto: bool  # summaries of new episodes come by themselves
+    length: str  # an episode's summary: summary.BRIEF or summary.DETAILED
     models: Optional[bool]  # better models on or off; None: not a chat that has the switch
 
 
@@ -40,10 +41,12 @@ def read(chat_id) -> Preferences:
     return Preferences(
         {kind: summary.MINE if flags.get(flag) == summary.MINE else summary.ORIGINAL
          for kind, flag in language_flags().items()},
-        bool(flags.get(auto.FLAG)), paid_models.SWITCH.get(paid_models.standing(chat_id)))
+        bool(flags.get(auto.FLAG)),
+        summary.DETAILED if flags.get(summary.LENGTH_FLAG) == summary.DETAILED else summary.BRIEF,
+        paid_models.SWITCH.get(paid_models.standing(chat_id)))
 
 
-def change(chat_id, languages=None, auto_summary=None, models=None) -> None:
+def change(chat_id, languages=None, auto_summary=None, models=None, length=None) -> None:
     """Only what is given; a kind that is off, or a switch the chat does not have, changes nothing."""
     known, flags = language_flags(), {}
     for kind, choice in (languages or {}).items():
@@ -51,6 +54,8 @@ def change(chat_id, languages=None, auto_summary=None, models=None) -> None:
             flags[known[kind]] = choice
     if auto_summary is not None:
         flags[auto.FLAG] = int(auto_summary)
+    if length in (summary.BRIEF, summary.DETAILED):
+        flags[summary.LENGTH_FLAG] = length
     if models is not None and paid_models.standing(chat_id) in paid_models.SWITCH:
         flags[paid_models.FLAG] = int(models)
     db = SQLighter(config.db_path)

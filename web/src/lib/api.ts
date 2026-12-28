@@ -27,6 +27,7 @@ export type Genre = Schemas["Genre"];
 export type AdviceSource = "similar" | "for_you";
 export type AiKind = "summary" | "transcript";
 export type AiChoices = Schemas["AiChoices"];
+export type SummaryLength = AiState["length"];
 export type Language = Schemas["LanguageChoice"]["lang"];
 export type Line = Schemas["Span"][];
 export type ProviderName = "telegram" | "google";
@@ -101,9 +102,10 @@ export const api = {
   saveProgress: (show: string, episode: string, body: Schemas["SaveProgress"]) =>
     call<void>("PUT", `/progress/${show}/${episode}`, body, true),
   send: (show: string, episode: string) => call<SendResult>("POST", episodePath(show, episode) + "/send"),
-  ai: (show: string, episode: string) => call<AiState>("GET", episodePath(show, episode) + "/ai"),
-  askAi: (show: string, episode: string, kind: AiKind) =>
-    call<AiState>("POST", `${episodePath(show, episode)}/ai?kind=${kind}`),
+  ai: (show: string, episode: string, length?: SummaryLength) =>
+    call<AiState>("GET", episodePath(show, episode) + "/ai" + (length ? `?length=${length}` : "")),
+  askAi: (show: string, episode: string, kind: AiKind, length?: SummaryLength) =>
+    call<AiState>("POST", `${episodePath(show, episode)}/ai?kind=${kind}${length ? `&length=${length}` : ""}`),
   fileAddress: (show: string, episode: string) =>
     call<Schemas["FileAddress"]>("GET", episodePath(show, episode) + "/file"),
   genres: (lang: Language, own: boolean) => call<Genre[]>("GET", `/top/genres?lang=${lang}&own=${own}`),

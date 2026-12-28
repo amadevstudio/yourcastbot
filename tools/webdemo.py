@@ -88,6 +88,7 @@ def advised_podcasts(server):
 
 def made_up_ai():
     """The summaries asked for, made in a few seconds of nothing (the jobs role and OpenRouter in production)."""
+    from app.service.ai import summary
     from db import ai
     while True:
         time.sleep(2)
@@ -99,7 +100,10 @@ def made_up_ai():
             time.sleep(3)
         ai.save_transcript(asked['ref'], '[0:00] A made-up transcript. [0:40] Its second minute. [1:30] The end.', 'whisper', 0.0)
         if asked['kind'] == ai.SUMMARY:
-            ai.save_summary(asked['ref'], asked['lang'], 'A made-up summary of the episode.\n0:40 – the main point\n1:30 – how it ends', 0.0)
+            detailed = summary.of_key(asked['lang'])[1] == summary.DETAILED
+            points = ''.join('\n%d:%02d – point %d, said at length: what it is about, why, and an example.' % (n // 2, n % 2 * 30, n)
+                             for n in range(1, 12)) if detailed else '\n0:40 – the main point\n1:30 – how it ends'
+            ai.save_summary(asked['ref'], asked['lang'], 'A made-up summary of the episode.' + points, 0.0)
         ai.finish(asked['id'], 'done')
 
 

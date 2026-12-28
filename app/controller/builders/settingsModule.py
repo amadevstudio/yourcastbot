@@ -45,6 +45,7 @@ def episode_format_buttons(language_code, value) -> list[list[InlineButtonData]]
 
 
 AI_LANGUAGE_ACTION = 'aiLang'
+SUMMARY_LENGTH_ACTION = 'sumLen'
 AI_LANGUAGE_LINES = {preferences.EPISODES: ('e', 'aiLangEpisodes'), preferences.VOICE: ('v', 'aiLangVoice'),
                      preferences.STUDIO: ('s', 'aiLangStudio')}
 
@@ -56,6 +57,11 @@ def ai_languages() -> list[tuple[str, str, str]]:
 
 def ai_language_value(language_code, preference) -> str:
     return get_message('aiLangMine' if preference == ai_summary.MINE else 'aiLangOriginal', language_code)
+
+
+def summary_length_text(language_code, length) -> str:
+    return get_message('aiLength', language_code) + ' · ' + get_message(
+        'aiLengthDetailed' if length == ai_summary.DETAILED else 'aiLengthBrief', language_code)
 
 
 def _flags(user) -> dict:
@@ -155,17 +161,22 @@ def construct_episode_text_message(language_code, chat_id) -> list[MessageStruct
 
 
 def construct_ai_message(language_code, chat_id) -> list[MessageStructuresInterface]:
-    """Every AI choice: the summaries' language of each kind (a tap switches it), summaries of new
-    episodes, and better models for a chat that pays."""
+    """Every AI choice: the summaries' language of each kind (a tap switches it), the length of an
+    episode's summary, summaries of new episodes, and better models for a chat that pays."""
     user, _ = _read_user(chat_id)
     flags = _flags(user)
     text = ("<b>" + get_message("settingsAiTitle", language_code) + "</b>\n\n"
             + get_message("settingsAiHelp", language_code) + "\n\n"
+            + get_message("aiLengthHelp", language_code) + "\n\n"
             + get_message("summaryAutoHelp", language_code))
     keyboard: list[list[InlineButtonData]] = [[{
         'text': get_message(label, language_code) + ' · ' + ai_language_value(language_code, flags.get(flag)),
         'callback_data': {'tp': AI_LANGUAGE_ACTION, 'k': key},
     }] for key, label, flag in ai_languages()]
+    keyboard.append([{
+        'text': summary_length_text(language_code, flags.get(ai_summary.LENGTH_FLAG)),
+        'callback_data': {'tp': SUMMARY_LENGTH_ACTION},
+    }])
     keyboard.append([{
         'text': get_message('summaryAutoOn' if flags.get(ai_auto.FLAG) else 'summaryAutoOff', language_code),
         'callback_data': {'tp': ai_auto.TOGGLE_ACTION},
@@ -290,6 +301,16 @@ def toggle_ai_language(data: ControllerParams):
     _set_flag(data['chat_id'], flag, choice)
     notify(data['callback'], data['message'],
            get_message(label, data['language_code']) + ': ' + ai_language_value(data['language_code'], choice))
+    _redraw(data, construct_ai_message(data['language_code'], data['chat_id']))
+
+
+def toggle_summary_length(data: ControllerParams):
+    """The summaries of episodes: short or detailed."""
+    user, _ = _read_user(data['chat_id'])
+    detailed = _flags(user).get(ai_summary.LENGTH_FLAG) == ai_summary.DETAILED
+    choice = ai_summary.BRIEF if detailed else ai_summary.DETAILED
+    _set_flag(data['chat_id'], ai_summary.LENGTH_FLAG, choice)
+    notify(data['callback'], data['message'], summary_length_text(data['language_code'], choice))
     _redraw(data, construct_ai_message(data['language_code'], data['chat_id']))
 
 

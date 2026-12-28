@@ -30,7 +30,7 @@ CHUNK = 500
 
 
 def wanted(chat_ids, database=None) -> dict:
-    """{chat id: its summary language preference} for the chats that turned this on."""
+    """{chat id: (its summary language preference, its summary length)} for the chats that turned this on."""
     ids = [int(chat_id) for chat_id in chat_ids if str(chat_id).isdigit()]
     found = {}
     connection = connect_sqlite(db_path if database is None else database)
@@ -39,9 +39,10 @@ def wanted(chat_ids, database=None) -> dict:
             part = ids[start:start + CHUNK]
             rows = connection.execute(
                 "SELECT telegramId, json_extract(COALESCE(flags, '{}'), '$.%s'), "
-                "json_extract(COALESCE(flags, '{}'), '$.%s') FROM users WHERE telegramId IN (%s)"
-                % (FLAG, summary.LANGUAGE_FLAG, ','.join('?' * len(part))), part).fetchall()
-            found.update({int(row[0]): row[2] for row in rows if row[1]})
+                "json_extract(COALESCE(flags, '{}'), '$.%s'), json_extract(COALESCE(flags, '{}'), '$.%s') "
+                "FROM users WHERE telegramId IN (%s)"
+                % (FLAG, summary.LANGUAGE_FLAG, summary.LENGTH_FLAG, ','.join('?' * len(part))), part).fetchall()
+            found.update({int(row[0]): (row[2], row[3]) for row in rows if row[1]})
     finally:
         connection.close()
     return found
@@ -59,7 +60,7 @@ def queue(chat_ids, ref, seconds, language_codes=None, message_ids=None, databas
         logger.warn("auto summary:", type(e).__name__, e)
         return 0
     needed = int(seconds or 0) or quota.UNKNOWN_SECONDS
-    for chat_id, preference in chats.items():
+    for chat_id, (preference, length) in chats.items():
         try:
             check = quota.check(chat_id, needed, database=database)
             if not check.allowed:
@@ -67,8 +68,8 @@ def queue(chat_ids, ref, seconds, language_codes=None, message_ids=None, databas
                     _notice_over_quota(chat_id, check, language_codes.get(chat_id), message_ids.get(chat_id),
                                        database)
                 continue
-            language = summary.summary_language(preference, language_codes.get(chat_id))
-            _, new = ai.enqueue(chat_id, ref, language, needed, database=database,
+            key = summary.cache_key(summary.summary_language(preference, language_codes.get(chat_id)), length)
+            _, new = ai.enqueue(chat_id, ref, key, needed, database=database,
                                 reply_to=message_ids.get(chat_id), auto=True)
             queued += int(new)
         except Exception as e:

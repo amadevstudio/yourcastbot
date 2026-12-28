@@ -78,7 +78,7 @@ function Ai() {
     onMutate: () => buzz("choice"),
     onSuccess: (now) => {
       queries.setQueryData<AiChoices>(key, now);
-      void queries.invalidateQueries({ queryKey: ["episode"] }); // its summary is one of the language
+      void queries.invalidateQueries({ queryKey: ["ai"] }); // an episode's summary is one of the language and the length
     },
     onError: (error) => toast.error(problem(error)),
   });
@@ -101,6 +101,17 @@ function Ai() {
           />
         </Row>
       ))}
+      <Row title={t("aiLength")} note={t("aiLengthNote")}>
+        <Choice
+          label={t("aiLength")}
+          value={data.length}
+          options={[
+            { value: "brief", text: t("lengthBrief") },
+            { value: "detailed", text: t("lengthDetailed") },
+          ]}
+          onChange={(length) => change.mutate({ length })}
+        />
+      </Row>
       <label className="block">
         <Row title={t("aiAuto")} note={t(data.auto && !data.plan ? "aiAutoWaits" : "aiAutoNote")} narrow>
           <Switch checked={data.auto} disabled={change.isPending} onChange={(auto) => change.mutate({ auto })} />

@@ -17,6 +17,12 @@ goes and the episode's podcast page comes as a new message at the bottom
 plain `menu` tap would redraw the old question screen up the chat). A text after
 ASK_IDLE_SECONDS without a question is a search, as it was before Ask.
 
+A podcast episode's summary is short or detailed (summary.BRIEF, DETAILED: users.flags
+summary.LENGTH_FLAG, /settings, AI), each cached apart. Under a short one "More detail" turns the
+message into the detailed one, in pages of a message each, and "Shorter" back: ordinary messages, as
+only in a reply to the audio Telegram makes the times play it. A detailed one not made yet is queued
+as any summary, with this message as its status line: the short text stays above it.
+
 "Transcript" (summary.TRANSCRIPT_ACTION), under the audio next to Summary and
 under a summary next to Ask, sends the episode's transcript as a .txt file
 replying to the audio. One made before (for a summary or a transcript) is
@@ -50,8 +56,13 @@ from lib.telegram.telebot.types import ApiException, ApiTelegramException
 from lib.tools.logger import logger
 
 
-def summary_message(episode, text, ref=None, reply_to=None, language_code=None) -> dict:
-    """The summary; with `ref` its Ask button, with `reply_to` a reply to the audio message."""
+def summary_message(episode, text, ref=None, reply_to=None, language_code=None, length=summary.BRIEF, page=1,
+                    brief=False, note=None) -> dict:
+    """The summary; with `ref` its buttons, with `reply_to` a reply to the audio message. A detailed one is
+    shown by the `page`; `brief`: there is a short one to go back to. `note`: a line under the text."""
+    pages = summary.pages(text) if length == summary.DETAILED else [text]
+    page = min(max(1, page), len(pages))
+    text = pages[page - 1]
     header = telegram_html.escape(telegram_html.plain_text(episode['show'])) + ' – ' \
         + telegram_html.escape(telegram_html.plain_text(episode['title']))
     message = {'type': 'text', 'text': '📝 <b>%s</b>\n\n%s' % (header, telegram_html.escape(text)),
@@ -63,6 +74,11 @@ def summary_message(episode, text, ref=None, reply_to=None, language_code=None) 
                                      'callback_data': summary.ask_button_data(ref, reply_to)},
                                     {'text': get_message('transcriptButton', language_code or 'en'),
                                      'callback_data': summary.transcript_button_data(ref, reply_to)}]]
+        if episode.get('owner_chat') is None:
+            message['reply_markup'] = _length_rows(ref, reply_to, language_code or 'en', length, page, len(pages),
+                                                   brief) + message['reply_markup']
+    if note:
+        message['text'] += '\n\n<i>%s</i>' % telegram_html.escape(note)
     if episode.get('owner_chat') is not None:
         from app.service.ai.voice import button
         message.setdefault('reply_markup', []).append([button('voiceBack', language_code, ':help')])
@@ -71,13 +87,43 @@ def summary_message(episode, text, ref=None, reply_to=None, language_code=None) 
     return message
 
 
-def _summary_language(chat_id, language_code) -> str:
+def _length_rows(ref, audio, language_code, length, page, pages, brief) -> list:
+    """The pages of a detailed summary (each button says where it leads), and the other length."""
+    def button(text, view):
+        return {'text': text, 'callback_data': summary.view_button_data(ref, audio, view)}
+    if length != summary.DETAILED:
+        return [[button(get_message('summaryMore', language_code), 1)]]
+    turns = ([button('❮ %d/%d' % (page - 1, pages), page - 1)] if page > 1 else []) \
+        + ([button('%d/%d ❯' % (page + 1, pages), page + 1)] if page < pages else [])
+    return ([turns] if turns else []) + ([[button(get_message('summaryLess', language_code), 0)]] if brief else [])
+
+
+def made_message(episode, key, text, audio, language_code, page=1) -> dict:
+    """The message of a summary made, `key` its cache key (summary.cache_key)."""
+    language, length = summary.of_key(key)
+    return summary_message(episode, text, episode['ref'], audio, language_code, length, page,
+                           brief=length == summary.DETAILED and ai.summary(episode['ref'], language) is not None)
+
+
+def brief_with_note(episode, key, audio, language_code, note, buttons=False) -> dict | None:
+    """The short summary with a line under it, while the detailed one (`key`) is being made or when it could not
+    be: what the person was reading stays. None when `key` is a short one's or there is no short one."""
+    language, length = summary.of_key(key)
+    made = ai.summary(episode['ref'], language) if length == summary.DETAILED else None
+    if made is None:
+        return None
+    return summary_message(episode, made['text'], episode['ref'] if buttons else None, audio, language_code, note=note)
+
+
+def summary_key(chat_id, language_code, length=None) -> str:
+    """The cache key of the chat's summaries of episodes: the language and the length it chose, or `length`."""
     db_users = SQLighter(db_path)
     try:
         preference = db_users.get_user_flag(chat_id, summary.LANGUAGE_FLAG)
+        length = length or db_users.get_user_flag(chat_id, summary.LENGTH_FLAG)
     finally:
         db_users.close()
-    return summary.summary_language(preference, language_code)
+    return summary.cache_key(summary.summary_language(preference, language_code), length)
 
 
 def request_summary(data):
@@ -86,36 +132,75 @@ def request_summary(data):
         notify(data['callback'], data['message'], get_message('summaryUnavailable', language_code))
         return
     try:
-        ref = str(json.loads(data['callback'].data)['r'])
+        call = json.loads(data['callback'].data)
+        ref, view, audio = str(call['r']), call.get('v'), int(call.get('m') or 0) or None
+        view = None if view is None else int(view)
     except (AttributeError, TypeError, ValueError, KeyError):
-        ref = None
+        ref, view, audio = None, None, None
     episode = ai.accessible_episode(ref, data['chat_id']) if ref else None
     if episode is None:
         notify(data['callback'], data['message'], get_message('screenOutdated', language_code))
         return
+    if view is not None and episode.get('owner_chat') is None:
+        return _turn_summary(data, episode, view, audio)
 
     if episode.get('owner_chat') is not None:
         from app.service.ai import voice
         lang = voice.language(data['chat_id'], language_code)
     else:
-        lang = _summary_language(data['chat_id'], language_code)
+        lang = summary_key(data['chat_id'], language_code)
     audio = getattr(data['message'], 'message_id', None)  # the button is on the episode's audio
     cached = ai.summary(ref, lang)
     if cached is not None:
         notify(data['callback'], data['message'], '')
         # a reply to the audio, not a screen: the menu the user had stays
-        outer_sender(data['chat_id'], [summary_message(episode, cached['text'], ref, audio, language_code)])
+        outer_sender(data['chat_id'], [made_message(episode, lang, cached['text'], audio, language_code)])
         usage.record_ai(data['chat_id'], ref, 0.0)
         return
 
     quota = _quota(data['chat_id'], episode)
     if not quota.allowed:
         notify(data['callback'], data['message'], '')
+        language, length = summary.of_key(lang)
+        short = ai.summary(ref, language) if length == summary.DETAILED else None
+        if short is not None:  # made already, free to anyone: the plans are offered at its "More detail"
+            outer_sender(data['chat_id'], [made_message(episode, language, short['text'], audio, language_code)])
+            usage.record_ai(data['chat_id'], ref, 0.0)
+            return
         render_messages(data['chat_id'], [offer_message(
             language_code, quota, once_rows=_once_rows(data['chat_id'], quota, episode, audio, once.SUMMARY, language_code))])
         return
     notify(data['callback'], data['message'], '')
     _queue_summary(data['chat_id'], episode, lang, quota.needed, audio, language_code)
+
+
+def _turn_summary(data, episode, view, audio):
+    """A button under a summary: the message turns into the short one (`view` 0) or a page of the detailed one."""
+    chat_id, language_code = data['chat_id'], data['language_code']
+    message_id = getattr(data['message'], 'message_id', None)
+    key = summary_key(chat_id, language_code, summary.DETAILED if view else summary.BRIEF)
+    made = ai.summary(episode['ref'], key)
+    if made is not None:
+        notify(data['callback'], data['message'], '')
+        show_result(chat_id, made_message(episode, key, made['text'], audio, language_code, view), message_id)
+        return
+    note = get_message('summaryStatusQueued', language_code)  # a long transcription may be before it
+    if ai.request_progress(chat_id, episode['ref'], key) is not None:  # asked from another message: it comes there
+        notify(data['callback'], data['message'], note)
+        return
+    quota = _quota(chat_id, episode)
+    notify(data['callback'], data['message'], '')
+    if not quota.allowed:
+        render_messages(chat_id, [offer_message(
+            language_code, quota, once_rows=_once_rows(chat_id, quota, episode, audio, once.SUMMARY, language_code))])
+        return
+    waiting = brief_with_note(episode, key, audio, language_code, note)
+    if waiting is None:  # no short one in the language chosen since: a status line of its own
+        _queue_summary(chat_id, episode, key, quota.needed, audio, language_code)
+        return
+    # drawn first: the worker's edits come after it
+    show_result(chat_id, waiting, message_id)
+    ai.enqueue(chat_id, episode['ref'], key, quota.needed, reply_to=audio, status_message=message_id)
 
 
 def _queue_summary(chat_id, episode, lang, seconds, audio, language_code):
@@ -167,10 +252,10 @@ def start_bought(chat_id, ref, kind, audio, language_code) -> bool:
         status = status_line(chat_id, get_message('transcriptStatusQueued', language_code), audio)
         ai.enqueue(chat_id, ref, '', 0, reply_to=audio, status_message=status, kind=ai.TRANSCRIPT)
         return True
-    lang = _summary_language(chat_id, language_code)
+    lang = summary_key(chat_id, language_code)
     cached = ai.summary(ref, lang)
     if cached is not None:
-        outer_sender(chat_id, [summary_message(episode, cached['text'], ref, audio, language_code)])
+        outer_sender(chat_id, [made_message(episode, lang, cached['text'], audio, language_code)])
         usage.record_ai(chat_id, ref, 0.0)
         return True
     _queue_summary(chat_id, episode, lang, 0, audio, language_code)
