@@ -23,6 +23,10 @@ message into the detailed one, in pages of a message each, and "Shorter" back: o
 only in a reply to the audio Telegram makes the times play it. A detailed one not made yet is queued
 as any summary, with this message as its status line: the short text stays above it.
 
+A summary or a transcript made by code we have made better since (app/service/ai/engines.py) says so and has
+"Redo" under it. A summary is made anew in its message, from the transcript there is: no hours. A transcript is
+made anew from the audio, charged as a new one (the feed's is read again, free), and comes as a new file.
+
 "Transcript" (summary.TRANSCRIPT_ACTION), under the audio next to Summary and
 under a summary next to Ask, sends the episode's transcript as a .txt file
 replying to the audio. One made before (for a summary or a transcript) is
@@ -43,7 +47,7 @@ from app.i18n.messages import get_message
 from app.repository.storage import storage
 from app.routes.screen_state import state_lost
 from app.service import analytics_events
-from app.service.ai import once, paid_models, quota as ai_quota, summary, transcript
+from app.service.ai import engines, once, paid_models, quota as ai_quota, summary, transcript
 # the over-quota offer is shared with automatic summaries (app/service/ai/auto.py)
 from app.service.ai.offer import offer_message
 from config import db_path
@@ -51,15 +55,16 @@ from db import ai, usage
 from db.sqliteAdapter import SQLighter
 from lib.markup import telegram_html
 from lib.telegram.general.errors import bot_blocked_reaction, get_timeout_from_error_bot, log_caught
-from lib.telegram.general.message_master import message_deleter, message_editor, outer_sender, render_messages
+from lib.telegram.general.message_master import (build_markup, message_deleter, message_editor, outer_sender,
+                                                    render_messages)
 from lib.telegram.telebot.types import ApiException, ApiTelegramException
 from lib.tools.logger import logger
 
 
 def summary_message(episode, text, ref=None, reply_to=None, language_code=None, length=summary.BRIEF, page=1,
-                    brief=False, note=None) -> dict:
+                    brief=False, note=None, old=False) -> dict:
     """The summary; with `ref` its buttons, with `reply_to` a reply to the audio message. A detailed one is
-    shown by the `page`; `brief`: there is a short one to go back to. `note`: a line under the text."""
+    shown by the `page`; `brief`: there is a short one to go back to. `note`: a line under the text; `old`: it can be made anew."""
     pages = summary.pages(text) if length == summary.DETAILED else [text]
     page = min(max(1, page), len(pages))
     text = pages[page - 1]
@@ -76,7 +81,7 @@ def summary_message(episode, text, ref=None, reply_to=None, language_code=None, 
                                      'callback_data': summary.transcript_button_data(ref, reply_to)}]]
         if episode.get('owner_chat') is None:
             message['reply_markup'] = _length_rows(ref, reply_to, language_code or 'en', length, page, len(pages),
-                                                   brief) + message['reply_markup']
+                                                   brief, old) + message['reply_markup']
     if note:
         message['text'] += '\n\n<i>%s</i>' % telegram_html.escape(note)
     if episode.get('owner_chat') is not None:
@@ -87,32 +92,42 @@ def summary_message(episode, text, ref=None, reply_to=None, language_code=None, 
     return message
 
 
-def _length_rows(ref, audio, language_code, length, page, pages, brief) -> list:
-    """The pages of a detailed summary (each button says where it leads), and the other length."""
+def _length_rows(ref, audio, language_code, length, page, pages, brief, old) -> list:
+    """Redo under an old one, the pages of a detailed summary (each button says where it leads), the other length."""
     def button(text, view):
         return {'text': text, 'callback_data': summary.view_button_data(ref, audio, view)}
+    redo = [[button(get_message('redoButton', language_code), summary.redo_view(length))]] if old else []
     if length != summary.DETAILED:
-        return [[button(get_message('summaryMore', language_code), 1)]]
+        return redo + [[button(get_message('summaryMore', language_code), 1)]]
     turns = ([button('❮ %d/%d' % (page - 1, pages), page - 1)] if page > 1 else []) \
         + ([button('%d/%d ❯' % (page + 1, pages), page + 1)] if page < pages else [])
-    return ([turns] if turns else []) + ([[button(get_message('summaryLess', language_code), 0)]] if brief else [])
+    return redo + ([turns] if turns else []) + ([[button(get_message('summaryLess', language_code), 0)]] if brief else [])
 
 
-def made_message(episode, key, text, audio, language_code, page=1) -> dict:
-    """The message of a summary made, `key` its cache key (summary.cache_key)."""
+def summary_old(episode, made) -> bool:
+    """Can the summary `made` (its row) be made better now? Never a private recording's."""
+    return made is not None and episode.get('owner_chat') is None and engines.old(engines.SUMMARY, made['created_at'])
+
+
+def made_message(episode, key, made, audio, language_code, page=1, note=None, buttons=True) -> dict:
+    """The message of a summary made: `made` its row (`text`, `created_at`), `key` its cache key (summary.cache_key)."""
     language, length = summary.of_key(key)
-    return summary_message(episode, text, episode['ref'], audio, language_code, length, page,
-                           brief=length == summary.DETAILED and ai.summary(episode['ref'], language) is not None)
+    old = summary_old(episode, made)
+    if old and note is None:
+        note = get_message('redoSummaryNote', language_code)
+    return summary_message(episode, made['text'], episode['ref'] if buttons else None, audio, language_code, length, page,
+                           brief=length == summary.DETAILED and ai.summary(episode['ref'], language) is not None,
+                           note=note, old=old)
 
 
-def brief_with_note(episode, key, audio, language_code, note, buttons=False) -> dict | None:
-    """The short summary with a line under it, while the detailed one (`key`) is being made or when it could not
-    be: what the person was reading stays. None when `key` is a short one's or there is no short one."""
+def kept_message(episode, key, audio, language_code, note, buttons=False) -> dict | None:
+    """What the person was reading, with a line under it, while the summary `key` is being made or when it could
+    not be: the old one of the same key, or the short one a detailed one was asked from. None: there is neither."""
+    made = ai.summary(episode['ref'], key)
     language, length = summary.of_key(key)
-    made = ai.summary(episode['ref'], language) if length == summary.DETAILED else None
-    if made is None:
-        return None
-    return summary_message(episode, made['text'], episode['ref'] if buttons else None, audio, language_code, note=note)
+    if made is None and length == summary.DETAILED:
+        key, made = language, ai.summary(episode['ref'], language)
+    return made and made_message(episode, key, made, audio, language_code, note=note, buttons=buttons)
 
 
 def summary_key(chat_id, language_code, length=None) -> str:
@@ -154,7 +169,7 @@ def request_summary(data):
     if cached is not None:
         notify(data['callback'], data['message'], '')
         # a reply to the audio, not a screen: the menu the user had stays
-        outer_sender(data['chat_id'], [made_message(episode, lang, cached['text'], audio, language_code)])
+        outer_sender(data['chat_id'], [made_message(episode, lang, cached, audio, language_code)])
         usage.record_ai(data['chat_id'], ref, 0.0)
         return
 
@@ -164,7 +179,7 @@ def request_summary(data):
         language, length = summary.of_key(lang)
         short = ai.summary(ref, language) if length == summary.DETAILED else None
         if short is not None:  # made already, free to anyone: the plans are offered at its "More detail"
-            outer_sender(data['chat_id'], [made_message(episode, language, short['text'], audio, language_code)])
+            outer_sender(data['chat_id'], [made_message(episode, language, short, audio, language_code)])
             usage.record_ai(data['chat_id'], ref, 0.0)
             return
         render_messages(data['chat_id'], [offer_message(
@@ -175,26 +190,29 @@ def request_summary(data):
 
 
 def _turn_summary(data, episode, view, audio):
-    """A button under a summary: the message turns into the short one (`view` 0) or a page of the detailed one."""
+    """A button under a summary: the message turns into the short one (`view` 0) or a page of the
+    detailed one, or is made anew (summary.redo_view)."""
     chat_id, language_code = data['chat_id'], data['language_code']
     message_id = getattr(data['message'], 'message_id', None)
-    key = summary_key(chat_id, language_code, summary.DETAILED if view else summary.BRIEF)
+    redo, length = summary.of_view(view)
+    key = summary_key(chat_id, language_code, length)
     made = ai.summary(episode['ref'], key)
-    if made is not None:
+    redo = redo and summary_old(episode, made)  # else someone has made it anew since: that one
+    if made is not None and not redo:
         notify(data['callback'], data['message'], '')
-        show_result(chat_id, made_message(episode, key, made['text'], audio, language_code, view), message_id)
+        show_result(chat_id, made_message(episode, key, made, audio, language_code, view), message_id)
         return
     note = get_message('summaryStatusQueued', language_code)  # a long transcription may be before it
     if ai.request_progress(chat_id, episode['ref'], key) is not None:  # asked from another message: it comes there
         notify(data['callback'], data['message'], note)
         return
-    quota = _quota(chat_id, episode)
+    quota = _quota(chat_id, episode, redo=redo)
     notify(data['callback'], data['message'], '')
     if not quota.allowed:
         render_messages(chat_id, [offer_message(
             language_code, quota, once_rows=_once_rows(chat_id, quota, episode, audio, once.SUMMARY, language_code))])
         return
-    waiting = brief_with_note(episode, key, audio, language_code, note)
+    waiting = kept_message(episode, key, audio, language_code, note)
     if waiting is None:  # no short one in the language chosen since: a status line of its own
         _queue_summary(chat_id, episode, key, quota.needed, audio, language_code)
         return
@@ -214,11 +232,14 @@ def _queue_summary(chat_id, episode, lang, seconds, audio, language_code):
             pass
 
 
-def _quota(chat_id, episode):
+def _quota(chat_id, episode, redo=False):
     """The plan's quota for a new summary or transcript of the episode; an episode the chat bought
-    (app/service/ai/once.py) takes none of it."""
+    (app/service/ai/once.py) takes none of it. `redo`: a summary made anew of the transcript there is takes no
+    hours, only a plan with AI."""
     if episode.get('owner_chat') is None and once.covers(chat_id, episode['ref']):
         return once.paid_quota()
+    if redo and ai.transcript(episode['ref']) is not None:
+        return ai_quota.check(chat_id, 0)
     return ai_quota.check(chat_id, _needed(chat_id, episode))
 
 
@@ -246,7 +267,8 @@ def start_bought(chat_id, ref, kind, audio, language_code) -> bool:
     if kind == once.TRANSCRIPT:
         found = ai.transcript(ref)
         if found is not None:
-            if send_transcript_file(chat_id, episode, found['text'], found['source'], language_code, audio):
+            if send_transcript_file(chat_id, episode, found['text'], found['source'], language_code, audio,
+                                    old=transcript_old(episode, found)):
                 usage.record_transcript(chat_id, ref, 0.0)
             return True
         status = status_line(chat_id, get_message('transcriptStatusQueued', language_code), audio)
@@ -255,7 +277,7 @@ def start_bought(chat_id, ref, kind, audio, language_code) -> bool:
     lang = summary_key(chat_id, language_code)
     cached = ai.summary(ref, lang)
     if cached is not None:
-        outer_sender(chat_id, [made_message(episode, lang, cached['text'], audio, language_code)])
+        outer_sender(chat_id, [made_message(episode, lang, cached, audio, language_code)])
         usage.record_ai(chat_id, ref, 0.0)
         return True
     _queue_summary(chat_id, episode, lang, 0, audio, language_code)
@@ -312,9 +334,17 @@ def transcript_file(episode, text) -> tuple[str, bytes]:
     return name + '.txt', '\n'.join(lines).encode('utf-8')
 
 
-def send_transcript_file(chat_id, episode, text, source, language_code, reply_to=None, over_quota=False) -> bool:
+def transcript_old(episode, found) -> bool:
+    """Can the transcript `found` (its row) be made better now? Never a private recording's: its audio is deleted."""
+    return (found is not None and episode.get('owner_chat') is None
+            and engines.old(engines.TRANSCRIPT, found.get('created_at')))
+
+
+def send_transcript_file(chat_id, episode, text, source, language_code, reply_to=None, over_quota=False,
+                         old=False) -> bool:
     """The transcript as a .txt file replying to the audio; True if Telegram took it. One we made says it
-    may have mistakes; under Whisper's, a chat without a paid plan reads what a paid one's would have."""
+    may have mistakes; under Whisper's, a chat without a paid plan reads what a paid one's would have.
+    `old`: it can be made anew, and has the button."""
     name, body = transcript_file(episode, text)
     caption = '📄 <b>%s – %s</b>' % (telegram_html.escape(telegram_html.plain_text(episode['show'])[:200]),
                                      telegram_html.escape(telegram_html.plain_text(episode['title'])[:300]))
@@ -325,7 +355,13 @@ def send_transcript_file(chat_id, episode, text, source, language_code, reply_to
     note = paid_models.transcript_note(chat_id, source, language_code, over_quota=over_quota)
     if note:
         caption += '\n\n' + note
-    return send_document(chat_id, name, body, caption, reply_to)
+    if not old:
+        return send_document(chat_id, name, body, caption, reply_to)
+    caption += '\n\n<i>%s</i>' % get_message(
+        'redoSummaryNote' if source == transcript.FEED else 'redoTranscriptNote', language_code)
+    return send_document(chat_id, name, body, caption, reply_to, rows=[[{
+        'text': get_message('redoButton', language_code),
+        'callback_data': dict(summary.transcript_button_data(episode['ref'], reply_to), n=1)}]])
 
 
 # the feed's transcript is read at the tap, in the incoming worker: it must not hang there
@@ -359,17 +395,19 @@ def request_transcript(data):
         return
     try:
         call = json.loads(data['callback'].data)
-        ref, audio = str(call['r']), int(call.get('m') or 0) or None
+        ref, audio, redo = str(call['r']), int(call.get('m') or 0) or None, bool(call.get('n'))
     except (AttributeError, TypeError, ValueError, KeyError):
-        ref, audio = None, None
+        ref, audio, redo = None, None, False
     episode = ai.accessible_episode(ref, data['chat_id']) if ref else None
     if episode is None:
         notify(data['callback'], data['message'], get_message('screenOutdated', language_code))
         return
     # under the audio the button is on the audio itself; under a summary it names it ('m')
     audio = audio or getattr(data['message'], 'message_id', None)
-    notify(data['callback'], data['message'], '')
     found = ai.transcript(ref)
+    if redo and transcript_old(episode, found):  # else someone has made it anew since: that one
+        return _redo_transcript(data, episode, found, audio)
+    notify(data['callback'], data['message'], '')
     if found is None:
         found = _feed_transcript(episode)
         found = dict(found._asdict()) if found is not None else None
@@ -382,7 +420,7 @@ def request_transcript(data):
              else ai_quota.check(data['chat_id'], _needed(data['chat_id'], episode)) if upgrade else None)
     if found is not None and not (upgrade and quota.allowed):  # over its hours a payer gets Whisper's
         if send_transcript_file(data['chat_id'], episode, found['text'], found['source'], language_code, audio,
-                                over_quota=wants):
+                                over_quota=wants, old=transcript_old(episode, found)):
             usage.record_transcript(data['chat_id'], ref, 0.0)
             analytics_events.track(data['chat_id'], 'transcript_ready', {'source': found['source'], 'made': False})
         return
@@ -392,23 +430,52 @@ def request_transcript(data):
             language_code, quota, transcript=True,
             once_rows=_once_rows(data['chat_id'], quota, episode, audio, once.TRANSCRIPT, language_code))])
         return
+    _queue_transcript(data['chat_id'], ref, quota.needed, audio, language_code)
+
+
+def _queue_transcript(chat_id, ref, seconds, audio, language_code):
     # the worker edits it as it goes (downloading, transcribing part n of m) and deletes it with the file
-    status = status_line(data['chat_id'], get_message('transcriptStatusQueued', language_code), audio)
-    _, new = ai.enqueue(data['chat_id'], ref, '', quota.needed, reply_to=audio, status_message=status,
-                        kind=ai.TRANSCRIPT)
+    status = status_line(chat_id, get_message('transcriptStatusQueued', language_code), audio)
+    _, new = ai.enqueue(chat_id, ref, '', seconds, reply_to=audio, status_message=status, kind=ai.TRANSCRIPT)
     if not new and status:  # a second tap: the first one's line is already there
         try:
-            message_deleter(data['chat_id'], status)
+            message_deleter(chat_id, status)
         except Exception:
             pass
 
 
-def send_document(chat_id, name, body, caption, reply_to=None) -> bool:
-    """A file to a chat; True if Telegram took it. What it does not take (blocked, a flood) is a WARN,
+def _redo_transcript(data, episode, found, audio):
+    """An old transcript made anew: the feed's is read again, for nothing; ours is transcribed again, charged as a
+    new one whoever paid for the audio before (it is transcribed twice)."""
+    chat_id, language_code = data['chat_id'], data['language_code']
+    if found['source'] == transcript.FEED:
+        again = _feed_transcript(episode)
+        notify(data['callback'], data['message'], get_message('redoFailed', language_code) if again is None else '')
+        if again is not None and send_transcript_file(chat_id, episode, again.text, again.source, language_code, audio):
+            usage.record_transcript(chat_id, episode['ref'], 0.0)
+        return
+    notify(data['callback'], data['message'], '')
+    quota = redo_transcript_quota(chat_id, episode)
+    if not quota.allowed:
+        render_messages(chat_id, [offer_message(
+            language_code, quota, transcript=True,
+            once_rows=_once_rows(chat_id, quota, episode, audio, once.TRANSCRIPT, language_code))])
+        return
+    _queue_transcript(chat_id, episode['ref'], quota.needed, audio, language_code)
+
+
+def redo_transcript_quota(chat_id, episode):
+    return once.paid_quota() if once.covers(chat_id, episode['ref']) \
+        else ai_quota.check(chat_id, ai_quota.seconds_needed(episode))
+
+
+def send_document(chat_id, name, body, caption, reply_to=None, rows=None) -> bool:
+    """A file to a chat, `rows` of buttons under it; True if Telegram took it. What it does not take (blocked, a flood) is a WARN,
     as in outer_sender."""
     from agent.bot_telebot import bot
     try:
         bot.send_document(chat_id, io.BytesIO(body), visible_file_name=name, caption=caption, parse_mode='HTML',
+                          **({'reply_markup': build_markup({'reply_markup': rows})} if rows else {}),
                           reply_to_message_id=reply_to, allow_sending_without_reply=True if reply_to else None)
         return True
     except (ApiTelegramException, ApiException) as e:

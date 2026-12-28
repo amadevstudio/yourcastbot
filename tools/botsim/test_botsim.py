@@ -425,7 +425,7 @@ def test_detailed_summary(user):
     other = 'simref0000000008'
     ai.remember_episode(other, 'https://cdn.example.com/ep8.mp3', None, 'Episode Eight', 'Sim Show', 1800)
     ai.save_summary(other, 'original', sim.FAKE_SUMMARY, 0.0)
-    real, summaryModule._quota = summaryModule._quota, lambda chat_id, episode: quota.Quota(False, 0, 0, 1800, 0)
+    real, summaryModule._quota = summaryModule._quota, lambda chat_id, episode, redo=False: quota.Quota(False, 0, 0, 1800, 0)
     try:
         free = user.tap_data(json.dumps({'tp': 'sum', 'r': other}), message=audio)
         offered = user.tap('More detail', message=free.new[0])
@@ -438,6 +438,66 @@ def test_detailed_summary(user):
                                'reply_to': 5, 'ui_lang': 'en'})
     _assert(gist in said['text'] and 'Could not make the detailed summary' in said['text']
             and said['reply_markup'][0][0]['text'] == '📖 More detail', "it could not be made: the short one stays, with its buttons")
+
+
+def test_redo(user):
+    """A summary and a transcript made by older code have Redo: made anew, the old one there until the new one is."""
+    from app.jobs import ai_watcher
+    from app.service.ai import engines
+    from db import ai
+    ref = 'simref0000000009'
+    ai.remember_episode(ref, 'https://cdn.example.com/ep9.mp3', None, 'Episode Nine', 'Sim Show', 1800)
+    audio = user.bot_message('audio', 'Episode Nine')
+    before = engines.CHANGED[engines.SUMMARY] - 1
+
+    def age(table):
+        connection = _db()
+        with connection:
+            connection.execute('UPDATE %s SET created_at=? WHERE ref=?' % table, (before, ref))
+        connection.close()
+    labels = lambda message: [button['text'] for row in message.buttons or [] for button in row]  # noqa: E731
+    summary = lambda: user.tap_data(json.dumps({'tp': 'sum', 'r': ref}), message=audio)  # noqa: E731
+    ai.save_transcript(ref, '[0:00] Hello.', 'whisper', 0.0, 1800)
+    ai.save_summary(ref, 'original', 'The old summary.', 0.0)
+    _assert('🔄 Redo' not in labels(summary().new[0]), "made by today's code: no Redo")
+    age('ai_summaries')
+    old = summary().new[0]
+    _assert('The old summary.' in old.text and 'earlier version' in old.text and labels(old)[0] == '🔄 Redo',
+            "made by older code: shown at once as before, says so, with Redo")
+    asked = user.tap('Redo', message=old)
+    _assert(not asked.new and 'The old summary.' in asked.edited[0].text and 'queued' in asked.edited[0].text
+            and not asked.edited[0].buttons, "Redo: the old one stays, a line under it says the new one is on its way")
+    said = ai_watcher.failure({'chat_id': USER, 'ref': ref, 'lang': 'original', 'kind': 'summary', 'reply_to': 5, 'ui_lang': 'en'})
+    _assert('The old summary.' in said['text'] and 'the earlier one stays' in said['text']
+            and said['reply_markup'][0][0]['text'] == '🔄 Redo', "it could not be made: the old one stays, with Redo")
+    made = user.run_ai()
+    gist = sim.FAKE_SUMMARY.splitlines()[0]
+    _assert(not made.new and made.edited[0].message_id == old.message_id and gist in made.edited[0].text
+            and '🔄 Redo' not in labels(made.edited[0]) and 'earlier version' not in made.edited[0].text,
+            "the new one in its place, no Redo any more")
+    charged = _db().execute('SELECT seconds FROM ai_requests WHERE ref=?', (ref,)).fetchall()
+    _assert([row[0] for row in charged] == [0], "no hours, though this chat never paid for the audio")
+    again = user.tap_data(json.dumps({'tp': 'sum', 'r': ref, 'v': -1, 'm': audio.message_id}), message=made.edited[0])
+    _assert(gist in ai.summary(ref, 'original')['text'] and ai.request_progress(USER, ref, 'original') is None
+            and not again.new, "Redo of a new one (an old message): just the new one, nothing is queued")
+
+    transcript = lambda: user.tap_data(json.dumps({'tp': 'trn', 'r': ref}), message=audio)  # noqa: E731
+    _assert('🔄 Redo' not in labels(transcript().new[0]), "a transcript of today's code: no Redo")
+    ai.save_summary(ref, 'original', gist, 0.0)
+    connection = _db()
+    with connection:
+        connection.execute('UPDATE ai_transcripts SET created_at=1 WHERE ref=?', (ref,))
+    connection.close()
+    _assert('🔄 Redo' not in labels(summary().new[0]), "an old transcript does not make the summary old")
+    file = transcript().new[0]
+    _assert(labels(file) == ['🔄 Redo'] and 'takes AI hours' in (file.text or ''), "an old one: the file at once, says so, with Redo")
+    asked = user.tap('Redo', message=file)
+    _assert(len(asked.new) == 1 and 'Transcript' in asked.new[0].text and not asked.edited, "Redo: a status line, the old file stays")
+    done = user.run_ai()
+    _assert(len(done.new) == 1 and '🔄 Redo' not in labels(done.new[0]) and ai.transcript(ref)['created_at'] > before
+            and ai.transcript(ref)['text'] != '[0:00] Hello.', "a new file, transcribed anew")
+    last = _db().execute('SELECT seconds FROM ai_requests WHERE ref=? ORDER BY id DESC LIMIT 1', (ref,)).fetchone()[0]
+    _assert(last > 0, "charged as a new transcript")
 
 
 def test_transcript_alone(user):
@@ -870,6 +930,7 @@ def main():
         test_link_page(user)
         test_summary_and_question(user)
         test_detailed_summary(user)
+        test_redo(user)
         test_transcript_alone(user)
         test_done_opens_podcast(user)
         test_show_question(user)

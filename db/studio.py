@@ -127,6 +127,17 @@ def cached(digest, kind, variant, database=None) -> str | None:
         c.close()
 
 
+def made_at(digest, kind, variant, database=None) -> float | None:
+    """When what is cached was made (app/service/ai/engines.py tells an old one by it); None: nothing is."""
+    c = connect(database)
+    try:
+        row = c.execute('SELECT created_at FROM studio_cache WHERE text_hash=? AND kind=? AND variant=?',
+                        (digest, kind, variant)).fetchone()
+        return row[0] if row else None
+    finally:
+        c.close()
+
+
 def remember(digest, kind, variant, value, cost_usd=0.0, database=None, now=None):
     c = connect(database)
     try:

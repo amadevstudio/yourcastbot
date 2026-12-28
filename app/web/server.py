@@ -243,7 +243,7 @@ class SendResult(BaseModel):
     wait_seconds: Optional[int] = None
 
 
-AiStep = Literal['off', 'none', 'working', 'ready', 'no_chat', 'no_plan', 'no_hours']
+AiStep = Literal['off', 'none', 'working', 'ready', 'no_chat', 'no_plan', 'no_hours', 'failed']
 
 
 SummaryLength = Literal['brief', 'detailed']
@@ -260,8 +260,11 @@ class AiState(BaseModel):
     summary: Optional[str] = None
     length: SummaryLength = 'brief'  # which summary this is
     summary_progress: Optional[AiProgress] = None
+    summary_old: bool = False  # made by code that is better now: it can be made anew (progress: it is being)
     transcript_state: AiStep
     transcript_progress: Optional[AiProgress] = None
+    transcript_old: bool = False
+    transcript_published: bool = False  # by the show itself: made anew, it takes no hours
 
 
 class Genre(BaseModel):
@@ -872,11 +875,12 @@ def ai_state(key: ShowKey, episode_id: EpisodeId, who: Member, length: Optional[
 
 @api.post('/shows/{key}/episodes/{episode_id}/ai')
 def ask_ai(key: ShowKey, episode_id: EpisodeId, who: Member, kind: Literal['summary', 'transcript'] = 'summary',
-           length: Optional[SummaryLength] = None) -> AiState:
+           length: Optional[SummaryLength] = None, redo: bool = False) -> AiState:
+    """`redo`: an old one is made anew; it stays here until the new one is, whatever comes of it."""
     _act(who)
     show, episode = _episode(who, key, episode_id)
     with _turn(who):
-        state = library.ask_ai(who.account, show, episode, kind, length)
+        state = library.ask_ai(who.account, show, episode, kind, length, redo)
     return AiState(**{**library.ai_state(who.account, episode, length), '%s_state' % kind: state})
 
 

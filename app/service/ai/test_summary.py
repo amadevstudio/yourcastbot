@@ -821,7 +821,7 @@ def test_worker(db):
 
     saved = (ai_watcher.summary.summarize, ai_watcher.episode_transcript, ai.db_path, usage.db_path)
     ai_watcher.summary.summarize = down
-    ai_watcher.episode_transcript = lambda episode, session, progress=None, speakers=False, admit=None: (transcript.Transcript(
+    ai_watcher.episode_transcript = lambda episode, session, progress=None, speakers=False, admit=None, redo=False: (transcript.Transcript(
         'words', 'whisper', 0.02, 3600.0), True)
     ai.db_path = usage.db_path = db
     try:
@@ -842,7 +842,7 @@ def test_worker(db):
             raise RuntimeError('Bad Request: message to edit not found')
         edits.append((chat_id, message_id, message['text']))
 
-    def whisper(episode, session, progress=None, speakers=False, admit=None):
+    def whisper(episode, session, progress=None, speakers=False, admit=None, redo=False):
         progress('download')
         progress('transcribe', 1, 2)
         progress('transcribe', 2, 2)
@@ -1150,7 +1150,7 @@ def test_transcript_requests(db, ai_watcher):
     transcript the chat paid for costs no more hours."""
     files, edits, deleted = [], [], []
 
-    def whisper(episode, session, progress=None, speakers=False, admit=None):
+    def whisper(episode, session, progress=None, speakers=False, admit=None, redo=False):
         progress('download')
         progress('transcribe', 1, 1)
         return transcript.Transcript('[0:00] spoken words', 'whisper', 0.03, 1830.4), True
@@ -1186,7 +1186,7 @@ def test_transcript_requests(db, ai_watcher):
         # the same chat's summary of it: the transcript is cached and paid for, only the model call
         ai.save_transcript('t1', '[0:00] spoken words', 'whisper', 0.03, 1830.4, database=db)
         ai_watcher.summary.summarize = lambda *a, **k: ('Gist.', 0.002)
-        ai_watcher.episode_transcript = lambda episode, session, progress=None, speakers=False, admit=None: (
+        ai_watcher.episode_transcript = lambda episode, session, progress=None, speakers=False, admit=None, redo=False: (
             transcript.Transcript('[0:00] spoken words', 'whisper', 0.0, 1830.4), False)
         mine, _ = ai.enqueue(520, 't1', 'original', 0, db)
         theirs, _ = ai.enqueue(521, 't1', 'original', 1800, db)
@@ -1208,7 +1208,7 @@ def test_transcript_requests(db, ai_watcher):
         files.clear()
         cached = ai_watcher.process({'id': 0, 'chat_id': 522, 'ref': 't1', 'lang': '', 'seconds': 1800,
                                      'kind': ai.TRANSCRIPT}, None, edit=edit, send_file=send_file, delete=delete)
-        ai_watcher.episode_transcript = lambda episode, session, progress=None, speakers=False, admit=None: (
+        ai_watcher.episode_transcript = lambda episode, session, progress=None, speakers=False, admit=None, redo=False: (
             transcript.Transcript('the feed text', 'feed', 0.0, 0.0), False)
         ai.remember_episode('t2', 'https://cdn.example/show/t2.mp3', 9, 'Two', 'Show', 1800, database=db)
         feed = ai_watcher.process({'id': 0, 'chat_id': 522, 'ref': 't2', 'lang': '', 'seconds': 1800,
@@ -1245,6 +1245,9 @@ def test_transcript_requests(db, ai_watcher):
         found, was_made = ai_watcher.episode_transcript(episode, None, speakers=True)
         _assert((found.source, was_made, len(made)) == ('speakers', False, 1), "one with speakers is not made again")
         ai.save_transcript('u1', 'From the feed.', 'feed', 0.0, database=db)
+        _assert(ai_watcher.episode_transcript(episode, None, redo=True)[1] and made.pop() is None and len(made) == 1,
+                "an old one is made anew when asked to, whatever made it")
+        ai.save_transcript(episode['ref'], 'The feed has it.', 'feed', 0.0)
         _assert(ai_watcher.episode_transcript(episode, None, speakers=True)[0].source == 'feed' and len(made) == 1,
                 "nor the feed's")
     finally:
@@ -1255,7 +1258,7 @@ def test_transcript_requests(db, ai_watcher):
     saved = (ai_watcher.summary.summarize, ai_watcher.episode_transcript, ai_watcher.paid_models.summary_model,
              ai_watcher.paid_models.speakers, ai_watcher.paid_models.speakers_fit, ai.db_path, usage.db_path)
     ai_watcher.summary.summarize = lambda *a, **k: models.append(k.get('model')) or ('Gist.', 0.01)
-    ai_watcher.episode_transcript = lambda episode, session, progress=None, speakers=False, admit=None: (
+    ai_watcher.episode_transcript = lambda episode, session, progress=None, speakers=False, admit=None, redo=False: (
         models.append(('speakers', speakers)) or transcript.Transcript('t', 'feed', 0.0, 0.0), False)
     ai_watcher.paid_models.summary_model = lambda chat_id, database=None: 'paid/strong' if chat_id == 530 else 'base'
     ai_watcher.paid_models.speakers = lambda chat_id, database=None: chat_id == 530

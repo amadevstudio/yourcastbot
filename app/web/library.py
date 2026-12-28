@@ -8,7 +8,7 @@ as many as the free limit takes; the rest stay in the library here. Lock: python
 import threading
 
 from app.controller.builders import summaryModule
-from app.service.ai import summary
+from app.service.ai import summary, transcript as transcripts
 from app.service.podcast import subscription
 from app.service.record import request
 from app.web import shows
@@ -165,39 +165,51 @@ def _summary_key(account, length=None) -> str:
 
 def ai_state(account, episode, length=None) -> dict:
     """{'summary_state', 'summary', 'length' (which one it is), 'transcript_state', and what is being done on the
-    way: 'summary_progress', 'transcript_progress'}: what is made already is free for anyone signed in, as in the bot."""
+    way: 'summary_progress', 'transcript_progress'}; 'summary_old', 'transcript_old': it is there and can be made
+    better now (engines.py), being made anew when it has a progress too. What is made already is free for anyone signed in, as in the bot."""
     if not summary.enabled():
         return {'summary_state': OFF, 'summary': None, 'length': summary.BRIEF, 'transcript_state': OFF}
     ref, lang, chat_id = usage.episode_ref(episode.audio), _summary_key(account, length), account['chat_id']
 
-    def of(kind, made, language):
-        progress = ai.request_progress(chat_id, ref, language, kind=kind) if chat_id and not made else None
-        return {'%s_state' % kind: READY if made else WORKING if progress else NONE, '%s_progress' % kind: progress}
+    def of(kind, made, language, old):
+        progress = ai.request_progress(chat_id, ref, language, kind=kind) if chat_id and (old or not made) else None
+        return {'%s_state' % kind: READY if made else WORKING if progress else NONE, '%s_progress' % kind: progress,
+                '%s_old' % kind: old}
     made = ai.summary(ref, lang)
+    found = ai.transcript(ref)
     return {'summary': made['text'] if made else None, 'length': summary.of_key(lang)[1],
-            **of(ai.SUMMARY, made, lang), **of(ai.TRANSCRIPT, ai.transcript(ref), '')}
+            **of(ai.SUMMARY, made, lang, summaryModule.summary_old({}, made)),
+            **of(ai.TRANSCRIPT, found, '', summaryModule.transcript_old({}, found)),
+            'transcript_published': found is not None and found['source'] == transcripts.FEED}
 
 
-def ask_ai(account, show, episode, kind, length=None) -> str:
+def ask_ai(account, show, episode, kind, length=None, redo=False) -> str:
     """A new summary or transcript under the plan's hours, by the bot's own queue: it comes to the chat too. The
-    transcript a feed publishes is free and here at once."""
-    state = ai_state(account, episode, length)['%s_state' % kind]
-    if state != NONE:
+    transcript a feed publishes is free and here at once. `redo`: an old one is made anew, under the bot's rules
+    (summaryModule): a summary takes no hours, a transcript as a new one."""
+    now = ai_state(account, episode, length)
+    state = now['%s_state' % kind]
+    redo = redo and now.get('%s_old' % kind, False) and now['%s_progress' % kind] is None
+    if state != NONE and not redo:
         return state
     ref = usage.episode_ref(episode.audio)
     ai.remember_episode(ref, episode.audio, show.channel['id'], episode.title, show.title, episode.seconds,
                         descr=episode.description)
     known = ai.episode(ref)
-    if kind == ai.TRANSCRIPT and summaryModule._feed_transcript(known) is not None:
+    from_feed = redo and kind == ai.TRANSCRIPT and ai.transcript(ref)['source'] == transcripts.FEED
+    if kind == ai.TRANSCRIPT and (from_feed or not redo) and summaryModule._feed_transcript(known) is not None:
         return READY
+    if from_feed:
+        return FAILED
     chat_id = account['chat_id']
     if not chat_id:
         return NO_CHAT
-    quota = summaryModule._quota(chat_id, known)
+    quota = (summaryModule.redo_transcript_quota(chat_id, known) if redo and kind == ai.TRANSCRIPT
+             else summaryModule._quota(chat_id, known, redo=redo))
     if not quota.allowed:
         return NO_HOURS if quota.limit else NO_PLAN
     ai.enqueue(chat_id, ref, _summary_key(account, length) if kind == ai.SUMMARY else '', quota.needed, kind=kind)
-    return WORKING
+    return READY if redo else WORKING
 
 
 def transcript_file(show, episode) -> tuple[str, bytes] | None:
@@ -213,7 +225,8 @@ def send_transcript(account, show, episode) -> bool:
     found = ai.transcript(ref) if summary.enabled() else None
     return found is not None and summaryModule.send_transcript_file(
         account['chat_id'], {'ref': ref, 'title': episode.title, 'show': show.title, 'link': episode.audio},
-        found['text'], found['source'], _chat_language(account['chat_id']))
+        found['text'], found['source'], _chat_language(account['chat_id']),
+        old=summaryModule.transcript_old({}, found))
 
 
 def transcript(episode) -> str | None:

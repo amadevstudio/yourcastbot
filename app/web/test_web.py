@@ -698,13 +698,39 @@ def test_ai():
                 and chat.get(path + '?length=brief').json()['summary'] == 'It is about tea.', "the chat's choice first, the other when asked")
         sql('UPDATE users SET flags=json_remove(flags, "$.summary_length") WHERE telegramId=7600')
         sql('DELETE FROM ai_requests')
+        redo = path + '?redo=true'
+        _assert(chat.ask('POST', redo).json()['summary_state'] == 'ready' and not sql('SELECT 1 FROM ai_requests'),
+                "made by today's code: nothing to make anew")
+        for table in ('ai_summaries', 'ai_transcripts'):
+            sql('UPDATE %s SET created_at=1 WHERE ref=?' % table, ref)
+        state = chat.get(path).json()
+        _assert(state['summary_old'] and state['transcript_old'] and state['summary'] == 'It is about tea.',
+                "made by older code: here as before, and it says so")
+        _assert(web.ask('POST', redo).json()['summary_state'] == 'no_chat', "made anew in a chat with a plan only")
+        state = chat.ask('POST', redo).json()
+        _assert(state['summary_state'] == 'ready' and state['summary'] and state['summary_progress']['stage'] == 'queued'
+                and chat.ask('POST', redo).json()['summary_state'] == 'ready'
+                and [tuple(row) for row in sql('SELECT kind, seconds FROM ai_requests')] == [(ai.SUMMARY, 0)],
+                "made anew once, for no hours, the old one there meanwhile")
+        published, server.library.summaryModule._feed_transcript = server.library.summaryModule._feed_transcript, lambda known: 1 / 0
+        sql('DELETE FROM ai_requests')
+        state = chat.ask('POST', redo + '&kind=transcript').json()
+        _assert(state['transcript_state'] == 'ready' and state['transcript_progress'] and not state['transcript_published']
+                and [tuple(row) for row in sql('SELECT kind, seconds FROM ai_requests')] == [(ai.TRANSCRIPT, episode['seconds'])],
+                "a transcript is charged as a new one")
+        sql('DELETE FROM ai_requests')
+        sql('UPDATE ai_transcripts SET source="feed" WHERE ref=?', ref)
+        server.library.summaryModule._feed_transcript = lambda known: None
+        _assert(chat.ask('POST', redo + '&kind=transcript').json()['transcript_state'] == 'failed' and not sql('SELECT 1 FROM ai_requests'),
+                "the show's own is read from its feed again, never transcribed for hours")
+        server.library.summaryModule._feed_transcript = published
         _assert(guest.get(path.replace('/ai', '/transcript')).status_code == 401, "not for a guest")
         named = web.get(path.replace('/ai', '/transcript.txt'))
         _assert(named.headers['content-disposition'].startswith('attachment;') and '[1:05] Tea.' in named.text.split('\n')
                 and episode['audio'] in named.text and guest.get(path.replace('/ai', '/transcript.txt')).status_code == 401,
                 "the transcript as the bot's file")
         files, real_send = [], library.summaryModule.send_document
-        library.summaryModule.send_document = lambda chat_id, name, body, *args: files.append((chat_id, name)) or True
+        library.summaryModule.send_document = lambda chat_id, name, body, *args, **more: files.append((chat_id, name)) or True
         to_chat = path.replace('/ai', '/transcript/send')
         _assert(chat.ask('POST', to_chat).json()['sent'] and not web.ask('POST', to_chat).json()['sent']
                 and [chat_id for chat_id, _ in files] == [7600], "the same file to the chat")

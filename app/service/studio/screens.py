@@ -53,6 +53,8 @@ TO_STUDIO, TO_MENU = 'studio', 'menu'
 # the example podcast (config.studio_example_audio), with no ref: ':ex' from the Studio page, ':ex.o' from the
 # plans a podcast tap without a plan gets
 EXAMPLE, EXAMPLE_FROM_OFFER = 'ex', 'ex.o'
+# after a summary's or a length's action: made anew, though one made by older code is cached (engines.py)
+REDO = '.n'
 LANGUAGE_FLAG = 'studio_language'
 # the podcast's lengths: one minute per so many words of the text, at most so many minutes
 LENGTH_WORDS = (350, 175)
@@ -200,11 +202,25 @@ def podcast_refusal(job, chat_id, lang) -> dict | None:
             'text': text + ' ' + tr('summaryBiggerPlan', lang)}
 
 
-def summary_message(job, lang, text) -> dict:
+def cached_old(job, kind, variant) -> bool:
+    """Is what is cached of the card's text made by code we have made better since?"""
+    from app.service.ai import engines
+    part = engines.STUDIO_SUMMARY if kind == studio.SUMMARY else engines.STUDIO_PODCAST
+    return engines.old(part, studio.made_at(job['text_hash'], kind, variant))
+
+
+def summary_message(job, lang, text, note='', old=False) -> dict:
+    """The summary, `note` under it; `old`: with the button that makes it anew."""
     from app.i18n.messages import get_message as tr
-    return {'type': 'text', 'disable_web_page_preview': True,
-            'text': '%s\n<i>%s</i>\n\n%s' % (tr('studioSummaryTitle', lang), telegram_html.escape(job['title'][:300]),
-                                             telegram_html.escape(text))}
+    message = {'type': 'text', 'disable_web_page_preview': True,
+               'text': '%s\n<i>%s</i>\n\n%s' % (tr('studioSummaryTitle', lang), telegram_html.escape(job['title'][:300]),
+                                                telegram_html.escape(text))}
+    if old:
+        note = note or tr('redoStudioNote', lang)
+        message['reply_markup'] = [[button(tr('redoButton', lang), job['ref'], SUMMARY + REDO)]]
+    if note:
+        message['text'] += '\n\n<i>%s</i>' % telegram_html.escape(note)
+    return message
 
 
 def summary_refusal(chat_id, lang, questions) -> dict:
@@ -228,9 +244,10 @@ def summary_refusal(chat_id, lang, questions) -> dict:
             'text': text + ' ' + tr('summaryBiggerPlan', lang)}
 
 
-def send_summary(job, chat_id, lang) -> str:
+def send_summary(job, chat_id, lang, redo_in=None) -> str:
     """The summary of the card's text replying to it: from the cache, else made now; what came of it
-    ('cached', 'made', 'refused', 'failed')."""
+    ('cached', 'made', 'refused', 'failed'). `redo_in`: the message with an old one, made anew in its place;
+    it takes a question of the plan as a new one does."""
     from app.i18n.messages import get_message as tr
     from app.service.ai import paid_models, quota
     from db import usage
@@ -238,15 +255,20 @@ def send_summary(job, chat_id, lang) -> str:
     language_asked = language(chat_id, lang)
     reply = {'reply_to': job['reply_to']} if job.get('reply_to') else {}
     found = studio.cached(job['text_hash'], studio.SUMMARY, language_asked)
-    if found is not None:
-        outer_sender(chat_id, [dict(summary_message(job, lang, found), **reply)])
+    old = found is not None and cached_old(job, studio.SUMMARY, language_asked)
+    redo = bool(redo_in) and old
+    if found is not None and not redo:
+        outer_sender(chat_id, [dict(summary_message(job, lang, found, old=old), **reply)])
         return 'cached'
     questions = quota.questions(chat_id)
     if not questions.allowed:
         outer_sender(chat_id, [summary_refusal(chat_id, lang, questions)])
         return 'refused'
-    sent = outer_sender(chat_id, [dict({'type': 'text', 'text': tr('studioSummaryWriting', lang)}, **reply)])
-    status = sent[0].get('id') if sent else None
+    if redo:
+        status = redo_in
+    else:
+        sent = outer_sender(chat_id, [dict({'type': 'text', 'text': tr('studioSummaryWriting', lang)}, **reply)])
+        status = sent[0].get('id') if sent else None
 
     def show(message):
         if status:
@@ -257,13 +279,16 @@ def send_summary(job, chat_id, lang) -> str:
                 logger.warn('studio/summary status:', type(e).__name__, e)
         outer_sender(chat_id, [dict(message, **reply)])
 
+    if redo:
+        show(summary_message(job, lang, found, tr('studioSummaryWriting', lang)))
     from app.service.studio import brief
     try:
         text, cost = brief.summarize(job['text'], job['kind'], language_asked,
                                      paid_models.summary_model(chat_id) or config.ai_summary_model)
     except Exception as e:
         logger.warn('studio/summary:', job['ref'], type(e).__name__, e)
-        show({'type': 'text', 'text': tr('studioSummaryFailed', lang)})
+        show(summary_message(job, lang, found, tr('redoFailed', lang), old=True) if redo
+             else {'type': 'text', 'text': tr('studioSummaryFailed', lang)})
         return 'failed'
     usage.record_ask(chat_id, 'studio:' + job['ref'], cost)
     studio.remember(job['text_hash'], studio.SUMMARY, language_asked, text, cost)
@@ -288,11 +313,19 @@ def podcast_variant(language_asked, minutes) -> str:
     return '%s|%d|%s|%s' % (language_asked, int(minutes), config.studio_tts_model, ','.join(config.studio_voices))
 
 
-def send_cached_podcast(job, chat_id, file_id):
-    """Replay only. The caller decides whether a failed send proves the shared file_id is stale."""
+def send_cached_podcast(job, chat_id, file_id, lang=None, redo_minutes=None):
+    """Replay only. The caller decides whether a failed send proves the shared file_id is stale.
+    `redo_minutes`: an old one, with the button that makes it anew."""
     from agent.bot_telebot import bot
+    from app.i18n.messages import get_message as tr
+    from lib.telegram.general.message_master import build_markup
     from app.jobs.studio_watcher import PERFORMER, caption
-    bot.send_audio(chat_id, file_id, caption=caption(job), parse_mode='HTML', title=job['title'][:64],
+    text, extra = caption(job), {}
+    if redo_minutes:
+        text += '\n\n<i>%s</i>' % tr('redoPodcastNote', lang)
+        extra['reply_markup'] = build_markup({'reply_markup': [[button(
+            tr('redoButton', lang), job['ref'], 'd%d%s' % (redo_minutes, REDO))]]})
+    bot.send_audio(chat_id, file_id, caption=text, parse_mode='HTML', title=job['title'][:64], **extra,
                    performer=PERFORMER, reply_to_message_id=job.get('reply_to'),
                    allow_sending_without_reply=True if job.get('reply_to') else None)
 
@@ -490,6 +523,8 @@ def callback(data):
         notify(data['callback'], data['message'], text, alert=alert)
 
     def draw(message):
+        if message_id is None:  # the tap was on an audio: no card to edit
+            return
         try:
             message_editor(chat, message, message_id)
         except Exception as e:  # not modified, too old: the tap is answered anyway
@@ -556,12 +591,17 @@ def callback(data):
         toast()
         draw({'type': 'text', 'text': tr('studioCancelled', lang), 'reply_markup': nav_rows(lang)})
         return
+    redo = action.endswith(REDO)
+    if redo:
+        action = action[:-len(REDO)]
+        if action != SUMMARY:
+            message_id = None  # the button is under the old audio, which stays as it is
     if action == SUMMARY:
         toast()
-        result = send_summary(job, chat, lang)
+        result = send_summary(job, chat, lang, message_id if redo else None)
         if result != 'refused':
             keep_language(chat)
-        track('summary', result != 'refused', cached=result == 'cached')
+        track('summary', result != 'refused', cached=result == 'cached', redo=redo)
         return
     if action == TEXT:
         toast()
@@ -598,10 +638,11 @@ def callback(data):
     variant = podcast_variant(language_asked, minutes)
     cache_key = (job['text_hash'], studio.PODCAST, variant)
     file_id = studio.cached(*cache_key)
-    if file_id:
+    old = bool(file_id) and cached_old(job, studio.PODCAST, variant)
+    if file_id and not (redo and old):
         from lib.telegram.general.errors import invalid_cached_file_id
         try:
-            send_cached_podcast(job, chat, file_id)
+            send_cached_podcast(job, chat, file_id, lang, minutes if old else None)
         except Exception as error:
             logger.warn('studio/cached podcast:', job['ref'], type(error).__name__)
             # A timeout can mean the MP3 arrived. Only regenerate for a confirmed bad file_id,
@@ -620,8 +661,14 @@ def callback(data):
         toast()
         outer_sender(chat, [offer.budget_message(lang, rights.level)])
         return
+    if redo:  # a card of its own says how it goes
+        shown = outer_sender(chat, [dict(status_card(job, lang, tr('studioQueued', lang)),
+                                         **({'reply_to': job['reply_to']} if job.get('reply_to') else {}))])
+        if not shown or not shown[0].get('id'):
+            return
+        message_id = shown[0]['id']
     result, new_ref = studio.start(ref, chat, minutes, limit, language_asked, message_id)
-    track('podcast', result == studio.STARTED, minutes=minutes, cached=False)
+    track('podcast', result == studio.STARTED, minutes=minutes, cached=False, redo=redo)
     if result == studio.BUSY:
         toast(tr('studioBusy', lang), alert=True)
     elif result == studio.GONE:

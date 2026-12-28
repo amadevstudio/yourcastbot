@@ -24,12 +24,16 @@ was made before is charged nothing when this chat paid for that audio already
 A chat with the better models (app/service/ai/paid_models.py) gets its new
 transcripts made with speakers (Whisper's one is made again for it) and its
 summaries by the paid model; the cache then serves those to everyone.
+
+A result made by older code (app/service/ai/engines.py) is made anew when it is asked for here: nobody is sent
+here for a summary or a transcript that is there, but by its "Redo". A summary of the transcript there is costs
+no hours, a transcript is charged as a new one, and a failure leaves the old one.
 """
 import time
 
 import requests
 
-from app.controller.builders.summaryModule import brief_with_note, made_message, send_transcript_file
+from app.controller.builders.summaryModule import kept_message, made_message, send_transcript_file, summary_old, transcript_old
 from app.i18n.messages import get_message
 from app.service import analytics_events
 from app.service.ai import once, paid_models, quota, summary, transcript
@@ -63,12 +67,12 @@ def admission(request, speakers):
     return admit
 
 
-def episode_transcript(episode, session, progress=None, speakers=False, admit=None) -> tuple[transcript.Transcript, bool]:
+def episode_transcript(episode, session, progress=None, speakers=False, admit=None, redo=False) -> tuple[transcript.Transcript, bool]:
     """(transcript, made from the audio now): cached (free now), the feed's, or Whisper's; a new one is
-    cached. `speakers`: the paid model, which also makes Whisper's cached one again.
+    cached. `speakers`: the paid model, which also makes Whisper's cached one again; `redo`: any cached one is made again.
     `progress(stage, done, total)` follows the transcription; `admit`: transcript.from_audio's."""
     cached = ai.transcript(episode['ref'])
-    upgrade = speakers and cached is not None and cached['source'] == transcript.WHISPER
+    upgrade = redo or speakers and cached is not None and cached['source'] == transcript.WHISPER
     if cached is not None and (episode.get('owner_chat') is not None or not upgrade):
         return transcript.Transcript(cached['text'], cached['source'], 0.0, cached['seconds']), False
     if episode.get('owner_chat') is not None:
@@ -127,24 +131,28 @@ def status_updater(request, edit=message_editor):
 
 
 def _status(request, texts, stage, done, total) -> dict:
-    """The status line; under the short summary when it is the detailed one that is being made."""
+    """The status line; under what the person was reading (the old summary, the short one) while there is one."""
     detailed = request.get('kind') != ai.TRANSCRIPT and summary.of_key(request.get('lang') or '')[1] == summary.DETAILED
     text = get_message('summaryDetailedWriting' if detailed and stage == 'write' else texts[stage],
                        request.get('ui_lang')).format(done=done, total=total)
-    return detailed and _under_brief(request, text) or {'type': 'text', 'text': text}
+    return _under_kept(request, text) or {'type': 'text', 'text': text}
 
 
-def _under_brief(request, note, buttons=False) -> dict | None:
+def _under_kept(request, note, buttons=False) -> dict | None:
+    if request.get('kind', ai.SUMMARY) != ai.SUMMARY:
+        return None
     episode = ai.accessible_episode(request['ref'], request['chat_id'])
-    return episode and brief_with_note(episode, request['lang'], request.get('reply_to'), request.get('ui_lang'),
+    return episode and episode.get('owner_chat') is None and kept_message(episode, request['lang'], request.get('reply_to'), request.get('ui_lang'),
                                        note, buttons)
 
 
 def failure(request) -> dict:
-    """What a request that failed for good says; a detailed summary's, under the short one it was asked from."""
-    if request.get('kind', ai.SUMMARY) == ai.SUMMARY and summary.of_key(request.get('lang') or '')[1] == summary.DETAILED:
-        found = _under_brief(request, get_message('summaryDetailedFailed', request['ui_lang']), buttons=True)
-        if found is not None:
+    """What a request that failed for good says; under the summary the person was reading, when there is one."""
+    if request.get('kind', ai.SUMMARY) == ai.SUMMARY:
+        redo = ai.summary(request['ref'], request['lang']) is not None
+        found = _under_kept(request, get_message('redoFailed' if redo else 'summaryDetailedFailed', request['ui_lang']),
+                            buttons=True)
+        if found:
             return found
     return {'type': 'text', 'text': get_message(FAILED.get(request.get('kind'), 'summaryFailed'), request['ui_lang'])}
 
@@ -174,6 +182,9 @@ def process(request, session, send=outer_sender, edit=message_editor, send_file=
     if episode is None:
         raise summary.SummaryUnavailable('episode is not known any more')
     cached = ai.summary(request['ref'], request['lang'])
+    redo = summary_old(episode, cached)
+    if redo:
+        cached = None
     model = None
     if cached is not None:
         text, cost, charged = cached['text'], 0.0, 0
@@ -181,8 +192,9 @@ def process(request, session, send=outer_sender, edit=message_editor, send_file=
         speakers = paid_models.speakers_fit(request['chat_id'], request['seconds'] or episode.get('seconds'))
         found, made = episode_transcript(episode, session, progress, speakers, admission(request, speakers))
         _note_paid(request, found, made)
-        if not made and ai.audio_paid(request['chat_id'], request['ref'], exclude=request.get('id'), done_only=True):
-            charged = 0  # this chat paid for the audio (its transcript): the model call is cents
+        if not made and (redo or ai.audio_paid(request['chat_id'], request['ref'], exclude=request.get('id'),
+                                               done_only=True)):
+            charged = 0  # made anew, or this chat paid for the audio (its transcript): the model call is cents
         else:
             charged = round(found.seconds) or request['seconds']
         progress('write')
@@ -204,13 +216,14 @@ def process(request, session, send=outer_sender, edit=message_editor, send_file=
         from app.service.ai.voice_worker import charged as voice_charge
         charged = voice_charge(request)
     usage.record_ai(request['chat_id'], request['ref'], cost)
-    delivered = deliver(request, made_message(episode, request['lang'], text, request.get('reply_to'), request.get('ui_lang')),
+    delivered = deliver(request, made_message(episode, request['lang'], {'text': text, 'created_at': time.time()},
+                                              request.get('reply_to'), request.get('ui_lang')),
                         send, edit)
     if episode.get('owner_chat') is not None and not delivered:
         raise summary.SummaryUnavailable('voice summary was not delivered')
     analytics_events.track(request['chat_id'], 'summary_ready',
                            {'cached': cached is not None, 'seconds': charged, 'model': model,
-                            'length': summary.of_key(request['lang'])[1],
+                            'length': summary.of_key(request['lang'])[1], 'redo': redo,
                             'source': 'voice' if episode.get('owner_chat') is not None else 'podcast'})
     return charged
 
@@ -224,8 +237,9 @@ def process_transcript(request, session, edit=message_editor, send_file=send_tra
         raise summary.SummaryUnavailable('episode is not known any more')
     wants = paid_models.speakers(request['chat_id'])
     speakers = wants and paid_models.speakers_fit(request['chat_id'], request['seconds'] or episode.get('seconds'))
+    redo = transcript_old(episode, ai.transcript(request['ref']))
     found, made = episode_transcript(episode, session, status_updater(request, edit), speakers,
-                                     admission(request, speakers))
+                                     admission(request, speakers), redo=redo)
     _note_paid(request, found, made)
     charged = (round(found.seconds) or request['seconds']) if made else 0
     usage.record_transcript(request['chat_id'], request['ref'], found.cost_usd if made else 0.0)
@@ -242,7 +256,7 @@ def process_transcript(request, session, edit=message_editor, send_file=send_tra
         except Exception as e:
             logger.warn('ai_watcher/status delete:', type(e).__name__, e)
     analytics_events.track(request['chat_id'], 'transcript_ready',
-                           {'source': found.source, 'made': made, 'seconds': charged,
+                           {'source': found.source, 'made': made, 'redo': redo, 'seconds': charged,
                             'model': (found.model or paid_models.transcribe_model(speakers)) if made else None})
     return charged
 

@@ -245,6 +245,11 @@
       ],
       "title": "Summary"
      },
+     "summary_old": {
+      "default": false,
+      "title": "Summary Old",
+      "type": "boolean"
+     },
      "summary_progress": {
       "anyOf": [
        {
@@ -263,10 +268,16 @@
        "ready",
        "no_chat",
        "no_plan",
-       "no_hours"
+       "no_hours",
+       "failed"
       ],
       "title": "Summary State",
       "type": "string"
+     },
+     "transcript_old": {
+      "default": false,
+      "title": "Transcript Old",
+      "type": "boolean"
      },
      "transcript_progress": {
       "anyOf": [
@@ -278,6 +289,11 @@
        }
       ]
      },
+     "transcript_published": {
+      "default": false,
+      "title": "Transcript Published",
+      "type": "boolean"
+     },
      "transcript_state": {
       "enum": [
        "off",
@@ -286,7 +302,8 @@
        "ready",
        "no_chat",
        "no_plan",
-       "no_hours"
+       "no_hours",
+       "failed"
       ],
       "title": "Transcript State",
       "type": "string"
@@ -2699,6 +2716,7 @@
     "summary": "Ai State"
    },
    "post": {
+    "description": "`redo`: an old one is made anew; it stays here until the new one is, whatever comes of it.",
     "operationId": "ask_ai_api_shows__key__episodes__episode_id__ai_post",
     "parameters": [
      {
@@ -2753,6 +2771,16 @@
         }
        ],
        "title": "Length"
+      }
+     },
+     {
+      "in": "query",
+      "name": "redo",
+      "required": false,
+      "schema": {
+       "default": false,
+       "title": "Redo",
+       "type": "boolean"
       }
      }
     ],
