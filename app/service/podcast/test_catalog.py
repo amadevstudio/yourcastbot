@@ -136,6 +136,23 @@ def test_lookup():
         _assert(True, "neither answering is CatalogUnavailable (the page says unavailable)")
 
 
+def test_without_feed():
+    bare = {key: value for key, value in show(7, 'Show', '%s').items() if key != 'feedUrl'}
+    index = [show(7, 'Show', 'https://older.example/%s')]
+    closed = lambda apple, index: catalog.without_feed(7, get=directory(apple, index))  # noqa: E731
+    _assert(closed([bare], []) is True, "Apple lists the show and nobody has its feed: not open")
+    _assert(closed([bare], index) is False, "the Index has the feed: open")
+    _assert(closed([], []) is False, "Apple does not name the show: not said so")
+    _assert(closed([show(7, 'Show', 'https://apple.example/%s')], []) is False, "Apple has the feed: open")
+    for apple, other in (([bare], TimeoutError()), (TimeoutError(), [])):
+        try:
+            closed(apple, other)
+        except TimeoutError:
+            continue
+        _assert(False, "a directory that is down raises")
+    _assert(True, "a directory that is down says nothing for sure")
+
+
 def test_page_lookup():
     try:
         from app.service.podcast import podcast
@@ -198,6 +215,7 @@ def main():
     test_search()
     test_search_input()
     test_lookup()
+    test_without_feed()
     test_page_lookup()
     test_subscribe()
     print("all catalog checks passed")

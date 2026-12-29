@@ -460,6 +460,8 @@ def _load(who: Visitor, key) -> shows.Show:
         return shows.load(key, who.chat_id)
     except shows.NotFound:
         raise HTTPException(404, 'not found')
+    except shows.Closed:
+        raise HTTPException(410, 'the show has no public feed')
     except shows.Unavailable:
         raise HTTPException(503, 'the show does not answer')
 

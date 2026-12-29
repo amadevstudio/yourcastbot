@@ -144,6 +144,8 @@ export const de: Messages = {
   errorNetwork: "Keine Verbindung. Prüf das Internet.",
   errorServer: "Etwas ist schiefgelaufen. Versuch es noch einmal.",
   errorShow: "Der Podcast antwortet gerade nicht. Versuch es später.",
+  showClosed: "Dieser Podcast ist für andere Apps nicht offen",
+  showClosedText: "Er hat keinen öffentlichen Feed mit Folgen, deshalb lässt er sich hier nicht hören.",
   errorSlow: "Zu viele Anfragen. Warte eine Minute.",
   notFound: "Hier ist nichts",
   notFoundText: "Der Podcast oder die Folge ist weg oder öffnet sich nur für Abonnenten.",

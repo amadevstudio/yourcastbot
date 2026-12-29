@@ -77,6 +77,10 @@ class Unavailable(Exception):
     """The show's host or the catalog does not answer now."""
 
 
+class Closed(Unavailable):
+    """The show has no public feed (Apple lists it without one): trying again brings nothing."""
+
+
 class Episode(NamedTuple):
     id: str
     title: str
@@ -103,6 +107,7 @@ class Show(NamedTuple):
 _shows: OrderedDict = OrderedDict()
 _searches: OrderedDict = OrderedDict()
 _unlisted: dict = {}  # shows Apple says nothing of: when it was asked
+_closed: dict = {}  # shows without a feed: when that was found
 _lock = threading.Lock()
 _reading: dict = {}
 _feeds = threading.BoundedSemaphore(FEEDS_AT_ONCE)
@@ -163,8 +168,30 @@ def _channel(key, chat_id) -> dict:
     return {'id': row['id'], 'itunes_id': row['itunes_id'] or None, 'rss_link': row['rss_link']}
 
 
+def _known_closed(itunes_id) -> bool:
+    return time.monotonic() - _closed.get(itunes_id, -SEARCH_SECONDS) < SEARCH_SECONDS  # an hour: a feed may appear
+
+
+def _found_closed(itunes_id) -> bool:
+    """Asked of the catalogs only when a show did not open."""
+    try:
+        if not catalog.without_feed(itunes_id):
+            return False
+    except Exception as e:
+        logger.warn('web closed show:', itunes_id, type(e).__name__)
+        return False
+    if len(_closed) >= CACHE_SEARCHES:
+        _closed.clear()
+    _closed[itunes_id] = time.monotonic()
+    return True
+
+
 def _read(channel):
-    """(the feed's channel element, the catalog's data). Raises NotFound, Unavailable."""
+    """(the feed's channel element, the catalog's data). Raises NotFound, Unavailable, Closed."""
+    # a feed we know that does not answer is a host that is down, whatever the catalog says
+    may_be_closed = channel['itunes_id'] and not channel['rss_link']
+    if may_be_closed and _known_closed(channel['itunes_id']):
+        raise Closed()
     if not _feeds.acquire(timeout=30):
         raise Unavailable()
     try:
@@ -174,6 +201,8 @@ def _read(channel):
         if root is False and channel['rss_link']:  # the catalog is down, or our RSS show
             root, info = podcast_info_query({'rss_link': channel['rss_link']}, 'rss', cached=True)
         if root is False:
+            if may_be_closed and _found_closed(channel['itunes_id']):
+                raise Closed()
             raise Unavailable()
         return root, info
     finally:
@@ -214,7 +243,7 @@ def cached(key) -> bool:
 
 
 def load(key, chat_id=None) -> Show:
-    """The show as this viewer may see it. Raises NotFound, Unavailable."""
+    """The show as this viewer may see it. Raises NotFound, Unavailable (Closed: for good)."""
     channel = _channel(key, chat_id)  # every time: the right to see it is the viewer's, not the cache's
     with _lock:
         if cached(key):

@@ -120,6 +120,7 @@ export function useProblem() {
     const status = error instanceof ApiError ? error.status : -1;
     if (status === 0) return t("errorNetwork");
     if (status === 429) return t("errorSlow");
+    if (status === 410) return t("showClosed");
     if (status === 503) return t("errorShow");
     return t("errorServer");
   };
@@ -154,6 +155,15 @@ export function Problem({ error, retry }: { error: unknown; retry: () => void })
   if (error instanceof ApiError && (error.status === 404 || error.status === 422))
     return (
       <Notice title={t("notFound")} text={t("notFoundText")}>
+        <Button asChild look="brand">
+          <Link to="/search">{t("findShow")}</Link>
+        </Button>
+      </Notice>
+    );
+  // a show without a public feed: trying again brings nothing
+  if (error instanceof ApiError && error.status === 410)
+    return (
+      <Notice title={t("showClosed")} text={t("showClosedText")}>
         <Button asChild look="brand">
           <Link to="/search">{t("findShow")}</Link>
         </Button>
