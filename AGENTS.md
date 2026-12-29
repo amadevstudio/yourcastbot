@@ -1961,6 +1961,18 @@ into broken English, and a Persian show's feed says "en" (2026-11-02).
   what new ones do (a question, minutes). The worker needs no mark on the request: it is asked for something that is
   there only by Redo. Private voice messages have none (their audio is deleted). Lock: `python app/service/ai/test_engines.py`
   (CD gate), `python tools/botsim/test_botsim.py`, `python tools/botsim/test_studio.py`, `python app/web/test_web.py`.
+- Which summary, and Cancel (the owner's calls, 2026-12-29). Summary under an episode asks first "short or detailed" in a
+  message of its own (`summaryModule.length_question`; actions, no route: it works from any screen); nothing is made before
+  the choice, and that message becomes the status line, then the summary. A chat that can have neither (none is made, no
+  plan or hours) gets the plans at once. The setting is for the summaries that come by themselves, for one bought for Stars
+  (it starts at once) and for the app, whose tab has both.
+  A summary or a transcript is cancelled until the first model is asked for it: in the queue and while its audio comes
+  ("Cancel" under the status line, `stop_waiting`; the app's `DELETE .../ai`). It is one SQL statement against another,
+  `ai.cancel` and `ai.begin`, so one of the two wins: **every first model call of a request stands behind `ai.begin`**
+  (`admission`, `process`), and nothing puts a cancelled request back (`finish`). It takes no hours; the line goes, or turns
+  back into what was being read. A request asked for in the app is cancelled there, one with a status line under it.
+  No Cancel in Studio and for voice messages: their models start within seconds.
+  Lock: `python app/service/ai/test_summary.py`, `python tools/botsim/test_botsim.py`, `python app/web/test_web.py`.
 - Short or detailed (2026-12-28: a listener wrote that the summary was too squeezed; the 106 made before had ~1100
   characters for ten minutes and ~1300 for two hours). `users.flags` `summary_length` (`summary.BRIEF` the default,
   `DETAILED`), an episode's only: /settings, AI, in the bot and on the app's account page (`preferences`). How many points,

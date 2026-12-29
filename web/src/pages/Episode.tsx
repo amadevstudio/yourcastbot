@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Copy, Download, FileText, RefreshCw, Sparkles } from "lucide-react";
+import { Copy, Download, FileText, RefreshCw, Sparkles, X } from "lucide-react";
 import { Tabs } from "radix-ui";
 import { useEffect, useRef, useState } from "react";
 import { Link, Navigate, useNavigationType, useParams } from "react-router-dom";
@@ -58,8 +58,16 @@ const WORDS = {
   },
 } as const;
 
-/** How far the server is: the same steps the bot writes in the chat. */
-function Progress({ progress, text }: { progress: AiState["summary_progress"]; text: string }) {
+/** How far the server is: the same steps the bot writes in the chat. `cancel`: until a model is asked. */
+function Progress({
+  progress,
+  text,
+  cancel,
+}: {
+  progress: AiState["summary_progress"];
+  text: string;
+  cancel: { isPending: boolean; mutate: () => void };
+}) {
   const { t } = useText();
   if (!progress) return <p role="status">{text}</p>;
   const { stage, done, total } = progress;
@@ -85,6 +93,11 @@ function Progress({ progress, text }: { progress: AiState["summary_progress"]; t
         </div>
       </div>
       <p className="text-sm text-ink-soft">{text}</p>
+      {progress.can_cancel ? (
+        <Button size="sm" className="mt-4" disabled={cancel.isPending} aria-busy={cancel.isPending} onClick={() => cancel.mutate()}>
+          <X /> {t("cancel")}
+        </Button>
+      ) : null}
     </div>
   );
 }
@@ -105,6 +118,19 @@ function useAi(page: EpisodePage, length?: SummaryLength) {
   return { queryKey, state };
 }
 
+/** Cancel what is on its way; `onCancel` before the page learns of it: it did not fail. */
+function useCancelAi(page: EpisodePage, kind: AiKind, length: SummaryLength | undefined, onCancel: () => void) {
+  const queries = useQueryClient();
+  const { queryKey } = useAi(page, length);
+  return useMutation({
+    mutationFn: () => api.cancelAi(page.show.show_key, page.id, kind, length),
+    onSuccess: (now) => {
+      if (!now[`${kind}_progress`]) onCancel();
+      queries.setQueryData<AiState>(queryKey, now);
+    },
+  });
+}
+
 /** Over a result made by code that is better now: how the new one goes, or the button that asks for it. */
 function Redo({ page, kind, length, state }: { page: EpisodePage; kind: AiKind; length?: SummaryLength; state: AiState }) {
   const { t } = useText();
@@ -123,6 +149,7 @@ function Redo({ page, kind, length, state }: { page: EpisodePage; kind: AiKind; 
   });
   const [failed, setFailed] = useState(false);
   const wasWorking = useRef(false);
+  const cancel = useCancelAi(page, kind, length, () => (wasWorking.current = false));
   useEffect(() => {
     if (progress) wasWorking.current = true;
     else if (wasWorking.current) {
@@ -133,7 +160,7 @@ function Redo({ page, kind, length, state }: { page: EpisodePage; kind: AiKind; 
   if (progress)
     return (
       <div className="mb-6">
-        <Progress progress={progress} text={t(words.working)} />
+        <Progress progress={progress} text={t(words.working)} cancel={cancel} />
       </div>
     );
   const refused = ask.data?.[`${kind}_state`];
@@ -191,6 +218,7 @@ function AiTab({
   });
   // it was being made and is not here: it could not be made
   const wasWorking = useRef(false);
+  const cancel = useCancelAi(page, kind, length, () => (wasWorking.current = false));
   const [failed, setFailed] = useState(false);
   const state = ai.data?.[`${kind}_state`];
   useEffect(() => {
@@ -226,7 +254,7 @@ function AiTab({
         {children(ai.data)}
       </>
     );
-  if (state === "working") return <Progress progress={ai.data[`${kind}_progress`]} text={t(words.working)} />;
+  if (state === "working") return <Progress progress={ai.data[`${kind}_progress`]} text={t(words.working)} cancel={cancel} />;
   if (state === "no_chat")
     return (
       <Offer text={t(noTelegram ? "needTelegram" : "needChat")}>

@@ -821,7 +821,7 @@ def test_worker(db):
 
     saved = (ai_watcher.summary.summarize, ai_watcher.episode_transcript, ai.db_path, usage.db_path)
     ai_watcher.summary.summarize = down
-    ai_watcher.episode_transcript = lambda episode, session, progress=None, speakers=False, admit=None, redo=False: (transcript.Transcript(
+    ai_watcher.episode_transcript = lambda episode, session, progress=None, speakers=False, admit=None, redo=False, stop=None: (transcript.Transcript(
         'words', 'whisper', 0.02, 3600.0), True)
     ai.db_path = usage.db_path = db
     try:
@@ -842,7 +842,7 @@ def test_worker(db):
             raise RuntimeError('Bad Request: message to edit not found')
         edits.append((chat_id, message_id, message['text']))
 
-    def whisper(episode, session, progress=None, speakers=False, admit=None, redo=False):
+    def whisper(episode, session, progress=None, speakers=False, admit=None, redo=False, stop=None):
         progress('download')
         progress('transcribe', 1, 2)
         progress('transcribe', 2, 2)
@@ -1150,7 +1150,7 @@ def test_transcript_requests(db, ai_watcher):
     transcript the chat paid for costs no more hours."""
     files, edits, deleted = [], [], []
 
-    def whisper(episode, session, progress=None, speakers=False, admit=None, redo=False):
+    def whisper(episode, session, progress=None, speakers=False, admit=None, redo=False, stop=None):
         progress('download')
         progress('transcribe', 1, 1)
         return transcript.Transcript('[0:00] spoken words', 'whisper', 0.03, 1830.4), True
@@ -1186,7 +1186,7 @@ def test_transcript_requests(db, ai_watcher):
         # the same chat's summary of it: the transcript is cached and paid for, only the model call
         ai.save_transcript('t1', '[0:00] spoken words', 'whisper', 0.03, 1830.4, database=db)
         ai_watcher.summary.summarize = lambda *a, **k: ('Gist.', 0.002)
-        ai_watcher.episode_transcript = lambda episode, session, progress=None, speakers=False, admit=None, redo=False: (
+        ai_watcher.episode_transcript = lambda episode, session, progress=None, speakers=False, admit=None, redo=False, stop=None: (
             transcript.Transcript('[0:00] spoken words', 'whisper', 0.0, 1830.4), False)
         mine, _ = ai.enqueue(520, 't1', 'original', 0, db)
         theirs, _ = ai.enqueue(521, 't1', 'original', 1800, db)
@@ -1208,7 +1208,7 @@ def test_transcript_requests(db, ai_watcher):
         files.clear()
         cached = ai_watcher.process({'id': 0, 'chat_id': 522, 'ref': 't1', 'lang': '', 'seconds': 1800,
                                      'kind': ai.TRANSCRIPT}, None, edit=edit, send_file=send_file, delete=delete)
-        ai_watcher.episode_transcript = lambda episode, session, progress=None, speakers=False, admit=None, redo=False: (
+        ai_watcher.episode_transcript = lambda episode, session, progress=None, speakers=False, admit=None, redo=False, stop=None: (
             transcript.Transcript('the feed text', 'feed', 0.0, 0.0), False)
         ai.remember_episode('t2', 'https://cdn.example/show/t2.mp3', 9, 'Two', 'Show', 1800, database=db)
         feed = ai_watcher.process({'id': 0, 'chat_id': 522, 'ref': 't2', 'lang': '', 'seconds': 1800,
@@ -1223,7 +1223,7 @@ def test_transcript_requests(db, ai_watcher):
     # speakers is not; the summary goes to the paid model
     made = []
 
-    def from_audio(requester, session, link, progress=None, speakers_model=None, feed_language='', admit=None):
+    def from_audio(requester, session, link, progress=None, speakers_model=None, feed_language='', admit=None, stop=None):
         made.append(speakers_model)
         return transcript.Transcript('[0:00] Speaker 1: Hi.', 'speakers' if speakers_model else 'whisper', 0.02, 600.0)
     saved = (ai_watcher.transcript.from_audio, ai_watcher.transcript.episode_feed, ai.db_path,
@@ -1258,7 +1258,7 @@ def test_transcript_requests(db, ai_watcher):
     saved = (ai_watcher.summary.summarize, ai_watcher.episode_transcript, ai_watcher.paid_models.summary_model,
              ai_watcher.paid_models.speakers, ai_watcher.paid_models.speakers_fit, ai.db_path, usage.db_path)
     ai_watcher.summary.summarize = lambda *a, **k: models.append(k.get('model')) or ('Gist.', 0.01)
-    ai_watcher.episode_transcript = lambda episode, session, progress=None, speakers=False, admit=None, redo=False: (
+    ai_watcher.episode_transcript = lambda episode, session, progress=None, speakers=False, admit=None, redo=False, stop=None: (
         models.append(('speakers', speakers)) or transcript.Transcript('t', 'feed', 0.0, 0.0), False)
     ai_watcher.paid_models.summary_model = lambda chat_id, database=None: 'paid/strong' if chat_id == 530 else 'base'
     ai_watcher.paid_models.speakers = lambda chat_id, database=None: chat_id == 530
@@ -1286,6 +1286,112 @@ def test_transcript_requests(db, ai_watcher):
          ai_watcher.paid_models.speakers, ai_watcher.paid_models.speakers_fit, ai.db_path, usage.db_path) = saved
 
 
+def test_cancel(db):
+    """A request is cancelled until the first model is asked for it, never after: one of the two always wins."""
+    c = sqlite3.connect(db)
+    c.executescript('CREATE TABLE users (id INTEGER PRIMARY KEY, telegramId INTEGER, lang TEXT, flags TEXT);'
+                    'CREATE TABLE channels (id INTEGER PRIMARY KEY, rss_link TEXT);')
+    c.close()
+    chat = 540
+    sent = {'reply_to': 5, 'status_message': 70}
+
+    def ask(ref='can1', lang='original', kind=ai.SUMMARY, **kwargs):
+        return ai.enqueue(chat, ref, lang, 600, db, kind=kind, **dict(sent, **kwargs))[0]
+    first = ask()
+    _assert(ai.waiting(chat, 70, db)['id'] == first and ai.waiting(chat + 1, 70, db) is None
+            and ai.waiting(chat, 71, db) is None, "a status line names its request, in its own chat only")
+    _assert(ai.seconds_used(chat, 0, db) == 600 and ai.cancel(first, db) == ai.CANCELLED
+            and ai.seconds_used(chat, 0, db) == 0 and not ai.audio_paid(chat, 'can1', db),
+            "cancelled in the queue: its hours are back")
+    _assert(ai.cancel(first, db) == ai.GONE and ai.waiting(chat, 70, db) is None, "once")
+    second = ask()
+    _assert(second != first, "and it can be asked for again")
+    request = ai.claim(db)
+    while request['id'] != second:
+        ai.finish(request['id'], 'done', database=db)
+        request = ai.claim(db)
+    _assert(ai.cancel(second, db) == ai.CANCELLED, "while its audio comes too")
+    _assert(not ai.finish(second, 'done', 600, db) and not ai.retry_or_fail(request, db)
+            and not ai.retry_or_fail(dict(request, attempts=9), db) and ai.request(second, db)['status'] == ai.CANCELLED,
+            "whatever the worker says of it then, it stays cancelled: never retried, never failed")
+    try:
+        ai.begin(second, db)
+        _assert(False, "a cancelled request asks no model")
+    except ai.Cancelled:
+        pass
+    third = ask()
+    ai.begin(third, db)
+    _assert(ai.cancel(third, db) == ai.STARTED and ai.request(third, db)['status'] == 'pending', "a model was asked: too late")
+    progress = ai.request_progress(chat, 'can1', 'original', db)
+    _assert(not progress['can_cancel'], "and the app is told so")
+
+    ai.finish(third, 'done', database=db)
+
+    try:
+        from app.jobs import ai_watcher
+    except ImportError as e:  # CI's guard job has no bot requirements
+        print('skip cancel in the worker (%s)' % type(e).__name__)
+        return
+    # the worker: no model for what was cancelled while it came, and the measured audio is where it is decided
+    asked, saved = [], (ai.db_path, ai_watcher.transcript.episode_feed, ai_watcher.transcript.BudgetedDownload,
+                        ai_watcher.transcript.from_file, ai_watcher.summary.summarize, ai_watcher.STOP_CHECK_SECONDS, usage.db_path)
+
+    class Download:
+        path = 'x'
+
+        def __init__(self, *args):
+            pass
+
+        def fetch(self, requester, url, progress=None):
+            for number in range(3):
+                asked.append('chunk')
+                if number == cancel_at:
+                    ai.cancel(request['id'])
+                progress(number, 3)
+
+        def close(self):
+            asked.append('closed')
+
+    def from_file(session, path, progress, speakers_model, feed_language, admit):
+        if cancel_at == 'measured':
+            ai.cancel(request['id'])
+        admit(600)
+        asked.append('model')
+        _assert(ai.cancel(request['id']) == ai.STARTED, "once admitted it is too late")
+        return transcript.Transcript('[0:00] Hi.', 'whisper', 0.01, 600.0)
+    ai.db_path = usage.db_path = db
+    ai_watcher.transcript.episode_feed = lambda episode: None
+    ai_watcher.transcript.BudgetedDownload, ai_watcher.transcript.from_file = Download, from_file
+    ai_watcher.STOP_CHECK_SECONDS = 0
+    lengths = []
+    ai_watcher.summary.summarize = lambda *a, length=None, **k: lengths.append(length) or ('Gist.', 0.01)
+    try:
+        for cancel_at, left in ((1, ['chunk', 'chunk', 'closed']), ('measured', ['chunk'] * 3 + ['closed'])):
+            ref = 'can-%s' % cancel_at
+            ai.remember_episode(ref, 'https://cdn.example/%s.mp3' % ref, None, 'C', 'Show', 600)
+            ask(ref)
+            request = ai.claim()
+            del asked[:]
+            try:
+                ai_watcher.process(request, None, edit=lambda *a: None)
+                _assert(False, "cancelled: not made")
+            except ai.Cancelled:
+                _assert(asked == left, "cancelled at %s: the file stops coming and goes, no model is asked" % cancel_at)
+        cancel_at = None
+        ai.remember_episode('can-ok', 'https://cdn.example/ok.mp3', None, 'C', 'Show', 600)
+        ask('can-ok')
+        request, edits = ai.claim(), []
+
+        def edit(chat_id, message, message_id):
+            edits.append((message['text'], [b['text'] for row in message.get('reply_markup') or [] for b in row]))
+        ai_watcher.process(dict(request, ui_lang='en'), None, edit=edit)
+        _assert(edits[0] == ('📝 Summary: downloading the episode…', ['✖️ Cancel']) and edits[1] == ('📝 Summary: writing…', [])
+                and lengths == ['brief'], "Cancel stands while the audio comes, not while it is written: %s" % edits[:2])
+    finally:
+        (ai.db_path, ai_watcher.transcript.episode_feed, ai_watcher.transcript.BudgetedDownload, ai_watcher.transcript.from_file,
+         ai_watcher.summary.summarize, ai_watcher.STOP_CHECK_SECONDS, usage.db_path) = saved
+
+
 def test_transcript_button(db, module):
     """Transcript under the audio and under a summary: the file at once when it is made or the feed has it;
     else only the transcript is queued, charged like a summary; without the hours, the offer."""
@@ -1311,7 +1417,7 @@ def test_transcript_button(db, module):
         ai.save_transcript('feedy', 'Words from the feed.', 'feed', 0.0, database=db)
         return transcript.Transcript('Words from the feed.', 'feed', 0.0, 0.0)
 
-    def status_line(chat_id, text, reply_to=None):
+    def status_line(chat_id, text, reply_to=None, rows=None):
         statuses.append((chat_id, text, reply_to))
         return 700 + len(statuses)
 
@@ -1556,6 +1662,7 @@ def main():
         test_auto(os.path.join(tmp, 'auto.sqlite'))
         test_hint(os.path.join(tmp, 'hint.sqlite'))
         test_worker(os.path.join(tmp, 'worker.sqlite'))
+        test_cancel(os.path.join(tmp, 'cancel.sqlite'))
         test_admission(os.path.join(tmp, 'admission.sqlite'))
     print("all AI summary checks passed")
 

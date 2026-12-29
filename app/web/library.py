@@ -212,6 +212,13 @@ def ask_ai(account, show, episode, kind, length=None, redo=False) -> str:
     return READY if redo else WORKING
 
 
+def cancel_ai(account, episode, kind, length=None):
+    """What was asked for here is wanted no more: until the first model is asked, it costs nothing (ai.cancel)."""
+    progress = ai_state(account, episode, length).get('%s_progress' % kind)
+    if progress and progress['can_cancel']:
+        ai.cancel(progress['id'])
+
+
 def transcript_file(show, episode) -> tuple[str, bytes] | None:
     """(name, text) of the .txt the bot sends."""
     text = transcript(episode)

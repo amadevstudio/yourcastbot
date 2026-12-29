@@ -23,6 +23,12 @@ message into the detailed one, in pages of a message each, and "Shorter" back: o
 only in a reply to the audio Telegram makes the times play it. A detailed one not made yet is queued
 as any summary, with this message as its status line: the short text stays above it.
 
+While a summary or a transcript waits and its audio comes, its status line (`waiting_message`, drawn by the
+worker too) has "Cancel" (`stop_waiting`): until the first model is asked, it costs nothing.
+
+Summary under an episode asks first which one, short or detailed (`length_question`, the owner's call): the message
+with the question becomes the status line, then the summary. The setting is for those that come by themselves and for the app.
+
 A summary or a transcript made by code we have made better since (app/service/ai/engines.py) says so and has
 "Redo" under it. A summary is made anew in its message, from the transcript there is: no hours. A transcript is
 made anew from the audio, charged as a new one (the feed's is read again, free), and comes as a new file.
@@ -148,23 +154,22 @@ def request_summary(data):
         return
     try:
         call = json.loads(data['callback'].data)
-        ref, view, audio = str(call['r']), call.get('v'), int(call.get('m') or 0) or None
+        ref, view, audio, asked = str(call['r']), call.get('v'), int(call.get('m') or 0) or None, bool(call.get('c'))
         view = None if view is None else int(view)
     except (AttributeError, TypeError, ValueError, KeyError):
-        ref, view, audio = None, None, None
+        ref, view, audio, asked = None, None, None, False
     episode = ai.accessible_episode(ref, data['chat_id']) if ref else None
     if episode is None:
         notify(data['callback'], data['message'], get_message('screenOutdated', language_code))
         return
     if view is not None and episode.get('owner_chat') is None:
-        return _turn_summary(data, episode, view, audio)
+        return _turn_summary(data, episode, view, audio, asked)
 
-    if episode.get('owner_chat') is not None:
-        from app.service.ai import voice
-        lang = voice.language(data['chat_id'], language_code)
-    else:
-        lang = summary_key(data['chat_id'], language_code)
     audio = getattr(data['message'], 'message_id', None)  # the button is on the episode's audio
+    if episode.get('owner_chat') is None:
+        return _ask_length(data, episode, audio)
+    from app.service.ai import voice
+    lang = voice.language(data['chat_id'], language_code)
     cached = ai.summary(ref, lang)
     if cached is not None:
         notify(data['callback'], data['message'], '')
@@ -176,22 +181,43 @@ def request_summary(data):
     quota = _quota(data['chat_id'], episode)
     if not quota.allowed:
         notify(data['callback'], data['message'], '')
-        language, length = summary.of_key(lang)
-        short = ai.summary(ref, language) if length == summary.DETAILED else None
-        if short is not None:  # made already, free to anyone: the plans are offered at its "More detail"
-            outer_sender(data['chat_id'], [made_message(episode, language, short, audio, language_code)])
-            usage.record_ai(data['chat_id'], ref, 0.0)
-            return
-        render_messages(data['chat_id'], [offer_message(
-            language_code, quota, once_rows=_once_rows(data['chat_id'], quota, episode, audio, once.SUMMARY, language_code))])
+        render_messages(data['chat_id'], [offer_message(language_code, quota)])
         return
     notify(data['callback'], data['message'], '')
     _queue_summary(data['chat_id'], episode, lang, quota.needed, audio, language_code)
 
 
-def _turn_summary(data, episode, view, audio):
+def _ask_length(data, episode, audio):
+    """Summary under an episode: which one. A chat that can have neither (none is made, no hours or no plan) hears so
+    at once, not after a choice."""
+    chat_id, language_code = data['chat_id'], data['language_code']
+    notify(data['callback'], data['message'], '')
+    if not any(ai.summary(episode['ref'], summary_key(chat_id, language_code, length))
+               for length in (summary.BRIEF, summary.DETAILED)):
+        quota = _quota(chat_id, episode)
+        if not quota.allowed:
+            render_messages(chat_id, [offer_message(
+                language_code, quota, once_rows=_once_rows(chat_id, quota, episode, audio, once.SUMMARY, language_code))])
+            return
+    # a reply to the audio, not a screen: the menu the user had stays
+    outer_sender(chat_id, [length_question(episode['ref'], audio, language_code)])
+
+
+def length_question(ref, audio, language_code) -> dict:
+    def button(name, view):
+        label = get_message(name, language_code)
+        return {'text': label[:1].upper() + label[1:], 'callback_data': summary.view_button_data(ref, audio, view, asked=True)}
+    message = {'type': 'text', 'text': get_message('aiLengthAsk', language_code),
+               'reply_markup': [[button('aiLengthBrief', 0), button('aiLengthDetailed', 1)],
+                                _stop_row(language_code, asked=True)]}
+    if audio:
+        message['reply_to'] = int(audio)
+    return message
+
+
+def _turn_summary(data, episode, view, audio, asked=False):
     """A button under a summary: the message turns into the short one (`view` 0) or a page of the
-    detailed one, or is made anew (summary.redo_view)."""
+    detailed one, or is made anew (summary.redo_view). `asked`: under "Which summary?", the same."""
     chat_id, language_code = data['chat_id'], data['language_code']
     message_id = getattr(data['message'], 'message_id', None)
     redo, length = summary.of_view(view)
@@ -201,10 +227,18 @@ def _turn_summary(data, episode, view, audio):
     if made is not None and not redo:
         notify(data['callback'], data['message'], '')
         show_result(chat_id, made_message(episode, key, made, audio, language_code, view), message_id)
+        if asked:
+            usage.record_ai(chat_id, episode['ref'], 0.0)
         return
     note = get_message('summaryStatusQueued', language_code)  # a long transcription may be before it
-    if ai.request_progress(chat_id, episode['ref'], key) is not None:  # asked from another message: it comes there
+    running = ai.request_progress(chat_id, episode['ref'], key)
+    if running is not None:  # asked from another message: it comes there
         notify(data['callback'], data['message'], note)
+        if asked and running['status_message']:
+            clear_waiting({'chat_id': chat_id, 'status_message': message_id}, None)
+        elif asked:  # nobody has seen it asked for (a new episode's, the app's): it comes here now
+            show_result(chat_id, {'type': 'text', 'text': note, 'reply_markup': [_stop_row(language_code)]}, message_id)
+            ai.enqueue(chat_id, episode['ref'], key, 0, reply_to=audio, status_message=message_id)
         return
     quota = _quota(chat_id, episode, redo=redo)
     notify(data['callback'], data['message'], '')
@@ -212,10 +246,11 @@ def _turn_summary(data, episode, view, audio):
         render_messages(chat_id, [offer_message(
             language_code, quota, once_rows=_once_rows(chat_id, quota, episode, audio, once.SUMMARY, language_code))])
         return
-    waiting = kept_message(episode, key, audio, language_code, note)
-    if waiting is None:  # no short one in the language chosen since: a status line of its own
+    waiting = kept_message(episode, key, audio, language_code, note) or asked and {'type': 'text', 'text': note}
+    if not waiting:  # no short one in the language chosen since: a status line of its own
         _queue_summary(chat_id, episode, key, quota.needed, audio, language_code)
         return
+    waiting['reply_markup'] = [_stop_row(language_code)]
     # drawn first: the worker's edits come after it
     show_result(chat_id, waiting, message_id)
     ai.enqueue(chat_id, episode['ref'], key, quota.needed, reply_to=audio, status_message=message_id)
@@ -223,13 +258,92 @@ def _turn_summary(data, episode, view, audio):
 
 def _queue_summary(chat_id, episode, lang, seconds, audio, language_code):
     # a status line under the audio, edited by the worker as it goes and into the summary (ai_watcher)
-    status = status_line(chat_id, get_message('summaryStatusQueued', language_code), audio)
+    status = _queued_line(chat_id, episode, ai.SUMMARY, lang, audio, language_code)
     _, new = ai.enqueue(chat_id, episode['ref'], lang, seconds, reply_to=audio, status_message=status)
     if not new and status:  # a second tap: the first one's line is already there
         try:
             message_deleter(chat_id, status)
         except Exception:
             pass
+
+
+STATUS = {'queued': 'summaryStatusQueued', 'download': 'summaryStatusDownloading',
+          'transcribe': 'summaryStatusTranscribing', 'write': 'summaryStatusWriting'}
+TRANSCRIPT_STATUS = {'queued': 'transcriptStatusQueued', 'download': 'transcriptStatusDownloading',
+                     'transcribe': 'transcriptStatusTranscribing'}
+
+
+def status_text(kind, key, stage, done, total, language_code) -> str | None:
+    if kind == ai.TRANSCRIPT:
+        name = TRANSCRIPT_STATUS.get(stage)
+    else:
+        detailed = summary.of_key(key or '')[1] == summary.DETAILED
+        name = 'summaryDetailedWriting' if detailed and stage == 'write' else STATUS.get(stage)
+    return name and get_message(name, language_code).format(done=done, total=total)
+
+
+def waiting_message(request, episode, stage, done=0, total=0) -> dict | None:
+    """The status line of a request (its row and `ui_lang`) at this stage, under what the person was reading (the old
+    summary, the short one) while there is one. Cancel stands under it until a model is asked. None: nothing to say."""
+    language_code, kind = request.get('ui_lang'), request.get('kind') or ai.SUMMARY
+    text = status_text(kind, request.get('lang'), stage, done, total, language_code)
+    if text is None:
+        return None
+    podcast = episode is not None and episode.get('owner_chat') is None
+    message = (kept_message(episode, request['lang'], request.get('reply_to'), language_code, text)
+               if podcast and kind == ai.SUMMARY else None)
+    message = message or {'type': 'text', 'text': text}
+    if podcast and stage in ('queued', 'download') and not request.get('started'):
+        message['reply_markup'] = [_stop_row(language_code)]
+    return message
+
+
+def _stop_row(language_code, asked=False) -> list:
+    return [{'text': get_message('studioCancel', language_code), 'callback_data': summary.stop_button_data(asked)}]
+
+
+def _queued_line(chat_id, episode, kind, key, audio, language_code) -> int | None:
+    message = waiting_message({'kind': kind, 'lang': key, 'reply_to': audio, 'ui_lang': language_code}, episode, 'queued')
+    return status_line(chat_id, message['text'], audio, message.get('reply_markup'))
+
+
+def stop_waiting(data):
+    """Cancel, under a status line or under "Which summary?" (there nothing is asked for yet)."""
+    message_id = getattr(data['message'], 'message_id', None) or 0
+    request = ai.waiting(data['chat_id'], message_id)
+    episode = ai.accessible_episode(request['ref'], data['chat_id']) if request else None
+    if episode is None:
+        asked = bool(json.loads(data['callback'].data).get('c'))
+        notify(data['callback'], data['message'], '' if asked else get_message('screenOutdated', data['language_code']))
+        if asked:
+            clear_waiting({'chat_id': data['chat_id'], 'status_message': message_id}, None)
+        return
+    request = dict(request, ui_lang=data['language_code'])
+    result = ai.cancel(request['id'])
+    if result == ai.GONE:  # it has just come
+        notify(data['callback'], data['message'], '')
+        return
+    notify(data['callback'], data['message'], get_message(
+        'aiCancelled' if result == ai.CANCELLED else 'aiCancelLate', data['language_code']))
+    if result == ai.CANCELLED:
+        clear_waiting(request, episode)
+
+
+def clear_waiting(request, episode, edit=message_editor, delete=message_deleter):
+    """After a cancel: the line goes, the audio with its buttons is above it; what the person was reading comes
+    back with its own. The worker does it as well: it may have drawn the line once more meanwhile."""
+    if not request.get('status_message'):
+        return
+    kept = None
+    if episode is not None and episode.get('owner_chat') is None and (request.get('kind') or ai.SUMMARY) == ai.SUMMARY:
+        kept = kept_message(episode, request['lang'], request.get('reply_to'), request.get('ui_lang'), None, buttons=True)
+    try:
+        if kept:
+            edit(request['chat_id'], kept, request['status_message'])
+        else:
+            delete(request['chat_id'], request['status_message'])
+    except Exception as e:  # done by the other of the two already
+        logger.log('ai cancel, status line:', type(e).__name__)
 
 
 def _quota(chat_id, episode, redo=False):
@@ -271,7 +385,7 @@ def start_bought(chat_id, ref, kind, audio, language_code) -> bool:
                                     old=transcript_old(episode, found)):
                 usage.record_transcript(chat_id, ref, 0.0)
             return True
-        status = status_line(chat_id, get_message('transcriptStatusQueued', language_code), audio)
+        status = _queued_line(chat_id, episode, ai.TRANSCRIPT, '', audio, language_code)
         ai.enqueue(chat_id, ref, '', 0, reply_to=audio, status_message=status, kind=ai.TRANSCRIPT)
         return True
     lang = summary_key(chat_id, language_code)
@@ -292,9 +406,11 @@ def _needed(chat_id, episode) -> int:
     return 0 if ai.audio_paid(chat_id, episode['ref']) else ai_quota.seconds_needed(episode)
 
 
-def status_line(chat_id, text, reply_to=None) -> int | None:
+def status_line(chat_id, text, reply_to=None, rows=None) -> int | None:
     """A status message (a reply to the audio when known); its id, None if it did not go."""
     structure = {'type': 'text', 'text': text}
+    if rows:
+        structure['reply_markup'] = rows
     if reply_to:
         structure['reply_to'] = int(reply_to)
     try:
@@ -430,13 +546,13 @@ def request_transcript(data):
             language_code, quota, transcript=True,
             once_rows=_once_rows(data['chat_id'], quota, episode, audio, once.TRANSCRIPT, language_code))])
         return
-    _queue_transcript(data['chat_id'], ref, quota.needed, audio, language_code)
+    _queue_transcript(data['chat_id'], episode, quota.needed, audio, language_code)
 
 
-def _queue_transcript(chat_id, ref, seconds, audio, language_code):
+def _queue_transcript(chat_id, episode, seconds, audio, language_code):
     # the worker edits it as it goes (downloading, transcribing part n of m) and deletes it with the file
-    status = status_line(chat_id, get_message('transcriptStatusQueued', language_code), audio)
-    _, new = ai.enqueue(chat_id, ref, '', seconds, reply_to=audio, status_message=status, kind=ai.TRANSCRIPT)
+    status = _queued_line(chat_id, episode, ai.TRANSCRIPT, '', audio, language_code)
+    _, new = ai.enqueue(chat_id, episode['ref'], '', seconds, reply_to=audio, status_message=status, kind=ai.TRANSCRIPT)
     if not new and status:  # a second tap: the first one's line is already there
         try:
             message_deleter(chat_id, status)
@@ -461,7 +577,7 @@ def _redo_transcript(data, episode, found, audio):
             language_code, quota, transcript=True,
             once_rows=_once_rows(chat_id, quota, episode, audio, once.TRANSCRIPT, language_code))])
         return
-    _queue_transcript(chat_id, episode['ref'], quota.needed, audio, language_code)
+    _queue_transcript(chat_id, episode, quota.needed, audio, language_code)
 
 
 def redo_transcript_quota(chat_id, episode):

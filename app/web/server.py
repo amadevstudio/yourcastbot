@@ -253,6 +253,7 @@ class AiProgress(BaseModel):
     stage: Literal['queued', 'download', 'transcribe', 'write']
     done: int
     total: int  # queued: how many are before it; transcribe: the parts of the audio
+    can_cancel: bool = False  # asked for here, and no model was asked yet: it costs nothing to cancel
 
 
 class AiState(BaseModel):
@@ -882,6 +883,16 @@ def ask_ai(key: ShowKey, episode_id: EpisodeId, who: Member, kind: Literal['summ
     with _turn(who):
         state = library.ask_ai(who.account, show, episode, kind, length, redo)
     return AiState(**{**library.ai_state(who.account, episode, length), '%s_state' % kind: state})
+
+
+@api.delete('/shows/{key}/episodes/{episode_id}/ai')
+def cancel_ai(key: ShowKey, episode_id: EpisodeId, who: Member, kind: Literal['summary', 'transcript'] = 'summary',
+              length: Optional[SummaryLength] = None) -> AiState:
+    """What is on its way is wanted no more. Too late (its progress says `can_cancel` false): it goes on."""
+    _act(who)
+    _, episode = _episode(who, key, episode_id)
+    library.cancel_ai(who.account, episode, kind, length)
+    return AiState(**library.ai_state(who.account, episode, length))
 
 
 @api.get('/shows/{key}/episodes/{episode_id}/file')

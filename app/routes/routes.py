@@ -128,6 +128,11 @@ class RouteMap:
                     'method': summaryModule.request_transcript,
                     'state_independent': True,
                 },
+                # under the status line of either, and under "Which summary?": Cancel
+                ai_summary.STOP_ACTION: {
+                    'method': summaryModule.stop_waiting,
+                    'state_independent': True,
+                },
                 # this episode's summary and transcript for Stars, without a plan (app/service/ai/once.py)
                 ai_once.ONCE_ACTION: {
                     'method': starsPaymentModule.send_ai_once_invoice,

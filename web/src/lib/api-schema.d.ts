@@ -407,7 +407,11 @@ export interface paths {
          * @description `redo`: an old one is made anew; it stays here until the new one is, whatever comes of it.
          */
         post: operations["ask_ai_api_shows__key__episodes__episode_id__ai_post"];
-        delete?: never;
+        /**
+         * Cancel Ai
+         * @description What is on its way is wanted no more. Too late (its progress says `can_cancel` false): it goes on.
+         */
+        delete: operations["cancel_ai_api_shows__key__episodes__episode_id__ai_delete"];
         options?: never;
         head?: never;
         patch?: never;
@@ -667,6 +671,11 @@ export interface components {
         };
         /** AiProgress */
         AiProgress: {
+            /**
+             * Can Cancel
+             * @default false
+             */
+            can_cancel: boolean;
             /** Done */
             done: number;
             /**
@@ -2084,6 +2093,41 @@ export interface operations {
                 kind?: "summary" | "transcript";
                 length?: ("brief" | "detailed") | null;
                 redo?: boolean;
+            };
+            header?: never;
+            path: {
+                key: string;
+                episode_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AiState"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    cancel_ai_api_shows__key__episodes__episode_id__ai_delete: {
+        parameters: {
+            query?: {
+                kind?: "summary" | "transcript";
+                length?: ("brief" | "detailed") | null;
             };
             header?: never;
             path: {

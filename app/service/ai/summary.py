@@ -39,6 +39,7 @@ MAX_TRANSCRIPT_CHARS = 400_000
 # users.flags key: MINE = the Telegram client's language; unset or ORIGINAL = the episode's own
 LANGUAGE_FLAG = 'summary_language'
 ORIGINAL, MINE = 'original', 'mine'
+STOP_ACTION = 'sumStop'  # Cancel under a status line, while no model was asked
 LANGUAGE_ACTIONS = {'sumLangOrig': ORIGINAL, 'sumLangMine': MINE}
 
 # users.flags key: DETAILED = the summaries of episodes come detailed; unset or BRIEF = the short ones
@@ -106,13 +107,22 @@ def button_data(ref) -> dict:
     return {'tp': ACTION, 'r': ref}
 
 
-def view_button_data(ref, audio_message_id, view) -> dict:
+def view_button_data(ref, audio_message_id, view, asked=False) -> dict:
     """A button under a summary that turns it, in its message: `view` 0 the short one, 1 and on a page of the
-    detailed one. `m`: the audio message the summary answers."""
+    detailed one. `m`: the audio message the summary answers. `asked`: the button is an answer to "Which summary?",
+    whose message is the summary's from then on."""
     data = {'tp': ACTION, 'r': ref, 'v': int(view)}
+    if asked:
+        data['c'] = 1
     if audio_message_id:
         data['m'] = int(audio_message_id)
     return data
+
+
+def stop_button_data(asked=False) -> dict:
+    """Cancel under a status line: the message names the request (db/ai.py `waiting`); `asked`: under "Which summary?",
+    where nothing is requested yet."""
+    return dict({'tp': STOP_ACTION}, **({'c': 1} if asked else {}))
 
 
 def ask_button_data(ref, audio_message_id=None) -> dict:

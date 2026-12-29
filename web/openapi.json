@@ -196,6 +196,11 @@
    },
    "AiProgress": {
     "properties": {
+     "can_cancel": {
+      "default": false,
+      "title": "Can Cancel",
+      "type": "boolean"
+     },
      "done": {
       "title": "Done",
       "type": "integer"
@@ -2646,6 +2651,89 @@
    }
   },
   "/api/shows/{key}/episodes/{episode_id}/ai": {
+   "delete": {
+    "description": "What is on its way is wanted no more. Too late (its progress says `can_cancel` false): it goes on.",
+    "operationId": "cancel_ai_api_shows__key__episodes__episode_id__ai_delete",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "key",
+      "required": true,
+      "schema": {
+       "pattern": "^[ic][1-9][0-9]{0,14}$",
+       "title": "Key",
+       "type": "string"
+      }
+     },
+     {
+      "in": "path",
+      "name": "episode_id",
+      "required": true,
+      "schema": {
+       "pattern": "^[0-9a-z-]{1,24}$",
+       "title": "Episode Id",
+       "type": "string"
+      }
+     },
+     {
+      "in": "query",
+      "name": "kind",
+      "required": false,
+      "schema": {
+       "default": "summary",
+       "enum": [
+        "summary",
+        "transcript"
+       ],
+       "title": "Kind",
+       "type": "string"
+      }
+     },
+     {
+      "in": "query",
+      "name": "length",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "enum": [
+          "brief",
+          "detailed"
+         ],
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Length"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/AiState"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Cancel Ai"
+   },
    "get": {
     "description": "`length`: the summary asked for; unset: the one the person chose (/me/ai).",
     "operationId": "ai_state_api_shows__key__episodes__episode_id__ai_get",
