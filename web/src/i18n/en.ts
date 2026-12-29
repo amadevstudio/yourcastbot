@@ -142,6 +142,8 @@ export const en = {
   errorNetwork: "No connection. Check the internet.",
   errorServer: "Something went wrong. Try again.",
   errorShow: "The show does not answer now. Try again later.",
+  showClosed: "This show is not open to other apps",
+  showClosedText: "It has no public feed of episodes, so it cannot be played here.",
   errorSlow: "Too many requests. Wait a minute.",
   notFound: "Nothing here",
   notFoundText: "The show or episode is gone, or opens only for those who follow it.",

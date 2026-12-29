@@ -41,6 +41,7 @@ FEEDS = {'https://feeds.example/one.xml': fixture.feed('one', 'One &amp;amp; Onl
          'https://feeds.example/private.xml': fixture.feed('private', 'Private', 2)}
 SHOWS = {500: ('One & Only', 'https://feeds.example/one.xml'), 501: ('Two', 'https://feeds.example/two.xml')}
 down = set()
+looked = []  # the lookups of the show without a feed
 sent = []
 
 
@@ -80,6 +81,11 @@ def fake_network():
                      'collectionName': 'One & Only'}]
         if 'term' in params:
             return [apple(500), apple(501)] if url == catalog.APPLE_SEARCH else []
+        if str(params['id']) == '888':  # a show made for Apple alone
+            looked.append(url)
+            if url == catalog.INDEX_LOOKUP and 'index' in down:
+                raise ConnectionError('made up')
+            return [{key: value for key, value in apple(888).items() if key != 'feedUrl'}] if url == catalog.APPLE_LOOKUP else []
         return [apple(int(number)) for number in str(params['id']).split(',')]
 
     from app.service.podcast import podcast
@@ -474,6 +480,16 @@ def test_shows():
     down.update({'catalog', 'https://feeds.example/two.xml'})
     _assert(guest.get('/shows/i777').status_code == 503, "a show that does not answer says so")
     down.clear()
+    down.add('index')
+    _assert(guest.get('/shows/i888').status_code == 503, "no feed at Apple, the other directory down: not said for sure")
+    down.clear()
+    _assert(guest.get('/shows/i888').status_code == 410 and guest.get('/shows/i888/episodes').status_code == 410,
+            "a show without a public feed: 410, there is nothing to try again")
+    before = len(looked)
+    _assert(guest.get('/shows/i888').status_code == 410 and len(looked) == before, "kept: the catalogs are not asked again")
+    sql("INSERT INTO channels (id, itunes_id, name, rss_link) VALUES (88, 888, 'Ours', 'https://feeds.example/gone.xml')")
+    _assert(guest.get('/shows/i888').status_code == 503, "a feed we know that is silent: its host is down, not closed")
+    sql('DELETE FROM channels WHERE id=88')
 
 
 def test_private_show():

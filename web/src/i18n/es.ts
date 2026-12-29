@@ -144,6 +144,8 @@ export const es: Messages = {
   errorNetwork: "Sin conexión. Revisa internet.",
   errorServer: "Algo salió mal. Inténtalo otra vez.",
   errorShow: "El pódcast no responde ahora. Inténtalo más tarde.",
+  showClosed: "Este pódcast no está abierto a otras apps",
+  showClosedText: "No tiene un feed público de episodios, así que no se puede escuchar aquí.",
   errorSlow: "Demasiadas peticiones. Espera un minuto.",
   notFound: "Aquí no hay nada",
   notFoundText: "El pódcast o episodio ya no está, o solo se abre para quienes lo siguen.",

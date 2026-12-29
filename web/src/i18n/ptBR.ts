@@ -144,6 +144,8 @@ export const ptBR: Messages = {
   errorNetwork: "Sem conexão. Verifique a internet.",
   errorServer: "Algo deu errado. Tente de novo.",
   errorShow: "O podcast não responde agora. Tente mais tarde.",
+  showClosed: "Este podcast não está aberto a outros apps",
+  showClosedText: "Ele não tem um feed público de episódios, então não dá para ouvi-lo aqui.",
   errorSlow: "Muitos pedidos. Espere um minuto.",
   notFound: "Nada aqui",
   notFoundText: "O podcast ou episódio não existe mais, ou só abre para quem o segue.",

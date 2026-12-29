@@ -133,6 +133,15 @@ def feed_urls(itunes_id, get=None) -> list[str]:
     return urls
 
 
+def without_feed(itunes_id, get=None) -> bool:
+    """Apple lists the show and neither directory has a feed of it: it is not open to other apps. A directory that does
+    not answer raises, and a show Apple does not name is no such show: neither says so for sure."""
+    params = {'entity': 'podcast', 'id': itunes_id}
+    listed = _results(APPLE_LOOKUP, params, get)
+    return (any(str(item.get('collectionId')) == str(itunes_id) for item in listed) and not _has_feed(listed, itunes_id)
+            and not _has_feed(_results(INDEX_LOOKUP, params, get), itunes_id))
+
+
 def episodes(itunes_id, get=None) -> list[dict]:
     """A show's newest episodes in Apple's lookup (`trackId`, `episodeGuid`...): at most 200,
     whatever the limit; Apple's alone (the Index has no episodes in this format). Raises when
