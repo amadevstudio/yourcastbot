@@ -341,11 +341,11 @@ def test_summary_and_question(user):
     from db import ai
     ai.remember_episode('simref0000000001', 'https://cdn.example.com/ep.mp3', None, 'Episode One', 'Sim Show',
                         1800)
-    step = user.tap_data(json.dumps({'tp': 'sum', 'r': 'simref0000000001'}))
-    _assert(len(step.new) == 1 and step.new[0].text == '📝 Summary: queued…',
-            "Summary: a status line at once (it takes minutes)")
-    status = step.new[0]
-    again = user.tap_data(json.dumps({'tp': 'sum', 'r': 'simref0000000001'}))
+    step = _ask_summary(user, 'simref0000000001')
+    _assert(not step.new and step.edited[0].text == '📝 Summary: queued…',
+            "Summary, Short: a status line at once (it takes minutes)")
+    status = step.edited[0]
+    again = _ask_summary(user, 'simref0000000001')
     _assert(not again.new and not user.api.messages[(USER, status.message_id)].deleted,
             "a second tap adds no second status line")
     made = user.run_ai()
@@ -380,15 +380,15 @@ def test_detailed_summary(user):
     ref = 'simref0000000007'
     ai.remember_episode(ref, 'https://cdn.example.com/ep7.mp3', None, 'Episode Seven', 'Sim Show', 1800)
     audio = user.bot_message('audio', 'Episode Seven')
-    summary = lambda: user.tap_data(json.dumps({'tp': 'sum', 'r': ref}), message=audio)  # noqa: E731
+    summary = lambda length='Short': _ask_summary(user, ref, length, audio)  # noqa: E731
     summary()
     short = user.run_ai().edited[0]
     gist = sim.FAKE_SUMMARY.splitlines()[0]
     asked = user.tap('More detail', message=short)
     _assert(not asked.new and len(asked.edited) == 1 and gist in asked.edited[0].text
-            and 'Summary: queued…' in asked.edited[0].text and not asked.edited[0].buttons,
+            and 'Summary: queued…' in asked.edited[0].text and [b['text'] for r in asked.edited[0].buttons for b in r] == ['✖️ Cancel'],
             "More detail: the short summary stays, a line under it says the detailed one is on its way")
-    copy = summary().new[0]
+    copy = summary().edited[0]
     again = user.tap('More detail', message=copy)
     _assert(not again.new and not again.edited, "asked from another copy meanwhile: only said so")
     made = user.run_ai()
@@ -415,9 +415,8 @@ def test_detailed_summary(user):
     turned = user.tap('Episode summary')
     _assert('📏 Episode summary · detailed' in [b['text'] for row in turned.edited[0].buttons for b in row],
             "Settings, AI: the length switches in place")
-    first = summary()
-    _assert('The episode at length' in first.new[0].text and first.new[0].reply_to == audio.message_id,
-            "then Summary gives the detailed one at once")
+    first = user.tap_data(json.dumps({'tp': 'sum', 'r': ref}), message=audio)
+    _assert('Which summary?' in first.new[0].text, "it is for those that come by themselves: Summary asks all the same")
 
     from app.jobs import ai_watcher
     from app.controller.builders import summaryModule
@@ -427,17 +426,89 @@ def test_detailed_summary(user):
     ai.save_summary(other, 'original', sim.FAKE_SUMMARY, 0.0)
     real, summaryModule._quota = summaryModule._quota, lambda chat_id, episode, redo=False: quota.Quota(False, 0, 0, 1800, 0)
     try:
-        free = user.tap_data(json.dumps({'tp': 'sum', 'r': other}), message=audio)
-        offered = user.tap('More detail', message=free.new[0])
+        free = _ask_summary(user, other, 'Short', audio)
+        offered = user.tap('More detail', message=free.edited[0])
+        chosen = _ask_summary(user, other, 'Detailed', audio)
+        never = 'simref0000000012'
+        ai.remember_episode(never, 'https://cdn.example.com/ep12.mp3', None, 'Episode Twelve', 'Sim Show', 1800)
+        nothing = user.tap_data(json.dumps({'tp': 'sum', 'r': never}), message=audio)
     finally:
         summaryModule._quota = real
-    _assert(gist in free.new[0].text and 'come with a plan' in offered.new[0].text and not offered.edited,
-            "no plan, detailed chosen: the short one made already is free as before, the plans come at More detail")
+    _assert(gist in free.edited[0].text and 'come with a plan' in offered.new[0].text and not offered.edited
+            and 'come with a plan' in chosen.new[0].text,
+            "no plan: the short one made already is free as before, the plans come at More detail and at Detailed")
+    _assert('come with a plan' in str([m.text for m in nothing.new + nothing.edited]) and 'Which summary?' not in str(nothing.texts), "neither is made: the plans at once, no question")
     user.tap('Episode summary', message=turned.edited[0])
     said = ai_watcher.failure({'chat_id': USER, 'ref': other, 'lang': 'original+detailed', 'kind': 'summary',
                                'reply_to': 5, 'ui_lang': 'en'})
     _assert(gist in said['text'] and 'Could not make the detailed summary' in said['text']
             and said['reply_markup'][0][0]['text'] == '📖 More detail', "it could not be made: the short one stays, with its buttons")
+
+
+def _ask_summary(user, ref, length='Short', message=None):
+    """Summary under an episode, then which one: the step of the choice."""
+    asked = user.tap_data(json.dumps({'tp': 'sum', 'r': ref}), message=message)
+    return user.tap(length, message=asked.new[0])
+
+
+def test_length_and_cancel(user):
+    """Summary asks which one before anything is made; Cancel there, and under the status line until a model is asked."""
+    from db import ai
+    ref = 'simref0000000010'
+    ai.remember_episode(ref, 'https://cdn.example.com/ep10.mp3', None, 'Episode Ten', 'Sim Show', 1800)
+    audio = user.bot_message('audio', 'Episode Ten')
+    labels = lambda message: [button['text'] for row in message.buttons or [] for button in row]  # noqa: E731
+    gone = lambda message: user.api.messages[(USER, message.message_id)].deleted  # noqa: E731
+    asked = user.tap_data(json.dumps({'tp': 'sum', 'r': ref}), message=audio)
+    question = asked.new[0]
+    _assert(labels(question) == ['Short', 'Detailed', '✖️ Cancel'] and 'Which summary?' in question.text
+            and question.reply_to == audio.message_id and ai.request_progress(USER, ref, 'original') is None,
+            "Summary: which one, and nothing is made yet")
+    left = user.tap('Cancel', message=question)
+    _assert(gone(question) and not left.new, "Cancel there: the question goes")
+
+    line = _ask_summary(user, ref, 'Detailed', audio)
+    _assert(not line.new and line.edited[0].text == '📝 Summary: queued…' and labels(line.edited[0]) == ['✖️ Cancel'],
+            "Detailed: the question becomes the status line")
+    cancelled = user.tap('Cancel', message=line.edited[0])
+    _assert(cancelled.handlers == ['action_processor(recs, sumStop)'] and gone(line.edited[0]) and not cancelled.new
+            and any('No AI hours' in str(toast) for toast in cancelled.toasts), "Cancel: the line goes, a toast says it cost nothing")
+    _assert(not user.run_ai().edited and ai.summary(ref, 'original+detailed') is None, "and nothing is made")
+
+    line = user.tap_data(json.dumps({'tp': 'trn', 'r': ref}), message=audio).new[0]
+    _assert(labels(line) == ['✖️ Cancel'], "a transcript has no length to ask")
+    user.tap('Cancel', message=line)
+    _assert(gone(line), "and is cancelled as well")
+
+    line = _ask_summary(user, ref, 'Detailed', audio).edited[0]
+    again = _ask_summary(user, ref, 'Detailed', audio)
+    _assert(not again.new and not again.edited and any('queued' in str(toast) for toast in again.toasts),
+            "asked for twice: only said so, no second line")
+    made = user.run_ai()
+    _assert('The episode at length' in made.edited[0].text and made.edited[0].message_id == line.message_id
+            and ai.summary(ref, 'original') is None, "the detailed one comes there, the short one was never made")
+    ready = _ask_summary(user, ref, 'Detailed', audio)
+    _assert(not ready.new and 'The episode at length' in ready.edited[0].text, "made once: at once after the choice")
+
+    ref = 'simref0000000011'
+    ai.remember_episode(ref, 'https://cdn.example.com/ep11.mp3', None, 'Episode Eleven', 'Sim Show', 1800)
+    ai.enqueue(USER, ref, 'original', 1800, auto=True)
+    line = _ask_summary(user, ref, 'Short', audio).edited[0]
+    short = user.run_ai().edited[0]
+    _assert(short.message_id == line.message_id and [row[0] for row in _db().execute(
+        'SELECT seconds FROM ai_requests WHERE ref=?', (ref,))] != [], "one queued by itself comes where it was asked for")
+    waiting = user.tap('More detail', message=short).edited[0]
+    _assert(labels(waiting) == ['✖️ Cancel'], "More detail under it: Cancel while it waits")
+    back = user.tap('Cancel', message=waiting)
+    _assert(not back.new and labels(back.edited[0]) == labels(short) and back.edited[0].text == short.text,
+            "Cancel: the short one again, with its buttons")
+
+    waiting = user.tap('More detail', message=back.edited[0]).edited[0]
+    ai.begin(ai.waiting(USER, waiting.message_id)['id'])
+    late = user.tap('Cancel', message=waiting)
+    _assert(not late.edited and any('Too late' in str(toast) for toast in late.toasts), "a model was asked: too late, said so")
+    _assert('The episode at length' in user.run_ai().edited[0].text, "and it comes")
+    _assert(not any(step.errors for step in (asked, left, cancelled, again, made, ready, back, late)), "Telegram took every one")
 
 
 def test_redo(user):
@@ -456,17 +527,17 @@ def test_redo(user):
             connection.execute('UPDATE %s SET created_at=? WHERE ref=?' % table, (before, ref))
         connection.close()
     labels = lambda message: [button['text'] for row in message.buttons or [] for button in row]  # noqa: E731
-    summary = lambda: user.tap_data(json.dumps({'tp': 'sum', 'r': ref}), message=audio)  # noqa: E731
+    summary = lambda length='Short': _ask_summary(user, ref, length, audio)  # noqa: E731
     ai.save_transcript(ref, '[0:00] Hello.', 'whisper', 0.0, 1800)
     ai.save_summary(ref, 'original', 'The old summary.', 0.0)
-    _assert('🔄 Redo' not in labels(summary().new[0]), "made by today's code: no Redo")
+    _assert('🔄 Redo' not in labels(summary().edited[0]), "made by today's code: no Redo")
     age('ai_summaries')
-    old = summary().new[0]
+    old = summary().edited[0]
     _assert('The old summary.' in old.text and 'earlier version' in old.text and labels(old)[0] == '🔄 Redo',
             "made by older code: shown at once as before, says so, with Redo")
     asked = user.tap('Redo', message=old)
     _assert(not asked.new and 'The old summary.' in asked.edited[0].text and 'queued' in asked.edited[0].text
-            and not asked.edited[0].buttons, "Redo: the old one stays, a line under it says the new one is on its way")
+            and labels(asked.edited[0]) == ['✖️ Cancel'], "Redo: the old one stays, a line under it says the new one is on its way")
     said = ai_watcher.failure({'chat_id': USER, 'ref': ref, 'lang': 'original', 'kind': 'summary', 'reply_to': 5, 'ui_lang': 'en'})
     _assert('The old summary.' in said['text'] and 'the earlier one stays' in said['text']
             and said['reply_markup'][0][0]['text'] == '🔄 Redo', "it could not be made: the old one stays, with Redo")
@@ -488,7 +559,7 @@ def test_redo(user):
     with connection:
         connection.execute('UPDATE ai_transcripts SET created_at=1 WHERE ref=?', (ref,))
     connection.close()
-    _assert('🔄 Redo' not in labels(summary().new[0]), "an old transcript does not make the summary old")
+    _assert('🔄 Redo' not in labels(summary().edited[0]), "an old transcript does not make the summary old")
     file = transcript().new[0]
     _assert(labels(file) == ['🔄 Redo'] and 'takes AI hours' in (file.text or ''), "an old one: the file at once, says so, with Redo")
     asked = user.tap('Redo', message=file)
@@ -522,9 +593,9 @@ def test_transcript_alone(user):
     _assert(ai.transcript('simref0000000005')['text'] == sim.FAKE_TRANSCRIPT, "the transcript is cached")
     again = user.tap_data(json.dumps({'tp': 'trn', 'r': 'simref0000000005'}), message=audio)
     _assert(len(again.new) == 1 and again.new[0].kind == 'document', "a second tap: the file at once")
-    summary = user.tap_data(json.dumps({'tp': 'sum', 'r': 'simref0000000005'}), message=audio)
+    summary = _ask_summary(user, 'simref0000000005', message=audio)
     made = user.run_ai()
-    _assert(summary.new and any(sim.FAKE_SUMMARY.splitlines()[0] in m.text for m in made.edited),
+    _assert(summary.edited and any(sim.FAKE_SUMMARY.splitlines()[0] in m.text for m in made.edited),
             "Summary after it: made from that transcript")
 
 
@@ -538,7 +609,7 @@ def test_done_opens_podcast(user):
     db.close()
     ai.remember_episode('simref0000000004', 'https://cdn.example.com/ep4.mp3', channel, 'Episode Four', 'Sim Show',
                         1800)
-    step = user.tap_data(json.dumps({'tp': 'sum', 'r': 'simref0000000004'}))
+    step = _ask_summary(user, 'simref0000000004')
     made = user.run_ai()
     user.tap('Ask', message=made.edited[0])
     user.send('Who is the guest?')
@@ -550,7 +621,7 @@ def test_done_opens_podcast(user):
     back = user.tap('Back', message=done.new[-1])
     _assert(back.handlers == ['go_back'] and not back.errors and storage.get_user_states(USER)[-1] == 'menu',
             "Back on it: the menu")
-    _assert(step.new, "the summary was asked for")
+    _assert(step.edited, "the summary was asked for")
 
 
 def test_show_question(user):
@@ -931,6 +1002,7 @@ def main():
         test_summary_and_question(user)
         test_detailed_summary(user)
         test_redo(user)
+        test_length_and_cancel(user)
         test_transcript_alone(user)
         test_done_opens_podcast(user)
         test_show_question(user)

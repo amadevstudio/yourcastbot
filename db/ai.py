@@ -15,6 +15,9 @@ A request is a summary or, `kind` TRANSCRIPT, only the transcript (the
 Transcript button, sent as a file): the same queue, quota and status line,
 without the model call.
 
+A request can be cancelled until the first model is asked for it (`cancel` against `begin`: one statement
+each, so one of the two wins): it costs nothing and counts nowhere, and the worker drops it.
+
 Prod SQLite is 3.31: no RETURNING, claims use BEGIN IMMEDIATE.
 """
 import sqlite3
@@ -28,6 +31,9 @@ SUMMARY, TRANSCRIPT = 'summary', 'transcript'  # ai_requests.kind
 LEASE_SECONDS = 30 * 60
 MAX_ATTEMPTS = 2
 KEEP_DAYS = 180
+
+CANCELLED, STARTED, GONE = 'cancelled', 'started', 'gone'  # what `cancel` answers
+_LIVE = "status IN ('uploading','pending','working')"
 
 _ready = set()
 _lock = threading.Lock()
@@ -74,6 +80,10 @@ CREATE TABLE IF NOT EXISTS voice_run_items (
 '''
 
 
+class Cancelled(Exception):
+    """The person cancelled the request being worked on: nothing more is done for it."""
+
+
 def connect(database=None):
     database = db_path if database is None else database
     c = connect_sqlite(database)
@@ -91,12 +101,13 @@ def connect(database=None):
             # status_message: the line "downloading... transcribing..." a tap got, edited into the summary
             # kind: SUMMARY, or TRANSCRIPT (the transcript alone, as a file)
             # stage: what the worker does now, "transcribe 2 5" (part 2 of 5): the web app shows it
+            # started: a model was asked for it (`begin`), it cannot be cancelled any more
             # paid_seconds: the audio this request had transcribed by the paid model (its hours per plan)
             for column, sql in (('reply_to', 'reply_to INTEGER'), ('auto', 'auto INTEGER NOT NULL DEFAULT 0'),
                                 ('status_message', 'status_message INTEGER'),
                                 ('kind', "kind TEXT NOT NULL DEFAULT '%s'" % SUMMARY),
                                 ('paid_seconds', 'paid_seconds INTEGER NOT NULL DEFAULT 0'),
-                                ('stage', 'stage TEXT')):
+                                ('stage', 'stage TEXT'), ('started', 'started INTEGER NOT NULL DEFAULT 0')):
                 if column in columns:
                     continue
                 try:
@@ -127,11 +138,12 @@ def _one(database, sql, params=()):
         c.close()
 
 
-def _write(database, sql, params=()):
+def _write(database, sql, params=()) -> int:
+    """How many rows it wrote."""
     c = connect(database)
     try:
         with c:
-            c.execute(sql, params)
+            return c.execute(sql, params).rowcount
     finally:
         c.close()
 
@@ -272,19 +284,48 @@ def set_stage(request_id, stage, done=0, total=0, database=None):
     _write(database, 'UPDATE ai_requests SET stage=? WHERE id=?', ('%s %d %d' % (stage, done, total), request_id))
 
 
+def request(request_id, database=None) -> dict | None:
+    return _one(database, 'SELECT * FROM ai_requests WHERE id=?', (request_id,))
+
+
+def begin(request_id, database=None):
+    """Before the first model is asked: from here the request is not cancelled. Raises Cancelled when it was."""
+    if not _write(database, 'UPDATE ai_requests SET started=1 WHERE id=? AND status!=?', (request_id, CANCELLED)):
+        raise Cancelled()
+
+
+def waiting(chat_id, status_message, database=None) -> dict | None:
+    """The chat's request on its way whose status line this message is."""
+    return _one(database, 'SELECT * FROM ai_requests WHERE chat_id=? AND status_message=? AND kind IN (?,?) AND '
+                + _LIVE + ' ORDER BY id DESC LIMIT 1', (int(chat_id), int(status_message), SUMMARY, TRANSCRIPT))
+
+
+def cancel(request_id, database=None) -> str:
+    """CANCELLED: nothing was asked of a model and nothing will be; STARTED: too late; GONE: not on its way."""
+    if _write(database, 'UPDATE ai_requests SET status=?, leased_until=NULL WHERE id=? AND started=0 AND ' + _LIVE,
+              (CANCELLED, request_id)):
+        return CANCELLED
+    row = request(request_id, database)
+    return STARTED if row is not None and row['status'] in ('pending', 'working') else GONE
+
+
 def request_progress(chat_id, ref, lang, database=None, kind=SUMMARY) -> dict | None:
     """What this chat asked for (a summary, a transcript: lang '') and has not got: {'stage': 'queued', 'download',
-    'transcribe' or 'write', 'done', 'total'}. Queued: `total` requests are before it. None: nothing is on its way."""
-    row = _one(database, "SELECT id, auto, status, stage FROM ai_requests WHERE chat_id=? AND ref=? AND lang=? AND kind=? "
+    'transcribe' or 'write', 'done', 'total'}. Queued: `total` requests are before it. None: nothing is on its way.
+    `can_cancel` (by its `id`): from the web app; one with a status line in the bot is cancelled there."""
+    row = _one(database, "SELECT id, auto, status, stage, started, status_message FROM ai_requests WHERE chat_id=? AND ref=? AND lang=? AND kind=? "
                          "AND status IN ('uploading','pending','working')", (int(chat_id), ref, lang, kind))
     if row is None:
         return None
+    can_cancel = not row['started'] and not row['status_message']
     if row['status'] == 'working':
         stage, done, total = (row['stage'] or 'download 0 0').split(' ')
-        return {'stage': stage, 'done': int(done), 'total': int(total)}
+        return {'stage': stage, 'done': int(done), 'total': int(total), 'can_cancel': can_cancel, 'id': row['id'],
+                'status_message': row['status_message']}
     ahead = _one(database, "SELECT COUNT(*) n FROM ai_requests WHERE status='working' OR status='pending' AND "
                            "(auto < ? OR auto = ? AND id < ?)", (row['auto'], row['auto'], row['id']))['n']
-    return {'stage': 'queued', 'done': 0, 'total': ahead}
+    return {'stage': 'queued', 'done': 0, 'total': ahead, 'can_cancel': can_cancel, 'id': row['id'],
+            'status_message': row['status_message']}
 
 
 def seconds_used(chat_id, since, database=None) -> int:
@@ -348,10 +389,11 @@ def claim(database=None, now=None):
         c.close()
 
 
-def finish(request_id, status, seconds=None, database=None):
-    """`seconds`: what the request is charged in the end, when it differs from the estimate."""
-    _write(database, 'UPDATE ai_requests SET status=?, leased_until=NULL, seconds=COALESCE(?,seconds) '
-                     'WHERE id=?', (status, None if seconds is None else int(seconds), request_id))
+def finish(request_id, status, seconds=None, database=None) -> bool:
+    """`seconds`: what the request is charged in the end, when it differs from the estimate. A cancelled one stays so (False)."""
+    return bool(_write(database, 'UPDATE ai_requests SET status=?, leased_until=NULL, seconds=COALESCE(?,seconds) '
+                                 'WHERE id=? AND status!=?',
+                       (status, None if seconds is None else int(seconds), request_id, CANCELLED)))
 
 
 def reserve_seconds(request_id, seconds, database=None):
@@ -362,8 +404,7 @@ def reserve_seconds(request_id, seconds, database=None):
 def retry_or_fail(request, database=None, final=False) -> bool:
     """Back to pending while attempts remain (`final`: none does); True when it failed for good."""
     failed = final or request['attempts'] >= MAX_ATTEMPTS
-    finish(request['id'], 'failed' if failed else 'pending', database=database)
-    return failed
+    return finish(request['id'], 'failed' if failed else 'pending', database=database) and failed
 
 
 def prune(database=None, now=None):
@@ -371,7 +412,7 @@ def prune(database=None, now=None):
     c = connect(database)
     try:
         with c:
-            c.execute("DELETE FROM ai_requests WHERE status IN ('done','failed') AND created_at<?", (cutoff,))
+            c.execute("DELETE FROM ai_requests WHERE status IN ('done','failed','cancelled') AND created_at<?", (cutoff,))
             c.execute('DELETE FROM ai_summaries WHERE created_at<?', (cutoff,))
             c.execute('DELETE FROM ai_transcripts WHERE created_at<?', (cutoff,))
             c.execute('DELETE FROM ai_episodes WHERE seen_at<?', (cutoff,))

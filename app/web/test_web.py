@@ -659,14 +659,24 @@ def test_ai():
         rows = sql('SELECT chat_id, seconds, kind FROM ai_requests WHERE ref=?', ref)
         _assert([tuple(row) for row in rows] == [(7600, episode['seconds'], ai.SUMMARY)], "charged its length to the plan's hours")
         ai.enqueue(7601, 'later', summary.ORIGINAL, 60)
-        _assert(chat.get(path).json()['summary_progress'] == {'stage': 'queued', 'done': 0, 'total': 0}
+        _assert(chat.get(path).json()['summary_progress'] == {'stage': 'queued', 'done': 0, 'total': 0, 'can_cancel': True}
                 and ai.request_progress(7601, 'later', summary.ORIGINAL)['total'] == 1, "in the queue: how many are before it")
         from app.jobs import ai_watcher
         claimed = ai.claim()
+        ai.begin(claimed['id'])
         ai_watcher.status_updater(claimed)('transcribe', 2, 5)
-        _assert(chat.get(path).json()['summary_progress'] == {'stage': 'transcribe', 'done': 2, 'total': 5},
+        _assert(chat.get(path).json()['summary_progress'] == {'stage': 'transcribe', 'done': 2, 'total': 5, 'can_cancel': False},
                 "being made: part 2 of 5, as the chat's status line says")
-        sql('UPDATE ai_requests SET status="done"')
+        _assert(chat.ask('DELETE', path).json()['summary_state'] == 'working', "a model was asked: cancelled no more")
+        sql('DELETE FROM ai_requests')
+        chat.ask('POST', path)
+        _assert(guest.ask('DELETE', path).status_code == 401 and web.ask('DELETE', path).status_code == 200
+                and chat.get(path).json()['summary_state'] == 'working', "nobody else's to cancel")
+        _assert(chat.ask('DELETE', path + '?kind=transcript').json()['summary_state'] == 'working', "nor by the other tab")
+        _assert(chat.ask('DELETE', path).json()['summary_state'] == 'none' and ai.seconds_used(7600, 0) == 0
+                and chat.ask('POST', path).json()['summary_state'] == 'working', "cancelled before that: no hours, and asked for again")
+        sql('UPDATE ai_requests SET status_message=5 WHERE status="pending"')
+        _assert(not chat.get(path).json()['summary_progress']['can_cancel'], "one with a line in the chat is cancelled there")
         sql('DELETE FROM ai_requests')
         ai.enqueue(7600, 'long', summary.ORIGINAL, 40 * 3600)
         other = '/shows/i500/episodes/%s/ai' % chat.get('/shows/i500/episodes').json()['episodes'][3]['id']

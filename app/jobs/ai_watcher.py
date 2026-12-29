@@ -25,6 +25,9 @@ A chat with the better models (app/service/ai/paid_models.py) gets its new
 transcripts made with speakers (Whisper's one is made again for it) and its
 summaries by the paid model; the cache then serves those to everyone.
 
+A person may cancel a request until the first model is asked for it: `transcript.from_audio` is stopped while the
+file comes, `ai.begin` stands before every first call, and what is cancelled ends here with no word and no charge.
+
 A result made by older code (app/service/ai/engines.py) is made anew when it is asked for here: nobody is sent
 here for a summary or a transcript that is there, but by its "Redo". A summary of the transcript there is costs
 no hours, a transcript is charged as a new one, and a failure leaves the old one.
@@ -33,7 +36,8 @@ import time
 
 import requests
 
-from app.controller.builders.summaryModule import kept_message, made_message, send_transcript_file, summary_old, transcript_old
+from app.controller.builders.summaryModule import (clear_waiting, kept_message, made_message, send_transcript_file, summary_old,
+                                                    transcript_old, waiting_message)
 from app.i18n.messages import get_message
 from app.service import analytics_events
 from app.service.ai import once, paid_models, quota, summary, transcript
@@ -43,6 +47,7 @@ from lib.telegram.general.message_master import message_deleter, message_editor,
 from lib.tools.logger import logger
 
 IDLE_SLEEP_SECONDS = 5
+STOP_CHECK_SECONDS = 2  # how often a download asks whether it was cancelled
 
 requester = requesterModule.Requester(attempts=0, total_attempts=0)
 
@@ -55,6 +60,11 @@ def admission(request, speakers):
     reserved = int(request.get('seconds') or 0)
 
     def admit(measured):
+        models = _models(measured)
+        _begin(request)  # the next thing done is a model's call
+        return models
+
+    def _models(measured):
         extra = int(measured) - reserved
         if extra > 0 and not once.covers(request['chat_id'], request.get('ref')):
             if not quota.check(request['chat_id'], extra).allowed:
@@ -67,10 +77,28 @@ def admission(request, speakers):
     return admit
 
 
-def episode_transcript(episode, session, progress=None, speakers=False, admit=None, redo=False) -> tuple[transcript.Transcript, bool]:
+def _begin(request):
+    """Raises ai.Cancelled when the request was cancelled; else it cannot be any more."""
+    if request.get('id'):
+        ai.begin(request['id'])
+
+
+def stopper(request, clock=time.monotonic):
+    """`stop()` for a download: raises ai.Cancelled soon after the request was cancelled."""
+    asked = [clock()]
+
+    def stop():
+        if request.get('id') and clock() - asked[0] >= STOP_CHECK_SECONDS:
+            asked[0] = clock()
+            if (ai.request(request['id']) or {}).get('status') == ai.CANCELLED:
+                raise ai.Cancelled()
+    return stop
+
+
+def episode_transcript(episode, session, progress=None, speakers=False, admit=None, redo=False, stop=None) -> tuple[transcript.Transcript, bool]:
     """(transcript, made from the audio now): cached (free now), the feed's, or Whisper's; a new one is
     cached. `speakers`: the paid model, which also makes Whisper's cached one again; `redo`: any cached one is made again.
-    `progress(stage, done, total)` follows the transcription; `admit`: transcript.from_audio's."""
+    `progress(stage, done, total)` follows the transcription; `admit`, `stop`: transcript.from_audio's."""
     cached = ai.transcript(episode['ref'])
     upgrade = redo or speakers and cached is not None and cached['source'] == transcript.WHISPER
     if cached is not None and (episode.get('owner_chat') is not None or not upgrade):
@@ -93,7 +121,7 @@ def episode_transcript(episode, session, progress=None, speakers=False, admit=No
     found = found or transcript.from_audio(
         requester, session, episode['link'], progress=progress,
         speakers_model=paid_models.speaker_models() if speakers else None,
-        feed_language=transcript.feed_language(root), admit=admit)
+        feed_language=transcript.feed_language(root), admit=admit, stop=stop)
     ai.save_transcript(episode['ref'], found.text, found.source, found.cost_usd, found.seconds)
     return found, made
 
@@ -104,16 +132,10 @@ def _note_paid(request, found, made):
         ai.note_paid_seconds(request['id'], round(found.seconds))
 
 
-STATUS = {'download': 'summaryStatusDownloading', 'transcribe': 'summaryStatusTranscribing',
-          'write': 'summaryStatusWriting'}
-TRANSCRIPT_STATUS = {'download': 'transcriptStatusDownloading', 'transcribe': 'transcriptStatusTranscribing'}
-
-
 def status_updater(request, edit=message_editor):
     """progress(stage, done, total): the request's status line says what is being done, and so does its row (the web
     app reads it). Bookkeeping: an edit that fails never fails the summary."""
     message_id = request.get('status_message')
-    texts = TRANSCRIPT_STATUS if request.get('kind') == ai.TRANSCRIPT else STATUS
 
     def progress(stage, done=0, total=0):
         if request.get('id'):
@@ -121,21 +143,18 @@ def status_updater(request, edit=message_editor):
                 ai.set_stage(request['id'], stage, done, total)
             except Exception as e:
                 logger.warn('ai_watcher/stage:', type(e).__name__, e)
-        if not message_id or stage not in texts:
+        if not message_id:
             return
         try:
-            edit(request['chat_id'], _status(request, texts, stage, done, total), message_id)
+            # the row as it is now: a model may have been asked since, or all of it cancelled
+            now = dict(request, **(request.get('id') and ai.request(request['id']) or {}))
+            message = (waiting_message(now, ai.accessible_episode(request['ref'], request['chat_id']), stage, done, total)
+                       if now.get('status') != ai.CANCELLED else None)
+            if message is not None:
+                edit(request['chat_id'], message, message_id)
         except Exception as e:
             logger.warn('ai_watcher/status:', type(e).__name__, e)
     return progress
-
-
-def _status(request, texts, stage, done, total) -> dict:
-    """The status line; under what the person was reading (the old summary, the short one) while there is one."""
-    detailed = request.get('kind') != ai.TRANSCRIPT and summary.of_key(request.get('lang') or '')[1] == summary.DETAILED
-    text = get_message('summaryDetailedWriting' if detailed and stage == 'write' else texts[stage],
-                       request.get('ui_lang')).format(done=done, total=total)
-    return _under_kept(request, text) or {'type': 'text', 'text': text}
 
 
 def _under_kept(request, note, buttons=False) -> dict | None:
@@ -187,16 +206,19 @@ def process(request, session, send=outer_sender, edit=message_editor, send_file=
         cached = None
     model = None
     if cached is not None:
+        _begin(request)
         text, cost, charged = cached['text'], 0.0, 0
     else:
         speakers = paid_models.speakers_fit(request['chat_id'], request['seconds'] or episode.get('seconds'))
-        found, made = episode_transcript(episode, session, progress, speakers, admission(request, speakers))
+        found, made = episode_transcript(episode, session, progress, speakers, admission(request, speakers),
+                                         stop=stopper(request))
         _note_paid(request, found, made)
         if not made and (redo or ai.audio_paid(request['chat_id'], request['ref'], exclude=request.get('id'),
                                                done_only=True)):
             charged = 0  # made anew, or this chat paid for the audio (its transcript): the model call is cents
         else:
             charged = round(found.seconds) or request['seconds']
+        _begin(request)  # the transcript was there: this is the first model asked
         progress('write')
         model = paid_models.summary_model(request['chat_id'])
         language, length = summary.of_key(request['lang'])
@@ -239,7 +261,8 @@ def process_transcript(request, session, edit=message_editor, send_file=send_tra
     speakers = wants and paid_models.speakers_fit(request['chat_id'], request['seconds'] or episode.get('seconds'))
     redo = transcript_old(episode, ai.transcript(request['ref']))
     found, made = episode_transcript(episode, session, status_updater(request, edit), speakers,
-                                     admission(request, speakers), redo=redo)
+                                     admission(request, speakers), redo=redo, stop=stopper(request))
+    _begin(request)  # the feed's, or one made meanwhile: no model was asked, and it may have been cancelled
     _note_paid(request, found, made)
     charged = (round(found.seconds) or request['seconds']) if made else 0
     usage.record_transcript(request['chat_id'], request['ref'], found.cost_usd if made else 0.0)
@@ -300,6 +323,9 @@ def ai_watcher():
                 charged = process(request, session)
                 ai.finish(request['id'], 'done', seconds=charged)
                 _refresh_voice_batch(request)
+            except ai.Cancelled:
+                logger.log('ai_watcher/request', request['id'], 'cancelled')
+                clear_waiting(request, ai.accessible_episode(request['ref'], request['chat_id']))
             except Exception as e:
                 logger.warn('ai_watcher/request', request['id'], e)
                 # a summary nobody tapped for (a new episode) fails quietly

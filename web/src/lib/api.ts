@@ -109,6 +109,8 @@ export const api = {
       "POST",
       `${episodePath(show, episode)}/ai?kind=${kind}${length ? `&length=${length}` : ""}${redo ? "&redo=true" : ""}`,
     ),
+  cancelAi: (show: string, episode: string, kind: AiKind, length?: SummaryLength) =>
+    call<AiState>("DELETE", `${episodePath(show, episode)}/ai?kind=${kind}${length ? `&length=${length}` : ""}`),
   fileAddress: (show: string, episode: string) =>
     call<Schemas["FileAddress"]>("GET", episodePath(show, episode) + "/file"),
   genres: (lang: Language, own: boolean) => call<Genre[]>("GET", `/top/genres?lang=${lang}&own=${own}`),

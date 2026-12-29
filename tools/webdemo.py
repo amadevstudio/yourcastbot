@@ -95,9 +95,14 @@ def made_up_ai():
         asked = ai.claim()
         if not asked:
             continue
-        for stage in (('download', 0, 0), ('transcribe', 1, 3), ('transcribe', 2, 3), ('transcribe', 3, 3), ('write', 0, 0)):
-            ai.set_stage(asked['id'], *stage)
-            time.sleep(3)
+        try:
+            for stage in (('download', 0, 0), ('transcribe', 1, 3), ('transcribe', 2, 3), ('transcribe', 3, 3), ('write', 0, 0)):
+                if stage[0] != 'download':
+                    ai.begin(asked['id'])  # as a model is asked: Cancel until then
+                ai.set_stage(asked['id'], *stage)
+                time.sleep(3)
+        except ai.Cancelled:
+            continue
         ai.save_transcript(asked['ref'], '[0:00] A made-up transcript. [0:40] Its second minute. [1:30] The end.', 'whisper', 0.0)
         if asked['kind'] == ai.SUMMARY:
             detailed = summary.of_key(asked['lang'])[1] == summary.DETAILED

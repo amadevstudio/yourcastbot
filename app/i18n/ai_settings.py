@@ -28,19 +28,18 @@ _COPY = {
 'aiLengthBrief': ('short', 'краткий', 'curto', 'breve', 'kurz', 'קצר', 'کوتاه'),
 'aiLengthDetailed': ('detailed', 'подробный', 'detalhado', 'detallado', 'ausführlich', 'מפורט', 'مفصل'),
 'aiLengthHelp': (
-    'A short summary is the main points, a detailed one can be read instead of listening. Under a short one there '
-    'is a "More detail" button.',
-    'Краткий пересказ - это главное, подробный можно читать вместо прослушивания. Под кратким есть кнопка '
-    '"Подробнее".',
-    'O resumo curto traz o principal, o detalhado pode ser lido em vez de ouvir. Sob o curto há o botão '
-    '"Mais detalhes".',
-    'El resumen breve es lo principal, el detallado se puede leer en lugar de escuchar. Bajo el breve hay un botón '
-    '"Más detalle".',
-    'Die kurze Fassung ist das Wichtigste, die ausführliche kann man statt zu hören lesen. Unter der kurzen steht '
-    'der Knopf "Ausführlicher".',
-    'הסיכום הקצר הוא העיקר, את המפורט אפשר לקרוא במקום להאזין. מתחת לקצר יש כפתור "עוד פרטים".',
-    'خلاصهٔ کوتاه نکته‌های اصلی است، خلاصهٔ مفصل را می‌شود به جای گوش دادن خواند. زیر خلاصهٔ کوتاه دکمهٔ '
-    '"جزئیات بیشتر" هست.'),
+    'The length is for summaries that come by themselves and for the app. When you tap Summary under an episode, the '
+    'bot asks which one.',
+    'Длина - для пересказов, которые приходят сами, и для приложения. По кнопке "Пересказ" под выпуском бот '
+    'спросит, какой сделать.',
+    'O tamanho vale para os resumos que chegam sozinhos e para o app. Ao tocar em Resumo sob um episódio, o bot '
+    'pergunta qual.',
+    'La extensión es para los resúmenes que llegan solos y para la app. Al tocar Resumen bajo un episodio, el bot '
+    'pregunta cuál.',
+    'Die Länge gilt für Zusammenfassungen, die von selbst kommen, und für die App. Beim Tippen auf Zusammenfassung '
+    'unter einer Folge fragt der Bot, welche.',
+    'האורך הוא לסיכומים שמגיעים מעצמם ולאפליקציה. בלחיצה על "סיכום" מתחת לפרק הבוט ישאל איזה להכין.',
+    'اندازه برای خلاصه‌هایی است که خودشان می‌آیند و برای برنامه. با زدن خلاصه زیر یک قسمت، بات می‌پرسد کدام را بسازد.'),
 'summaryMore': ('📖 More detail', '📖 Подробнее', '📖 Mais detalhes', '📖 Más detalle', '📖 Ausführlicher',
                 '📖 עוד פרטים', '📖 جزئیات بیشتر'),
 'summaryLess': ('📝 Shorter', '📝 Кратко', '📝 Mais curto', '📝 Más breve', '📝 Kürzer', '📝 קצר יותר',
@@ -57,6 +56,25 @@ _COPY = {
     'Die ausführliche Zusammenfassung hat nicht geklappt. Versuch es etwas später noch einmal.',
     'לא הצלחנו להכין סיכום מפורט. נסו שוב מעט מאוחר יותר.',
     'ساخت خلاصهٔ مفصل ممکن نشد. کمی بعد دوباره امتحان کنید.'),
+# the Summary button: which one, asked before anything is made
+'aiLengthAsk': (
+    '📝 Which summary?\n\nThe short one is the main points. The detailed one can be read instead of listening.',
+    '📝 Какой пересказ сделать?\n\nКраткий - это главное. Подробный можно читать вместо прослушивания.',
+    '📝 Qual resumo?\n\nO curto traz o principal. O detalhado pode ser lido em vez de ouvir.',
+    '📝 ¿Qué resumen?\n\nEl breve es lo principal. El detallado se puede leer en lugar de escuchar.',
+    '📝 Welche Zusammenfassung?\n\nDie kurze ist das Wichtigste. Die ausführliche kann man statt zu hören lesen.',
+    '📝 איזה סיכום?\n\nהקצר הוא העיקר. את המפורט אפשר לקרוא במקום להאזין.',
+    '📝 کدام خلاصه؟\n\nکوتاه نکته‌های اصلی است. مفصل را می‌شود به جای گوش دادن خواند.'),
+# under a status line: Cancel, while no model was asked
+'aiCancelled': (
+    'Cancelled. No AI hours were used.', 'Отменено. Часы ИИ не потрачены.', 'Cancelado. Nenhuma hora de IA foi usada.',
+    'Cancelado. No se usaron horas de IA.', 'Abgebrochen. Es wurden keine KI-Stunden verbraucht.',
+    'בוטל. לא נוצלו שעות AI.', 'لغو شد. از ساعت‌های هوش مصنوعی چیزی کم نشد.'),
+'aiCancelLate': (
+    'Too late to cancel: the AI is already working on it.', 'Отменить уже нельзя: ИИ начал работу.',
+    'Tarde demais para cancelar: a IA já está trabalhando.', 'Ya no se puede cancelar: la IA ya está trabajando.',
+    'Zu spät zum Abbrechen: Die KI arbeitet schon daran.', 'מאוחר מדי לבטל: ה-AI כבר עובד על זה.',
+    'برای لغو دیر است: هوش مصنوعی کار را شروع کرده.'),
 # under a result made by code we have made better since (app/service/ai/engines.py)
 'redoButton': ('🔄 Redo', '🔄 Переделать', '🔄 Refazer', '🔄 Rehacer', '🔄 Neu machen', '🔄 להכין מחדש', '🔄 ساخت دوباره'),
 'redoSummaryNote': (

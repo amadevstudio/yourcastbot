@@ -466,20 +466,23 @@ def speaker_text(words) -> str:
 
 
 def from_audio(requester, session, link, budget: DiskBudget | None = None, progress=None,
-               speakers_model=None, feed_language='', admit=None) -> Transcript:
+               speakers_model=None, feed_language='', admit=None, stop=None) -> Transcript:
     """Whisper on the episode's audio, told its language (speech_language, `feed_language` the feed's
     word for it), or with `speakers_model` (models that label speakers, the paid ones, in order) the text with who
     speaks. The file and its pieces are deleted after.
     `progress(stage, done, total)`: 'download', then 'transcribe' before each piece.
     `admit(seconds)`: told the measured length before any model call; raises AudioRefused, or returns the
-    speaker models to use for that length (None: Whisper)."""
+    speaker models to use for that length (None: Whisper).
+    `stop()`: called while the file comes and once it is here; it raises when nobody wants it any more."""
     progress = progress or (lambda *args: None)
     budget = budget or DiskBudget(os.path.join(work_dir, 'records'))
     name = 'r_ai_%d.audio' % time.time_ns()
     download = BudgetedDownload(budget, os.path.join(work_dir, 'records', name))
     try:
         progress('download', 0, 0)
-        download.fetch(requester, link)
+        download.fetch(requester, link, None if stop is None else lambda done, total: stop())
+        if stop is not None:
+            stop()
         return from_file(session, download.path, progress, speakers_model, feed_language, admit)
     finally:
         download.close()
