@@ -58,6 +58,25 @@ logger = Logger(file="sender")
 MB_NUMBER = 1048576  # 1024 * 1024
 MAX_LISTED_CHANNELS = 10
 
+# Telegram takes about 20 messages a minute in a group, edits of the status line too. A 47 MB episode
+# made 36 of them ("Uploading: 35%"), the audio itself was then refused, and so was every retry.
+GROUP_PROGRESS_SECONDS = 10
+_group_progress_at: dict[int, float] = {}  # group -> its last percent, of any episode
+_group_progress_lock = threading.Lock()
+
+
+def progress_due(chat_id, now=None) -> bool:
+    """May this chat's status line show a new percent? A group: once in GROUP_PROGRESS_SECONDS."""
+    if chat_id > 0:
+        return True
+    now = time.monotonic() if now is None else now
+    with _group_progress_lock:
+        last = _group_progress_at.get(chat_id)
+        if last is not None and now - last < GROUP_PROGRESS_SECONDS:
+            return False
+        _group_progress_at[chat_id] = now
+        return True
+
 # One per bot process: every rec and circle worker thread reserves from it.
 disk_budget = DiskBudget(os.path.join(work_dir, "records"))
 
@@ -566,6 +585,8 @@ class Sender:
         for chat_id in self.chats:
             if self.__chat_is_silent(chat_id):
                 continue
+            if additional is not None and not progress_due(chat_id):
+                continue  # skipped, never queued: a queue would eat the minute the audio needs
 
             # status_key stays the lookup key: overwriting `status` in this loop
             # used to feed the first user's translated text into get_message_rtd

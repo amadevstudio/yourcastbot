@@ -1178,6 +1178,10 @@ Rules:
   the language the chat had (`sender_language`). Lock: `python tools/botsim/test_first_screen.py`.
 - Expected Telegram outcomes (blocked user, 429, stale edit) are WARN,
   not ERR.
+- **A group takes about 20 messages a minute, edits included.** The status line shows a percent there once in 10 s
+  (`send_record_helper.progress_due`), skipped, never queued; a private chat as before. On 2026-12-29 the percents of a
+  47 MB episode spent that minute, the audio was refused, and each of the 8 retries spent it again: the episode was lost.
+  Lock: `python app/core/sender/test_record_delivery.py`.
 - **Admin broadcasts** are `admin_mail_jobs` processed by a jobs-role
   thread. Do not dump mailings onto rec/circle/send workers. The admin
   HTTP API is a fourth supervisor role (`admin`) bound to localhost.
