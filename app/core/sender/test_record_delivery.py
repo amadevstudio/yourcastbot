@@ -331,7 +331,7 @@ class World:
             'trust_rss_podcasts': trust_rss,
             'bot_blocked_reaction': self._blocked_reaction,
             'bot_removed_from_channel_reaction': self._channel_gone_reaction,
-            'time': _ns(sleep=self.slept.append, time=time.time, time_ns=time.time_ns),
+            'time': _ns(sleep=self.slept.append, time=time.time, time_ns=time.time_ns, monotonic=time.monotonic),
             # the episode is remembered for its buttons: never in a real database here
             'ai': _ns(remember_episode=lambda *a, **k: self.remembered.append((a, k))),
             'summary_hint': _ns(pending=lambda chats: self.hint_pending & set(chats),
@@ -985,8 +985,34 @@ def main():
     _check_ivoox_duration()
     _check_episode_text_formats()
     _check_summary_button()
+    _check_group_progress()
     _wait_for_analytics()
     print("all record delivery checks passed")
+
+
+def _check_group_progress():
+    """29.12.2026: the percents of a 47 MB episode spent a group's 20 messages a minute, and the audio
+    was refused eight times in a row. A group sees a percent once in 10 s, a private chat as before."""
+    for chat_id, most, least in ((-100500, 1, 1), (100500, 100, 10)):
+        world = World(size_mb=47)
+        sender = world.sender(chats=(chat_id,))
+        sender.withStatusMessage = True
+        sender.percent_step = 5
+        shown = []
+        srh._group_progress_at.clear()
+        with patch.object(sender, '_Sender__make_update_status_message_excepted',
+                          lambda chat, text: shown.append(text)), \
+                patch.object(srh, 'threading', _ns(Thread=lambda target, args: _ns(start=lambda: target(*args)))):
+            for mode in ('down', 'up'):
+                for percent in range(0, 101):
+                    sender._Sender__file_progress(mode, percent, 100)
+        _assert(least <= len(shown) <= most, "percents shown in chat %d: %d" % (chat_id, len(shown)))
+
+    srh._group_progress_at.clear()
+    due = [srh.progress_due(-5, now) for now in range(0, 60)]
+    _assert(sum(due) == 6, "a group: six percents a minute, whatever the file")
+    _assert(srh.progress_due(-6, 1) and not srh.progress_due(-5, 59), "each group has its own count")
+    _assert(all(srh.progress_due(5, 0) for _ in range(9)), "a private chat has no such limit")
 
 
 def _wait_for_analytics():
