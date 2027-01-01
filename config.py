@@ -184,6 +184,10 @@ why_survey_until = '2026-11-21'
 # the old accounts asked in all, 300 an hour: the pilot's 1000 (2026-11-07: 3% of those reached answered,
 # 3 in 4 had blocked the bot long ago), then all of them (the owner's call, 2026-11-08)
 why_old_limit = 11000
+# the last round: the same question to the sleepers it never went to, until this day, UTC, at most this many
+# (the owner's call, 2027-01-01)
+why_asleep_until = '2027-01-03'
+why_asleep_limit = 5138
 # the bot's channel (news), which takes messages from anyone: a longer answer can go there too
 channel_url = 'https://t.me/yourcast_channel'
 channel_direct_url = 'https://t.me/yourcast_channel?direct'

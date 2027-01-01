@@ -83,7 +83,7 @@ def answer(data):
     send_message_to_creator("#survey %s (%s) from %s%s" % (
         choice, language_code, data['chat_id'], ", +%d d of Relay" % (hours // 24) if hours else ""))
     storage.set_user_state_data(data['chat_id'], ACTION, {'a': choice, 'at': time.time()})
-    text = get_message("whyWrite" if choice == "own" else "whyMoreOld" if group == "old"
+    text = get_message("whyWrite" if choice == "own" else "whyMoreOld" if group in ("old", "asleep")
                        else "whyMoreIdle" if choice in IDLE_ANSWERS else "whyMore", language_code)
     if hours:
         text = get_message("whyRewardGiven", language_code).format(days=REWARD_HOURS // 24) + "\n\n" + text
@@ -93,7 +93,7 @@ def answer(data):
     _replace_question(data, {
         'type': 'text', 'disable_web_page_preview': True, 'text': text,
         'reply_markup': ([[{'text': get_message("whySearch", language_code), 'callback_data': {'tp': 'search'}}]]
-                         if group == "old" else [])
+                         if group in ("old", "asleep") else [])
         + [[{'text': get_message("whyChannelRead", language_code), 'url': channel_url},
             {'text': get_message("whyChannel", language_code), 'url': channel_direct_url}]]
         + go_back_inline_markup(language_code),
