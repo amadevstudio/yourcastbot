@@ -34,6 +34,7 @@ from db import tariff_rows  # noqa: E402
 
 WELCOME = why_survey.WELCOME_CHANNEL_ID
 DAY = 86400
+why_survey.why_asleep_limit = 0  # the last round is test_asleep's alone
 
 
 def _assert(cond, label):
@@ -238,6 +239,93 @@ def test_old():
         os.remove(path)
 
 
+def test_asleep():
+    """The last round: the sleepers never asked and the holdout; the other groups stay closed."""
+    now = time.time()
+    fd, path = tempfile.mkstemp(suffix=".sqlite")
+    os.close(fd)
+    sent = []
+    names = ('survey_message', 'why_survey_until', 'why_asleep_until', 'why_asleep_limit', 'OLD_PER_RUN')
+    saved = [getattr(why_survey, name) for name in names]
+    saved_track = analytics_events.track
+    why_survey.survey_message = lambda lang, tg, database=None, group='ended': {'type': 'text', 'text': group}
+    analytics_events.track = lambda *a, **kw: None
+    day = lambda days: time.strftime('%Y-%m-%d', time.gmtime(now + days * DAY))  # noqa: E731
+    why_survey.why_survey_until, why_survey.why_asleep_until = day(-40), day(1)
+    why_survey.why_asleep_limit, why_survey.OLD_PER_RUN = 4, 2
+
+    def telegram(chat_id, messages):
+        sent.append((chat_id, messages[0]['text']))
+        return chat_id != 8002 and [{'id': 1}]
+    try:
+        _db(path, now)  # ten clicks, trials that ended: groups whose round is over
+        c = sqlite3.connect(path)
+        c.executescript("""
+            DELETE FROM users WHERE telegramId IN (6002, 6005, 6010);
+            CREATE TABLE user_activity (user_telegram_id INTEGER PRIMARY KEY, at REAL NOT NULL);
+            CREATE TABLE web_identities (provider TEXT, subject TEXT, account_id INTEGER);
+            CREATE TABLE web_sessions (account_id INTEGER, used_at REAL);
+        """)
+        c.execute("DELETE FROM users WHERE telegramId = 6004")
+        old, control = '2024-01-01 00:00:00', '{"why_survey": "control", "why_group": "old"}'
+        c.executemany("INSERT INTO users (telegramId, lang, created_at, flags, deleted_at) VALUES (?, 'en', ?, ?, ?)", [
+            (8001, old, None, None),  # never asked: yes
+            (8002, old, None, None),  # never asked, Telegram refuses it: marked unsent
+            (8000, old, control, None),  # the holdout: yes now
+            (8003, old, '{"why_survey": "sent", "why_group": "old"}', None),  # asked: no
+            (8004, old, '{"why_survey": "unsent"}', None),  # refused before: no
+            (8005, old, None, '2026-12-22 10:00:00'),  # blocked: no
+            (8006, day(-10) + ' 00:00:00', None, None),  # new: no
+            (8007, old, None, None),  # a tap 30 days ago: no
+            (8008, old, None, None),  # the app 30 days ago: no
+            (8009, old, None, None),  # a plan running: no
+            (8010, old, None, None),  # $6 on the balance: the tick would renew the gift, no
+            (8011, old, None, None),  # a tap 100 days ago: yes
+            (8012, old, None, None),  # a click 30 days ago: no
+            (-8013, old, None, None),  # a group: no
+            (8014, old, None, None),  # past the cap, the newest first: 8001 goes last
+        ])
+        c.execute("INSERT INTO user_activity VALUES (8007, ?)", (now - 30 * DAY,))
+        c.execute("INSERT INTO user_activity VALUES (8011, ?)", (now - 100 * DAY,))
+        c.execute("INSERT INTO web_identities VALUES ('telegram', '8008', 1)")
+        c.execute("INSERT INTO web_sessions VALUES (1, ?)", (now - 30 * DAY,))
+        c.execute("INSERT INTO usage_events (at, user_id, kind, ref) VALUES (?, 8012, 'rec', 'x')", (now - 30 * DAY,))
+        c.execute("INSERT INTO usage_events (at, user_id, kind, ref) VALUES (?, 8001, 'circle', 'x')", (now - DAY,))
+        c.execute("INSERT INTO user_tariff_cs (uid, tariff_id, balance, time_left) "
+                  "SELECT id, 3, 0, 100 FROM users WHERE telegramId = 8009")
+        c.execute("INSERT INTO user_tariff_cs (uid, tariff_id, balance, time_left) "
+                  "SELECT id, 0, 600, 0 FROM users WHERE telegramId = 8010")
+        for _ in range(2):  # a chat with two tariff rows is asked once
+            c.execute("INSERT INTO user_tariff_cs (uid, tariff_id, balance, time_left) "
+                      "SELECT id, 0, 0, 0 FROM users WHERE telegramId = 8014")
+        c.commit()
+        c.close()
+        _assert(why_survey.send_surveys(path, now, send=telegram) == 2
+                and sent == [(8014, 'asleep'), (8011, 'asleep')],
+                "the last round: the sleepers never asked, newest first, OLD_PER_RUN an hour; no closed group")
+        _assert(why_survey.send_surveys(path, now + 3600, send=telegram) == 1
+                and sent[2:] == [(8000, 'asleep'), (8002, 'asleep')],
+                "the holdout too; not one asked, refused, blocked, new, active, in the app or with a plan")
+        _assert(_flags(path)[8000] == 'sent' and _flags(path, 'why_group')[8000] == 'asleep'
+                and _flags(path)[8002] == 'unsent', "marked, so none is asked twice")
+        sent.clear()
+        why_survey.send_surveys(path, now + 7200, send=telegram)
+        _assert(not sent, "why_asleep_limit in all")
+        why_survey.why_asleep_limit = 100
+        why_survey.why_asleep_until = day(-1)
+        why_survey.send_surveys(path, now + 7200, send=telegram)
+        _assert(not sent, "nobody after why_asleep_until")
+        why_survey.why_asleep_until = day(1)
+        why_survey.send_surveys(path, now + 7200, send=telegram)
+        why_survey.send_surveys(path, now + 10800, send=telegram)
+        _assert(sent == [(8001, 'asleep')], "the one left, once; the welcome show's files are not use")
+    finally:
+        for name, value in zip(names, saved):
+            setattr(why_survey, name, value)
+        analytics_events.track = saved_track
+        os.remove(path)
+
+
 def test_message():
     try:
         from app.i18n.messages import get_message  # noqa: F401
@@ -274,6 +362,7 @@ def test_message():
                 and len(old['reply_markup']) == 5
                 and 'Why did you stop' in old['text'] and '7 days of Relay' in old['text'],
                 "an old account hears what is new and why it stopped, with the gift (search: after the answer)")
+        _assert(why_survey.survey_message('en', 6002, path, 'asleep') == old, "the last round is the same message")
         idle = why_survey.survey_message('en', 6005, path, 'idle')
         _assert([row[0]['callback_data']['a'] for row in idle['reply_markup']] == list(why_survey.IDLE_ANSWERS)
                 and 'What got in the way' in idle['text'] and '7 days of Relay' in idle['text'],
@@ -388,11 +477,12 @@ def test_answers():
         _assert('Write it in one message' in renders[-1]['text'] and 'Relay is on' not in renders[-1]['text']
                 and events[-1][1]['reward_hours'] == 0, "a second answer: no second gift; 'own' asks for the text")
         _assert('fragment.com' not in renders[-1]['text'], "other answers do not")
-        flags[(7002, 'why_survey')], flags[(7002, 'why_group')] = 'sent', 'old'
-        module.why_route(dict(tap, chat_id=7002, united_data={'tp': 'why', 'a': 'forgot'}))
-        _assert('Find your podcast' in renders[-1]['text']
-                and renders[-1]['reply_markup'][0][0]['callback_data'] == {'tp': 'search'},
-                "an old account's answer: find your podcast, with the search button")
+        for group in ('old', 'asleep'):
+            flags[(7002, 'why_survey')], flags[(7002, 'why_group')] = 'sent', group
+            module.why_route(dict(tap, chat_id=7002, united_data={'tp': 'why', 'a': 'forgot'}))
+            _assert('Find your podcast' in renders[-1]['text']
+                    and renders[-1]['reply_markup'][0][0]['callback_data'] == {'tp': 'search'},
+                    "an old account's answer (%s): find your podcast, with the search button" % group)
         flags[(7003, 'why_survey')] = 'control'
         _assert(module.why_route(dict(tap, chat_id=7003)) is False, "a holdout's crafted button does nothing")
         module.why_route(dict(tap, united_data={'tp': 'why', 'a': 'find'}))
@@ -438,6 +528,7 @@ def test_answers():
 def main():
     test_schedule()
     test_old()
+    test_asleep()
     test_message()
     test_grant()
     test_answers()

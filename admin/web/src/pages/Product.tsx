@@ -78,6 +78,7 @@ const SURVEY_GROUPS: Record<string, string> = {
   ended: "Relay кончился, пользовались",
   idle: "Relay кончился, не пользовались",
   old: "Старые аккаунты (пилот)",
+  asleep: "Спящие, последний круг",
 };
 
 const SURVEY_ANSWERS: Record<string, string> = {

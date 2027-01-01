@@ -1619,6 +1619,10 @@ ten (hundreds digit of the id 0) is a holdout, marked `control`, never sent
 (`survey_control`), the revival read against it. Digest recipients stay out
 while the digest's A/B runs. The adapter backfills a NULL
 `nosub_digest_sent_at` with now, so "no digest" is a date older than 14 days.
+The last round (`asleep`, `due_asleep`; the owner's call, 2027-01-01) is the same message, gift and pace to the
+sleepers it never went to (November's digest recipients and the holdout): no plan, nothing in 90 days in the bot
+or the app, until `why_asleep_until`, at most `why_asleep_limit`; the other groups stay closed, and a chat
+Telegram refused before is not tried again.
 Not the creator, not a blocked chat, not a chat whose balance covers Relay
 (the tick would renew the gift from that money); `users.flags` `why_survey`
 unsent, then sent; `why_group` the group. Buttons: too expensive, paying is inconvenient, the free
