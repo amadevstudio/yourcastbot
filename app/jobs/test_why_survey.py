@@ -517,7 +517,7 @@ def test_answers():
             module.why_route(dict(text, message=Message('Lex Fridman')))
         finally:
             module.summaryModule.search_instead = saved_search
-        _assert(searched and len(creator) == 6, "long after the tap a text is a search, not an answer")
+        _assert(searched and len(creator) == 7, "long after the tap a text is a search, not an answer")
     finally:
         (adapter.SQLighter, module.storage.set_user_state_data, module.storage.get_user_state_data,
          module.storage.add_user_state, module.render_messages, module.send_message_to_creator,
