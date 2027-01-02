@@ -60,6 +60,7 @@ def main():
         "Forbidden: bot was blocked by the user",
         "Bad Request: chat not found",
         "Forbidden: user is deactivated",
+        "Forbidden: bot can't initiate conversation with a user",  # used it inline only, never started it
         "Forbidden: bot was kicked from the group chat",
         "Forbidden: bot was kicked from the supergroup chat",
         "A request to the Telegram API was unsuccessful. Error code: 400. "

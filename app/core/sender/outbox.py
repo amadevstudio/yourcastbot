@@ -965,10 +965,8 @@ def _notify_permanently_failed(outbox_id, row, error):
         _notify_rec_unavailable(row)
         return
     try:
-        from agent.bot_telebot import bot
-        bot.send_message(
-            int(user_id),
-            "Не получилось отправить. Попробуйте ещё раз позже.")
+        from lib.telegram.general.message_master import outer_sender  # marks a chat that blocked the bot
+        outer_sender(int(user_id), [{'type': 'text', 'text': "Не получилось отправить. Попробуйте ещё раз позже."}])
     except Exception as user_e:
         logger.err("outbox failed to alert user:", user_e)
 

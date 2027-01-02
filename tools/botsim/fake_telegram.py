@@ -188,8 +188,13 @@ class CallbackEvent:
 
 def raw_update(client: FakeClient, update: dict):
     """A tgsim update (the Bot API's) as the MTProto update Telethon hands an events.Raw handler, or None: a
-    pre-checkout query, and the message of a payment. Other updates reach the bot as botsim's own events."""
+    pre-checkout query, the message of a payment, a block of the bot and its end. Other updates reach the bot as
+    botsim's own events."""
     from telethon.tl import types as tl
+    member = update.get('my_chat_member')
+    if member and member['chat'].get('type') == 'private':
+        return tl.UpdateBotStopped(user_id=int(member['from']['id']), date=None, qts=0,
+                                   stopped=member['new_chat_member']['status'] == 'kicked')
     query = update.get('pre_checkout_query')
     if query:
         query_id = int(str(query['id']).rsplit('-', 1)[-1])  # tgsim's 'pcq-7'

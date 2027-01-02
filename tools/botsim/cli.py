@@ -11,6 +11,7 @@ Actions:
     data JSON            a tap with this callback data on the latest message
     file PATH [MIME]     a document (an OPML file)
     pay                  pays the latest invoice in the chat (the bot's pre-checkout, then the payment)
+    block | unblock      blocks the bot, lets it back
     deliver              the episodes the taps queued, sent as the send workers would
     ai                   the summaries queued (a canned one unless --ai real)
     screen [N]           the last N messages of the chat
@@ -113,6 +114,10 @@ def run(user, line):
         return user.send_file(os.path.basename(path), open(path, 'rb').read(), mime.strip() or 'application/xml')
     if verb == 'pay':
         return user.pay()
+    if verb == 'block':
+        return user.block()
+    if verb == 'unblock':
+        return user.unblock()
     if verb == 'deliver':
         return user.deliver()
     if verb == 'ai':

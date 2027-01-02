@@ -874,6 +874,23 @@ and `empty` is a route with no screen. "Back" to a name that is not a screen
 does; it was a `KeyError` or `'NoneType' has no attribute 'get'` with no answer.
 Lock: `python app/core/navigation/test_go_back.py`.
 
+## Blocked chats
+
+A chat the bot cannot write to is marked (`users.deleted_at`): nothing is sent, the subscriptions stay, a running plan's
+days wait. Two ways in, and both stay:
+
+- **Telegram's word** (2027-01-02, `app/service/chat_status.py`, the bot role): `UpdateBotStopped` (the Bot API's
+  `my_chat_member`), at the moment the person blocks the bot; let back, the mark goes. Before it a block was seen only at
+  the next refused message: 50 chats of the sleepers' survey were found gone that way. Events `bot_blocked {days}` and
+  `bot_unblocked`: after which message people leave is read there.
+- **A refused message** (`bot_blocked_reaction`): blocked, deactivated, no such chat, or never started
+  (`NEVER_STARTED`: used the bot only as @bot in another chat, a bot may not write first). An update can be lost and a
+  deleted account sends none, so every place that sends to a person goes through `outer_sender` or calls the reaction.
+
+A message or a tap takes the mark off (`get_user`); an inline query does not: it works for somebody who blocked the bot.
+Locks: `python app/service/test_chat_status.py`, `python lib/telegram/general/test_errors.py` (CD gates),
+`python tools/botsim/test_blocked.py` (bot requirements).
+
 ## Episode cursor
 
 Which episodes the circle sends is decided by one cursor per subscription
@@ -1187,7 +1204,7 @@ Rules:
   HTTP API is a fourth supervisor role (`admin`) bound to localhost.
   A malformed recipient is recorded and skipped without stopping the job.
   Mail events store a stable `reason_code` alongside Telegram's error text;
-  only a confirmed Bot API 403 (blocked by the user or user deactivated)
+  only a confirmed Bot API 403 (blocked by the user, user deactivated, never started)
   for a positive user ID sets `deleted_at`. Subscriptions stay in place.
   Delivery reasons live in `lib/telegram/general/delivery_errors.py`: the
   ordinary sender keeps its legacy Bot API text/Telethon fallback and policy;
