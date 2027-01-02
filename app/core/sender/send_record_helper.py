@@ -1247,6 +1247,7 @@ class Sender:
             self.bot.send_message(chat_id=chat_id, text=text, parse_mode="HTML", disable_web_page_preview=True,
                                   reply_to_message_id=reply_to, allow_sending_without_reply=True if reply_to else None)
         except Exception as e:
+            bot_blocked_reaction(e, chat_id)
             self.logger.warn(e, "Fail to send the description after the audio")
 
     def _send_rich_hint(self, chat_id):

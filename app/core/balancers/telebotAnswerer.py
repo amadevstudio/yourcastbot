@@ -130,7 +130,7 @@ class TheSender(threading.Thread):
             log_incoming_inline(input_data['data']['inline'])
 
             input_data['data']['user'] = get_user(
-                input_data['data']['inline'].user_id)
+                input_data['data']['inline'].user_id, can_write=False)
 
             process_input(input_data)
             analytics_serving_inline(

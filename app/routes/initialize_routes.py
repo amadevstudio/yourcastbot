@@ -1,6 +1,7 @@
 import asyncio
 import json
 import threading
+from concurrent.futures import ThreadPoolExecutor
 from functools import partial
 from typing import Callable, Tuple
 
@@ -21,6 +22,7 @@ from app.repository.storage import storage
 from app.routes.routes_list import AvailableActions
 from app.routes.ptypes import Chat, User, ForwardedFrom, Message, Callback, HandleInThreadParams, Inline
 from app.routes.routes import AvailableRoutes, RouteMap, takes_text
+from app.service import chat_status
 from app.service.payment import starsPaymentModule, stars_refund
 from app.service.podcast import opml
 from app.service.user.language import sender_language
@@ -201,6 +203,17 @@ def initialize_routes(t_answer_sender_outer: TelebotBalancer, answer_sender_queu
             None, stars_refund.process_refund, charge_id, 'message')
         if refund is None:
             logger.warn("Telegram Stars refund of no paid payment", charge_id, get_payment_chat_id(message))
+
+    # one thread: "blocked" and "let back" seconds apart are written in the order they came
+    chat_status_writer = ThreadPoolExecutor(max_workers=1, thread_name_prefix='chat_status')
+
+    @thonbot.on(events.Raw(tl_types.UpdateBotStopped))
+    async def bot_stopped(update: tl_types.UpdateBotStopped):
+        try:
+            await asyncio.get_running_loop().run_in_executor(
+                chat_status_writer, chat_status.changed, update.user_id, bool(update.stopped))
+        except Exception as e:  # a refused message marks the chat later
+            logger.warn("Bot stopped update:", type(e).__name__, e)
 
     # Outer middlewares
     # Catch all message when under maintenance

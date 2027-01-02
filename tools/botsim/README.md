@@ -59,6 +59,7 @@ Actions, one per line in a scenario file (`#` starts a comment):
 | `data JSON` | taps a button with this callback data (an old screen, a crafted button) |
 | `file PATH [MIME]` | sends a document (an OPML file) |
 | `pay` | pays the latest invoice in the chat: the bot's pre-checkout handler answers, then its payment handler gets the payment (Stars) |
+| `block`, `unblock` | blocks the bot and lets it back: the bot hears of both, messages to the chat are refused in between |
 | `deliver` | the episodes the taps queued, sent as the send workers would |
 | `ai` | the summaries queued, made as the jobs process would |
 | `screen [N]` | prints the last N messages of the chat |

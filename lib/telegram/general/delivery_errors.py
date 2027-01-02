@@ -7,6 +7,7 @@ from requests.exceptions import ConnectionError as RequestsConnectionError, Time
 class DeliveryReason(StrEnum):
     BOT_BLOCKED = "bot_blocked"
     USER_DEACTIVATED = "user_deactivated"
+    NEVER_STARTED = "never_started"
     INVALID_RECIPIENT = "invalid_recipient"
     CHANNEL_SKIPPED = "channel_skipped"
     CHANNEL_GONE = "channel_gone"
@@ -19,7 +20,10 @@ class DeliveryReason(StrEnum):
     UNKNOWN = "unknown"
 
 
-PRIVATE_USER_UNAVAILABLE = frozenset({DeliveryReason.BOT_BLOCKED, DeliveryReason.USER_DEACTIVATED})
+# NEVER_STARTED: used the bot only inline (@bot in another chat); a bot may not write first
+PRIVATE_USER_UNAVAILABLE = frozenset({
+    DeliveryReason.BOT_BLOCKED, DeliveryReason.USER_DEACTIVATED, DeliveryReason.NEVER_STARTED,
+})
 CHAT_UNAVAILABLE = PRIVATE_USER_UNAVAILABLE | {
     DeliveryReason.CHAT_NOT_FOUND, DeliveryReason.GROUP_REMOVED,
     DeliveryReason.GROUP_MIGRATED, DeliveryReason.GROUP_DELETED,
@@ -30,6 +34,7 @@ CHAT_UNAVAILABLE = PRIVATE_USER_UNAVAILABLE | {
 _BOT_API = {
     (403, "bot was blocked by the user"): DeliveryReason.BOT_BLOCKED,
     (403, "user is deactivated"): DeliveryReason.USER_DEACTIVATED,
+    (403, "bot can't initiate conversation with a user"): DeliveryReason.NEVER_STARTED,
     (400, "chat not found"): DeliveryReason.CHAT_NOT_FOUND,
     (403, "bot was kicked from the group chat"): DeliveryReason.GROUP_REMOVED,
     (403, "bot was kicked from the supergroup chat"): DeliveryReason.GROUP_REMOVED,

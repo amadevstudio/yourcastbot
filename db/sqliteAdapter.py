@@ -13,7 +13,7 @@ from db.connection import connect_sqlite
 from db.dbTypes import UserDBType
 from db import payment_effects, payments, plan_grants, tariff_clock
 from db.hot_indexes import ensure_hot_path_indexes
-from db.user_status import mark_user_deleted
+from db.user_status import mark_user_deleted, restore_user
 
 from lib.tools.logger import logger
 
@@ -1461,11 +1461,7 @@ class SQLighter:
     # Пользователь вернулся: снимаем пометку, всё продолжает работать как раньше
     def restore_user_tg(self, telegramId) -> bool:
         with self.connection:
-            self.cursor.execute(
-                'UPDATE users SET deleted_at = NULL \
-                WHERE telegramId = ? AND deleted_at IS NOT NULL',
-                (str(telegramId),))
-            restored = self.cursor.rowcount > 0
+            restored = restore_user(self.connection, telegramId)
             self.connection.commit()
 
             if restored:

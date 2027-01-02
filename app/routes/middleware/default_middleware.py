@@ -22,14 +22,16 @@ from lib.tools.logger import logger
 from scripts import restart_bot
 
 
-def get_user(user_id: int) -> Any:
+def get_user(user_id: int, can_write: bool = True) -> Any:
+    """can_write: what came shows the bot may write to the person (a message, a tap). An inline query does not:
+    it works for somebody who blocked the bot too."""
     activity.touch(user_id)  # the chat used the bot now (the weekly digest reads it); never raises
     db_users = SQLighter(config.db_path)
     user = db_users.get_user_by_tg(user_id)
 
     # Пользователь снова пишет боту: снимаем пометку, поставленную bot_blocked_reaction,
     # и он опять начинает получать рассылки. Подписки никуда не девались.
-    if user is not None and dict(user).get('deleted_at') is not None:
+    if can_write and user is not None and dict(user).get('deleted_at') is not None:
         db_users.restore_user_tg(user_id)
         user = db_users.get_user_by_tg(user_id)
 

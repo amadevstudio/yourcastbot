@@ -102,7 +102,7 @@ def boot(database: Optional[str] = None, network: bool = True, ai: str = 'fake',
     client.tg = tg
 
     def to_telethon(update):
-        """A payment's updates (tgsim's User.pay) to the bot's Telethon handlers, now, in this thread."""
+        """A payment's updates (tgsim's User.pay) and a block to the bot's Telethon handlers, now, in this thread."""
         raw = fake_telegram.raw_update(client, update)
         if raw is not None:
             asyncio.run(fake_telegram.dispatch(client, raw))
@@ -294,6 +294,13 @@ class BotSim:
         if inner:
             step.notes.extend(inner[0].notes)
         return step
+
+    def block(self) -> Step:
+        """Blocks the bot: it hears of it, and every message to the chat is refused from then on."""
+        return self._observe('block the bot', self.user.block)
+
+    def unblock(self) -> Step:
+        return self._observe('unblock the bot', self.user.unblock)
 
     def deliver(self, by_url: bool = True) -> Step:
         """The episodes queued, sent now as the send workers would. `by_url`: every file goes as
