@@ -326,6 +326,59 @@ def test_asleep():
         os.remove(path)
 
 
+def test_muted():
+    """Who is offered to turn new episodes on: none of the chat's own shows that still publish is on."""
+    try:
+        from app.service.podcast import muted
+    except Exception as e:  # CI has no bot requirements
+        print("skip  muted shows (%s)" % e.__class__.__name__)
+        return
+    now = time.time()
+    fd, path = tempfile.mkstemp(suffix=".sqlite")
+    os.close(fd)
+    fresh, gone = (time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime(now - days * DAY)) for days in (3, 900))
+    apple = {501: fresh, 502: gone, 503: fresh}
+    asked = []
+
+    def lookup(ids):
+        asked.append(ids)
+        return [{'collectionId': i, 'releaseDate': apple[i]} for i in ids if i in apple]
+    try:
+        c = sqlite3.connect(path)
+        c.executescript("""
+            CREATE TABLE channels (id INTEGER PRIMARY KEY, itunes_id INTEGER, name TEXT, rss_link TEXT, last_date TEXT);
+            CREATE TABLE user_channel_cs (id INTEGER PRIMARY KEY, user_telegram_id INTEGER, channel_id INTEGER,
+                                          notify INTEGER);
+        """)
+        c.executemany("INSERT INTO channels VALUES (?, ?, ?, 'feed', ?)", [
+            (WELCOME, 500, 'Welcome', fresh), (1, 501, 'A & B', gone), (2, 502, 'Closed', gone), (3, 503, 'C', gone),
+            (4, None, 'By a link', fresh)])
+        subs = {1: [(WELCOME, 1), (1, 0)], 2: [(WELCOME, 1), (2, 0)], 3: [(1, 0), (3, 1)], 4: [(WELCOME, 0)],
+                5: [(1, 0), (2, 1), (3, 0)], 6: [(1, 1)], 7: [(4, 0)]}
+        c.executemany("INSERT INTO user_channel_cs (user_telegram_id, channel_id, notify) VALUES (?, ?, ?)",
+                      [(tg, *row) for tg, rows in subs.items() for row in rows])
+        c.commit()
+        c.close()
+
+        def offered(tg, lookup=lookup):
+            rows = muted.shows(tg, path, now, lookup)
+            return rows and [row['id'] for row in rows]
+        _assert(offered(1) == [1], "its show publishes (the catalog's date, not the old stored one) and is off: offered")
+        _assert(offered(2) == [], "a show closed years ago: nothing to turn on")
+        _assert(offered(3) == [], "one that publishes is on: the chat has chosen, no offer")
+        _assert(offered(5) == [3, 1], "only a closed one is on: the others are offered")
+        asked.clear()
+        _assert(offered(4) == [] and offered(6) == [] and not asked, "the welcome show alone, or all on: nobody is asked")
+        _assert(offered(7) == [4] and not asked, "a show by a link: its stored date")
+
+        def down(ids):
+            raise OSError("no network")
+        _assert(offered(1, down) is None, "the catalog is silent: not known, no offer")
+        _assert(muted.names(muted.shows(5, path, now, lookup), 'en') == '<b>C</b> and <b>A &amp; B</b>', "the names, as HTML")
+    finally:
+        os.remove(path)
+
+
 def test_message():
     try:
         from app.i18n.messages import get_message  # noqa: F401
@@ -453,6 +506,10 @@ def test_answers():
     module.send_message_to_creator = lambda text, level='info': creator.append(text) or True
     module.analytics_events.track = lambda tg, event, props=None, **kw: events.append((event, props))
     module.notify = lambda call, message, text, alert=False: toasts.append(text)
+    saved_muted = module._muted_shows, module.muted.turn_on
+    off, turned = {}, []
+    module._muted_shows = lambda chat: off.get(chat, [])
+    module.muted.turn_on = lambda chat, rows: turned.append((chat, [row['id'] for row in rows])) or off.pop(chat)
     try:
         tap = {'callback': object(), 'message': Message(None, 55), 'chat_id': 7001, 'language_code': 'en',
                'united_data': {'tp': 'why', 'a': 'pay'}}
@@ -483,6 +540,23 @@ def test_answers():
             _assert('Find your podcast' in renders[-1]['text']
                     and renders[-1]['reply_markup'][0][0]['callback_data'] == {'tp': 'search'},
                     "an old account's answer (%s): find your podcast, with the search button" % group)
+        flags[(7004, 'why_survey')], flags[(7004, 'why_group')] = 'sent', 'asleep'
+        turn = dict(tap, chat_id=7004, united_data={'tp': 'why', 'a': 'on'})
+        off[7004] = [{'id': 9, 'name': 'My show'}]
+        _assert(module.why_route(turn) is False and not turned, "a crafted 'on' before an answer does nothing")
+        module.why_route(dict(tap, chat_id=7004, united_data={'tp': 'why', 'a': 'forgot'}))
+        _assert('turned off for <b>My show</b>' in renders[-1]['text']
+                and renders[-1]['reply_markup'][0][0]['callback_data'] == {'tp': 'why', 'a': 'on'}
+                and renders[-1]['reply_markup'][1][0]['callback_data'] == {'tp': 'search'},
+                "its podcasts are all off: the answer says so, with the button first")
+        module.why_route(turn)
+        _assert(turned == [(7004, [9])] and 'on their own: <b>My show</b>' in renders[-1]['text']
+                and renders[-1]['reply_markup'][0][0]['callback_data'] == {'tp': 'search'}
+                and flags[(7004, 'why_answer')] == 'forgot' and events[-1] == (
+                    'delivery_turned_on', {'shows': 1, 'source': 'survey'}),
+                "a tap turns them on in place, the button goes, the answer stays")
+        _assert(module.why_route(turn) is False and len(turned) == 1, "a second tap: nothing")
+        creator.pop()
         flags[(7003, 'why_survey')] = 'control'
         _assert(module.why_route(dict(tap, chat_id=7003)) is False, "a holdout's crafted button does nothing")
         module.why_route(dict(tap, united_data={'tp': 'why', 'a': 'find'}))
@@ -523,12 +597,14 @@ def test_answers():
          module.storage.add_user_state, module.render_messages, module.send_message_to_creator,
          module.analytics_events.track, module.notify, module.grant_week, module.message_editor,
          module.storage.set_user_message_structures, module.storage.del_user_resend_flag) = saved
+        module._muted_shows, module.muted.turn_on = saved_muted
 
 
 def main():
     test_schedule()
     test_old()
     test_asleep()
+    test_muted()
     test_message()
     test_grant()
     test_answers()

@@ -10,9 +10,10 @@ chat's screen, so Back and search edit it in turn. A question that cannot be
 edited (deleted): the answer comes as a new message.
 Only a chat the survey went to answers (a crafted button is a silent tap); its
 first answer gives the week of Relay (`why_survey.grant_week`, once) and the
-message says so. The next text there goes to the creator as it is and is kept
-for the admin page "Product" (`users.flags` `why_text`, the last one;
-`survey_text`), and the chat is back at the menu. Half an hour later, or a
+message says so. A chat whose own podcasts all have new episodes turned off gets
+a button that turns them on (`muted`, `TURN_ON`): the gift brought it nothing.
+The next text there goes to the creator as it is and is kept for the admin page
+"Product" (`users.flags` `why_text`, the last one; `survey_text`), and the chat is back at the menu. Half an hour later, or a
 link, a text is a search again, as after Ask.
 Lock: python app/jobs/test_why_survey.py
 """
@@ -27,11 +28,14 @@ from app.repository.storage import storage
 from app.routes.message_tools import go_back_inline_markup
 from app.routes.screen_state import state_lost
 from app.service import analytics_events
+from app.service.podcast import muted
 from config import channel_direct_url, channel_url, db_path
 from lib.telegram.general.message_master import message_editor, render_messages
+from lib.tools.logger import logger
 
 ANSWER_FLAG = "why_answer"
 TEXT_FLAG = "why_text"  # the text after the answer, for the admin page "Product"
+TURN_ON = "on"  # the button under the answer: new episodes of the chat's podcasts
 IDLE_SECONDS = 30 * 60
 TEXT_LIMIT = 2000
 
@@ -39,6 +43,8 @@ TEXT_LIMIT = 2000
 def why_route(data):
     """Route `why`: a reason's button, then the user's text."""
     if data['callback'] is not None:
+        if (data.get('united_data') or {}).get('a') == TURN_ON:
+            return turn_on(data)
         return answer(data)
     return comment(data)
 
@@ -59,6 +65,58 @@ def _replace_question(data, screen) -> None:
         except Exception:
             pass
     render_messages(data['chat_id'], [screen], resending=True)
+
+
+def _muted_shows(chat_id):
+    """The podcasts to offer turning on, while a plan that brings them runs. Never fails the answer."""
+    from db.tariff_rows import running_plan_level
+    try:
+        return muted.shows(chat_id) if running_plan_level(chat_id) > 0 else []
+    except Exception as e:
+        logger.warn("why survey: muted shows", type(e).__name__, e)
+        return None
+
+
+def _screen(language_code, choice, group, lead, turn_on_row=False) -> dict:
+    """After an answer: `lead` (the gift, the podcasts), a few words asked for, the channel and Back."""
+    text = get_message("whyWrite" if choice == "own" else "whyMoreOld" if group in ("old", "asleep")
+                       else "whyMoreIdle" if choice in IDLE_ANSWERS else "whyMore", language_code)
+    text = "\n\n".join(lead + [text])
+    if choice == "pay":  # paying is inconvenient: often a card that does not work in the country
+        text += "\n\n" + get_message("payAbroadHint", language_code)
+    text += "\n\n" + get_message("whyChannelLine", language_code)
+    return {
+        'type': 'text', 'disable_web_page_preview': True, 'text': text,
+        'reply_markup': ([[{'text': get_message("whyShowsButton", language_code),
+                            'callback_data': {'tp': ACTION, 'a': TURN_ON}}]] if turn_on_row else [])
+        + ([[{'text': get_message("whySearch", language_code), 'callback_data': {'tp': 'search'}}]]
+           if group in ("old", "asleep") else [])
+        + [[{'text': get_message("whyChannelRead", language_code), 'url': channel_url},
+            {'text': get_message("whyChannel", language_code), 'url': channel_direct_url}]]
+        + go_back_inline_markup(language_code),
+    }
+
+
+def turn_on(data):
+    """The button under the answer: new episodes of the chat's podcasts come from now on."""
+    language_code, chat_id = data['language_code'], data['chat_id']
+    from db.sqliteAdapter import SQLighter
+    db = SQLighter(db_path)
+    try:
+        choice, group = db.get_user_flag(chat_id, ANSWER_FLAG), db.get_user_flag(chat_id, GROUP_FLAG)
+    finally:
+        db.close()
+    shows = _muted_shows(chat_id) if choice else []
+    if not shows:  # on already, or nobody can say now which ones publish
+        notify(data['callback'], data['message'],
+               get_message("parsingError", language_code) if shows is None else '', alert=shows is None)
+        return False
+    muted.turn_on(chat_id, shows)
+    notify(data['callback'], data['message'], '')
+    analytics_events.track(chat_id, "delivery_turned_on", {"shows": len(shows), "source": "survey"})
+    lead = [get_message("whyShowsOn", language_code).format(shows=muted.names(shows, language_code))]
+    storage.set_user_state_data(chat_id, ACTION, {'a': choice, 'at': time.time()})
+    _replace_question(data, _screen(language_code, choice, group, lead))
 
 
 def answer(data):
@@ -83,21 +141,11 @@ def answer(data):
     send_message_to_creator("#survey %s (%s) from %s%s" % (
         choice, language_code, data['chat_id'], ", +%d d of Relay" % (hours // 24) if hours else ""))
     storage.set_user_state_data(data['chat_id'], ACTION, {'a': choice, 'at': time.time()})
-    text = get_message("whyWrite" if choice == "own" else "whyMoreOld" if group in ("old", "asleep")
-                       else "whyMoreIdle" if choice in IDLE_ANSWERS else "whyMore", language_code)
-    if hours:
-        text = get_message("whyRewardGiven", language_code).format(days=REWARD_HOURS // 24) + "\n\n" + text
-    if choice == "pay":  # paying is inconvenient: often a card that does not work in the country
-        text += "\n\n" + get_message("payAbroadHint", language_code)
-    text += "\n\n" + get_message("whyChannelLine", language_code)
-    _replace_question(data, {
-        'type': 'text', 'disable_web_page_preview': True, 'text': text,
-        'reply_markup': ([[{'text': get_message("whySearch", language_code), 'callback_data': {'tp': 'search'}}]]
-                         if group in ("old", "asleep") else [])
-        + [[{'text': get_message("whyChannelRead", language_code), 'url': channel_url},
-            {'text': get_message("whyChannel", language_code), 'url': channel_direct_url}]]
-        + go_back_inline_markup(language_code),
-    })
+    lead = [get_message("whyRewardGiven", language_code).format(days=REWARD_HOURS // 24)] if hours else []
+    shows = _muted_shows(data['chat_id'])
+    if shows:
+        lead.append(get_message("whyShowsOff", language_code).format(shows=muted.names(shows, language_code)))
+    _replace_question(data, _screen(language_code, choice, group, lead, turn_on_row=bool(shows)))
 
 
 def comment(data):

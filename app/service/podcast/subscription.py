@@ -67,14 +67,15 @@ def over_free_limit(chat_id) -> bool:
                 or plan is not None and plan['tariff_id'] > 0 and plan['time_left'] > 0)
 
 
-def add_sub_off_page(chat_id, podcast_id, service_id, service_name='itunes') -> Tuple[str | None, int | None]:
+def add_sub_off_page(chat_id, podcast_id, service_id, service_name='itunes',
+                     start_trial=True) -> Tuple[str | None, int | None]:
     """add_sub from outside the podcast's page (under an episode, on the web). It writes the page's state, and
     the page open in the chat now may be another show's: that one keeps its own. The web process has no pages of the
     chat's and writes none."""
     if not storage.menus_here():
-        return add_sub(chat_id, podcast_id, service_id, service_name)
+        return add_sub(chat_id, podcast_id, service_id, service_name, start_trial)
     page = copy.deepcopy(storage.get_user_state_data(chat_id, 'podcast'))
-    pc_name, new_id = add_sub(chat_id, podcast_id, service_id, service_name)
+    pc_name, new_id = add_sub(chat_id, podcast_id, service_id, service_name, start_trial)
     if page is None:
         storage.del_user_state_data(chat_id, 'podcast')
     elif pc_name is None or page.get('id') != new_id and str(page.get('service_id')) != str(service_id):
