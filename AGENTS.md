@@ -1623,6 +1623,11 @@ The last round (`asleep`, `due_asleep`; the owner's call, 2027-01-01) is the sam
 sleepers it never went to (November's digest recipients and the holdout): no plan, nothing in 90 days in the bot
 or the app, until `why_asleep_until`, at most `why_asleep_limit`; the other groups stay closed, and a chat
 Telegram refused before is not tried again.
+An answer from a chat whose own podcasts all have new episodes turned off (732 of 2355 live chats with their own on
+2027-01-02, old subscriptions mostly) says so and has "Turn on new episodes" (route `why`, `a: on`;
+`app/service/podcast/muted.py`; the owner's call, only who needs it): while a plan runs, for shows with an episode in
+60 days by the catalog's date, and only when none of those is on. It puts the subscriptions at the newest episode, as
+following anew does: the years since never come. Event `delivery_turned_on {shows, source}`.
 Not the creator, not a blocked chat, not a chat whose balance covers Relay
 (the tick would renew the gift from that money); `users.flags` `why_survey`
 unsent, then sent; `why_group` the group. Buttons: too expensive, paying is inconvenient, the free
